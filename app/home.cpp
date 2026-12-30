@@ -63,19 +63,16 @@ static void look(const std::string& dir, bool ds, int depth, const std::atomic<b
 static std::vector<nds::HomeInfo::Check> checks(const std::string& data)
 {
 	std::vector<nds::HomeInfo::Check> v;
-	// (the image's own settings have the line in a BananaOS that starts companion apps)
-	bool can = false;
-	std::ifstream f(env("BANANA_IMAGE_SETTINGS", "/etc/banana/settings.conf"));
-	for (std::string l; std::getline(f, l);) if (l.compare(0, 13, "companion_app") == 0) can = true;
-	const bool on = setting(data, "companion_app", "on") != "off", panel = setting(data, "retroarch_panel", "panel") == "panel";
-	const bool bds = setting(data, "nds_emulator", "superdrastic") == "bananads";
-	if (!can) v.push_back({ "Companion app", "Not in this BananaOS", "This BananaOS can't start a companion app beside a game yet. Update BananaOS.", false });
-	else v.push_back({ "Companion app", on ? "On" : "Off", on ? "BananaOS starts it with the games on the bottom screen's list." :
-		"Turn it on: Settings > Other systems > Companion app.", on });
-	v.push_back({ "Game Boy Advance", panel ? "Ready" : "Second screen is off", panel ? "Its pages are on the second screen. Menu, or the icon in the corner, switches to the game's own menu." :
-		"Turn it on: Settings > Other systems > Second screen.", can && on && panel });
-	v.push_back({ "Nintendo DS", bds ? "Ready" : "Needs BananaDS", bds ? "Tap the icon in the bottom screen's corner to open its pages, and Back to game to close them." :
-		"Choose BananaDS as the Nintendo DS emulator in Settings.", can && on && bds });
+	// (BananaOS tells what it starts: from the first one that starts companion apps on)
+	const bool can = !env("BANANA_COMPANION_API").empty(), on = can && switchedOn();
+	const bool panel = setting(data, "retroarch_panel", "panel") == "panel", bds = setting(data, "nds_emulator", "superdrastic") == "bananads";
+	if (!can) v.push_back({ "Companion", "Not in this BananaOS", "This BananaOS can't start a companion app beside a game yet. Update BananaOS.", false });
+	else v.push_back({ "Companion", on ? "On" : "Off", on ? "BananaOS starts it with the games on the bottom screen's list." :
+		"Your games start without it. BananaOS's own companion shows instead, if it is on in Settings.", on });
+	v.push_back({ "Game Boy Advance", !panel ? "Second screen is off" : on ? "Ready" : "Off", panel ? "Its pages are on the second screen. Menu, or the icon in the corner, switches to the game's own menu." :
+		"Turn it on: Settings > Other systems > Second screen.", on && panel });
+	v.push_back({ "Nintendo DS", !bds ? "Needs BananaDS" : on ? "Ready" : "Off", bds ? "Tap the icon in the bottom screen's corner to open its pages, and Back to game to close them." :
+		"Choose BananaDS as the Nintendo DS emulator in Settings.", on && bds });
 	return v;
 }
 
@@ -94,7 +91,9 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 	nds::Pages top(&be, 0, W, H, assets, light), bottom(&be, 1, W, H, assets, light);
 	nds::HomeInfo info;
 	info.version = COMPANION_VERSION;
-	info.checks = checks(data);
+	const char* const NOTE = "Opens by itself with your Pokémon games.";
+	auto state = [&](const char* note) { info.on = switchedOn(); info.note = note; info.checks = checks(data); };
+	state(NOTE);
 	info.looking = true;
 	std::mutex m;
 	std::vector<nds::HomeInfo::Game> games;
@@ -140,11 +139,13 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 	int held = 0;			// up or down held: repeats
 	double heldAt = 0;
 	float grabY = -1, grabScroll = 0;
+	auto onSwitch = [](float y) { return y >= nds::HomeInfo::SWITCH_Y && y < nds::HomeInfo::SWITCH_Y + nds::HomeInfo::SWITCH_H; };
 	auto scroll = [&](float to)
 	{
 		to = std::max(0.0f, std::min(info.scrollMax(), to));
 		if (to != info.scroll) { info.scroll = to; dirty = true; }
 	};
+	auto toggle = [&] { state(setSwitch(!info.on) ? NOTE : "That couldn't be kept: is the card full, or read-only?"); dirty = true; };
 	auto ms = [] { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; };
 	while (!done && !gameOver)
 	{
@@ -172,15 +173,20 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 					switch (e.type)
 					{
 					case InputEvent::PRESS:
-						if (e.key == Key::B || e.key == Key::START) done = true;
+						if (e.key == Key::A) toggle();
+						else if (e.key == Key::B || e.key == Key::START) done = true;
 						else if (e.key == Key::UP || e.key == Key::DOWN) { held = e.key == Key::UP ? -1 : 1; heldAt = ms(); scroll(info.scroll + held * nds::HomeInfo::ROW); }
 						else if (e.key == Key::L || e.key == Key::LEFT) scroll(info.scroll - nds::HomeInfo::LIST_H);
 						else if (e.key == Key::R || e.key == Key::RIGHT) scroll(info.scroll + nds::HomeInfo::LIST_H);
 						break;
 					case InputEvent::RELEASE: if (e.key == Key::UP || e.key == Key::DOWN) held = 0; break;
 					case InputEvent::TOUCH_DOWN: if (e.screen == 1) { grabY = y; grabScroll = info.scroll; } break;
-					case InputEvent::TOUCH_MOVE: if (e.screen == 1 && grabY >= 60) scroll(grabScroll + grabY - y); break;
-					case InputEvent::TOUCH_UP: if (e.screen == 1 && grabY >= 0 && grabY < 60 && x >= 505 && y < 60) done = true; grabY = -1; break;
+					case InputEvent::TOUCH_MOVE: if (e.screen == 1 && grabY >= nds::HomeInfo::LIST_Y) scroll(grabScroll + grabY - y); break;
+					case InputEvent::TOUCH_UP:
+						if (e.screen == 1 && grabY >= 0 && grabY < 56 && x >= 505 && y < 56) done = true;
+						else if (e.screen == 1 && onSwitch(grabY) && onSwitch(y)) toggle();
+						grabY = -1;
+						break;
 					}
 				});
 		}

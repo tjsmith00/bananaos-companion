@@ -9,7 +9,7 @@
   "releasedate": "OWNER: yyyymmddT000000",
   "accent": "#f5b82e",
   "summary": "[Community] Your party, battle, map, guide and Pokédex on the second screen of your Pokémon games.",
-  "description": "[Community] Start a Pokémon game and it is there. Its own tile shows which of your games it knows and whether everything it needs is on. Beside a Game Boy Advance game its pages have the second screen (Settings > Other systems > Second screen on); in a DS game played in BananaDS they open from an icon over the bottom screen. Ruby, Sapphire, Emerald, FireRed, LeafGreen and the hacks Unbound, Gaia, Glazed, Heart & Soul, Lazarus, Seaglass and SoulGold; Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2 and White 2. No emulator and no games come with it: names, sprites and tables are read from your own ROM. It takes the built-in companion's place and goes on with its journey log; Settings > Other systems > Companion app switches back. The Store follows its releases.",
+  "description": "[Community] Start a Pokémon game and it is there. Its own tile has its on/off switch, and shows which of your games it knows and whether everything it needs is on. Beside a Game Boy Advance game its pages have the second screen (Settings > Other systems > Second screen on); in a DS game played in BananaDS they open from an icon over the bottom screen. Ruby, Sapphire, Emerald, FireRed, LeafGreen and the hacks Unbound, Gaia, Glazed, Heart & Soul, Lazarus, Seaglass and SoulGold; Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2 and White 2. No emulator and no games come with it: names, sprites and tables are read from your own ROM. It takes the built-in companion's place and goes on with its journey log; switch it off in its tile and the built-in one is back. The Store follows its releases.",
   "icon": "apps/pokemon-companion/icon.png",
   "screenshots": [
     "apps/pokemon-companion/screen.png"
@@ -32,10 +32,15 @@
     "check": "companion",
     "executable": [
       "companion",
-      "launch.sh"
+      "launch.sh",
+      "remove.sh"
     ],
     "version_file": "VERSION",
-    "version_match": "([0-9]+[.][0-9]+[.][0-9]+)"
+    "version_match": "([0-9]+[.][0-9]+[.][0-9]+)",
+    "keep": [
+      "switch.conf"
+    ],
+    "pre_remove": "remove.sh"
   },
   "menu": {
     "system": "pokemoncompanion",

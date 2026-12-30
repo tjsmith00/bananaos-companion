@@ -128,6 +128,20 @@ int main(int argc, char** argv)
 	CHECK(takes("gba", nds) == 1, "not a GBA game");
 	CHECK(takes("gba", "/none.gba") == 1 && takes("nds", "/none.nds") == 1, "no such file");
 	CHECK(takes("snes", gba) == 1, "another system");
+	// ---- its switch: on when nothing is kept, off takes no game, and removing the app (remove.sh) forgets it ----
+	{
+		const std::string d = DIR + "/app-dir";
+		CHECK(system(("rm -rf '" + d + "'; mkdir '" + d + "'; cp app/remove.sh '" + d + "/'").c_str()) == 0, "a folder for it");
+		setenv("COMPANION_DIR", d.c_str(), 1);
+		CHECK(takes("gba", gba) == 0, "just installed: on");
+		std::ofstream(d + "/switch.conf") << "companion = off\n";
+		CHECK(takes("gba", gba) == 1 && takes("nds", nds) == 1, "off: BananaOS's own companion has the games");
+		std::ofstream(d + "/switch.conf") << "companion = on\n";
+		CHECK(takes("gba", gba) == 0, "on again");
+		std::ofstream(d + "/switch.conf") << "companion = off\n";
+		CHECK(system(("sh '" + d + "/remove.sh'").c_str()) == 0 && takes("gba", gba) == 0, "removed and installed again: on");
+		unsetenv("COMPANION_DIR");
+	}
 
 	// ---- its tile's screen: the games on the card it knows, folders in it too, and nothing else's ----
 	{

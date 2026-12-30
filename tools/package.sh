@@ -16,7 +16,7 @@ rm -rf "$D"
 mkdir -p "$D/assets/rnds" "$D/assets/banana"
 "${CROSS}strip" -o "$D/companion" build-aarch64/companion
 chmod 755 "$D/companion"
-cp app/launch.sh app/companion.conf VERSION LICENSE README.md "$D/"
+cp app/launch.sh app/remove.sh app/companion.conf VERSION LICENSE README.md "$D/"
 cp -r assets/rnds/fonts "$D/assets/rnds/"
 cp -r assets/banana/fonts "$D/assets/banana/"
 cp -r guides lang app/images "$D/"
@@ -31,7 +31,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         i = zipfile.ZipInfo(f, (2026, 1, 1, 0, 0, 0))
         i.compress_type = zipfile.ZIP_DEFLATED
         i.create_system = 3
-        i.external_attr = (0o100755 if f in ("companion", "launch.sh") else 0o100644) << 16
+        i.external_attr = (0o100755 if f in ("companion", "launch.sh", "remove.sh") else 0o100644) << 16
         z.writestr(i, open(os.path.join(src, f), "rb").read(), compresslevel=9)
 EOF
 ls -l "$Z"

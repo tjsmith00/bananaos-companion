@@ -3075,6 +3075,16 @@ namespace banana::nds
 		i.box("back", x0, 6, x1 - x0, 44);
 		const std::string b = tr("Back");
 		i.text(b, true, 14, (x0 + x1) / 2 - i.measure(b, true, 14, true) / 2, 18, i.p.onPick, true);
+		// the switch: the whole row takes the tap
+		{
+			const float y = HomeInfo::SWITCH_Y, hh = HomeInfo::SWITCH_H;
+			i.box("hero", 20, y, 600, hh);
+			i.text("Companion", true, 18, 40, y + 11, i.p.ink);
+			i.text(h.note, false, 13, 40, y + 36, i.p.muted, false, 440);
+			i.box("well", 536, y + 16, 64, 30);
+			i.box(h.on ? "pick" : "slot", h.on ? 568 : 538, y + 18, 30, 26);
+			i.textR(h.on ? "On" : "Off", true, 16, 524, y + 20, h.on ? i.p.accent : i.p.muted);
+		}
 		if (h.games.empty())
 		{
 			if (h.looking) i.message("Looking for your games", "One moment.");
@@ -3108,7 +3118,7 @@ namespace banana::nds
 		}
 		const std::string n = h.looking ? tr("Looking for your games") : std::to_string(h.games.size()) + " " + tr(h.games.size() == 1 ? "game" : "games");
 		if (!h.games.empty()) i.text(n, false, 14, 24, 449, i.p.muted, true);
-		i.textR(tr("B: Back"), false, 14, 616, 449, i.p.muted, true);
+		i.textR(tr(h.on ? "A: Turn off   B: Back" : "A: Turn on   B: Back"), false, 14, 616, 449, i.p.muted, true);
 	}
 	int Pages::season() const
 	{

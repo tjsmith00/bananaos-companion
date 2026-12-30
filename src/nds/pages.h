@@ -46,10 +46,12 @@ namespace banana::nds
 		struct Check { std::string name, value, help; bool ok = false; };
 		std::vector<Check> checks;		// the top screen: what has to be on, and whether it is
 		struct Game { std::string name; bool ds = false; };
+		bool on = true;					// the app's switch, the bottom screen's first row
+		std::string note;				// under it (what it does; why it couldn't be kept)
 		std::vector<Game> games;		// the bottom one: the games on the card it knows
 		bool looking = false;			// (still going through them)
 		float scroll = 0;				// CSS px
-		static constexpr float ROW = 46, LIST_Y = 70, LIST_H = 366;
+		static constexpr float ROW = 46, SWITCH_Y = 62, SWITCH_H = 64, LIST_Y = 144, LIST_H = 292;
 		float scrollMax() const { return std::max(0.0f, games.size() * ROW - LIST_H); }
 	};
 

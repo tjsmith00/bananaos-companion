@@ -2,7 +2,7 @@
 // memory through the companion export (bcomp.h), and paints its pages into the companion overlay (bovl.h), which the
 // game panel (GBA) or BananaDS (DS) shows. No emulator here, and nothing of the games: names, sprites and tables are read
 // from the player's ROM.
-//   companion --takes <gba|nds> <rom>   exit status 0: a game it knows
+//   companion --takes <gba|nds> <rom>   exit status 0: a game it knows (and it is switched on)
 //   companion                           beside the game, all it needs in its environment
 //   companion --home                    its tile on the Apps shelf: a screen of its own (home.cpp)
 //   companion --version
@@ -56,6 +56,32 @@ std::string setting(const std::string& data, const std::string& key, const std::
 		if (trim(l.substr(0, eq)) == key && !trim(l.substr(eq + 1)).empty()) r = trim(l.substr(eq + 1));
 	}
 	return r;
+}
+
+std::string appDir()
+{
+	char exe[4096];
+	const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+	const std::string p(exe, n > 0 ? (size_t)n : 0);
+	return env("COMPANION_DIR", p.substr(0, p.rfind('/')));
+}
+
+bool switchedOn()
+{
+	std::ifstream f(appDir() + "/switch.conf");
+	std::string k, eq, v;
+	return !(f >> k >> eq >> v) || v != "off";
+}
+
+bool setSwitch(bool on)
+{
+	const std::string p = appDir() + "/switch.conf", t = p + ".new";
+	{
+		std::ofstream f(t);
+		f << "companion = " << (on ? "on" : "off") << "\n";
+		if (!f.flush()) return false;
+	}
+	return rename(t.c_str(), p.c_str()) == 0;
 }
 
 // a theme's pictures
@@ -218,7 +244,7 @@ static int runNds(Run& r)
 int main(int argc, char** argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "--version")) { puts(COMPANION_VERSION); return 0; }
-	if (argc == 4 && !strcmp(argv[1], "--takes")) return takes(argv[2], argv[3]) ? 0 : 1;
+	if (argc == 4 && !strcmp(argv[1], "--takes")) return switchedOn() && takes(argv[2], argv[3]) ? 0 : 1;
 	const bool home = argc >= 2 && !strncmp(argv[1], "--home", 6);
 	if (!home && (argc != 1 || !getenv(BOVL_ENV) || !getenv(BCOMP_ENV)))
 	{
@@ -235,10 +261,7 @@ int main(int argc, char** argv)
 	else if (!r.ov.attach(getenv(BOVL_ENV))) { fprintf(stderr, "companion: no overlay to paint in (%s)\n", getenv(BOVL_ENV)); return 1; }
 	else if (!r.link.attach(getenv(BCOMP_ENV))) { fprintf(stderr, "companion: no memory export (%s)\n", getenv(BCOMP_ENV)); return 1; }
 
-	char exe[4096];
-	const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-	std::string dir(exe, n > 0 ? (size_t)n : 0);
-	dir = env("COMPANION_DIR", dir.substr(0, dir.rfind('/')));
+	const std::string dir = appDir();
 	r.rom = env("BANANA_ROM");
 	r.data = env("BANANA_DATA", "/data/banana");
 	r.assets = dir + "/assets/rnds";

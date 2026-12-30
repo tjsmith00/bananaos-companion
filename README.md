@@ -6,7 +6,8 @@ sprites and tables are read from the player's own ROM, and the game's state from
 
 It is an app for [BananaOS](https://github.com/Bananalinux/BananaLinux) (Anbernic RG DS and RG DS Plus), where it began as
 a built-in part, and it is updated on its own. BananaOS starts it with a game it knows, and its tile on the Apps
-shelf lists those games and says whether all it needs is on. Beside
+shelf lists those games says whether all it needs is on, and has its on/off switch
+(off, it takes no game and BananaOS uses its built-in companion). Beside
 a GBA game its pages have the second screen; in a DS game (BananaDS) they open from an icon over the bottom screen. It
 needs a BananaOS with companion apps (`docs/COMPANION-APPS.md` there).
 
