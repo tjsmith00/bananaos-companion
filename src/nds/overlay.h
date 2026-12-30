@@ -47,7 +47,10 @@ namespace banana::nds
 		~Overlay() { close(); }
 		// before the game starts: the file for a w x h panel (the game's environment then names it: env()). false: none
 		bool create(int w, int h, const std::string& path = BOVL_DEFAULT_PATH);
-		void close();		// after the game: unmapped and removed
+		// the file BananaOS made for the companion app (its docs/COMPANION-APPS.md): painted into as one made here, left in
+		// place by close()
+		bool attach(const std::string& path);
+		void close();		// after the game: unmapped and removed (attach's: only unmapped)
 		bool valid() const { return shm != nullptr; }
 		const std::string& file() const { return path; }
 		int width() const { return W; }
@@ -91,6 +94,8 @@ namespace banana::nds
 	private:
 		bovl_shm* shm = nullptr;
 		std::string path;
+		bool ours = false;		// (create made the file)
+		void begun(const std::string& p, int w, int h);
 		int W = 0, H = 0;
 		std::unique_ptr<SoftBackend> be;
 		bovl_rect dirty{ 0, 0, 0, 0 };
@@ -132,4 +137,7 @@ namespace banana::nds
 	// sent while open (at most 60 times a second), the icon's badge. Returns when the game
 	// ends, status as waitpid's. idle: called each turn (the memory reads' pump: CompLink), may be empty
 	void runWhileGame(Overlay& ov, OverlayPage& page, pid_t pid, int& status, const std::function<void(double)>& idle = {});
+	// the same until done says so (the companion app: BananaOS tells it when the game is over). With no presenter there it
+	// only looks for one now and then (DraStic never shows a companion)
+	void runUntil(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, const std::function<void(double)>& idle = {});
 }

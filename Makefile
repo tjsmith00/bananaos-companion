@@ -1,5 +1,6 @@
 # The Pokémon companion for GBA and DS games, as a library of its own.
-#   make          build/libcompanion.a
+#   make          build/libcompanion.a, and the app: build/companion
+#   make package  the app as the Store installs it: dist/pokemon-companion-<version>.zip (tools/package.sh)
 #   make test     the library, every test, and the guides' check (tests/run.sh)
 # A cross build sets CXX, CC, AR and PKG_CONFIG. Needs freetype and zlib.
 CXX ?= g++
@@ -17,15 +18,21 @@ SRC = $(wildcard src/*.cpp src/nds/*.cpp src/gba/*.cpp rnds/*.cpp)
 CSRC = $(wildcard src/*.c)
 OBJ = $(SRC:%.cpp=$(B)/%.o) $(CSRC:%.c=$(B)/%.c.o)
 LIB = $(B)/libcompanion.a
-TESTS = pokemon nds-rom nds-townmap guide nds-pages nds-ram gba-rom gba-exp nds-romfile nds-logic gba-live complink soft-base gba-pages
+TESTS = pokemon nds-rom nds-townmap guide nds-pages nds-ram gba-rom gba-exp nds-romfile nds-logic gba-live complink soft-base gba-pages app
 # (made by hand when their data changes: they read the player's own ROMs)
 GENS = nds-rom-dump gba-hidden-items gba-items-gen gba-expitems-gen
 
-all: $(LIB)
+all: $(LIB) $(B)/companion
 
 $(LIB): $(OBJ)
 	rm -f $@
 	$(AR) rcs $@ $(OBJ)
+
+# (the C++ runtime in it: the handheld's need not be the one it was built with)
+$(B)/companion: $(B)/app/main.o $(LIB)
+	$(CXX) $(LDFLAGS) -static-libstdc++ -static-libgcc -o $@ $(B)/app/main.o $(LIB) $(LIBS)
+$(B)/app/main.o: override CXXFLAGS += -DCOMPANION_VERSION='"$(shell cat VERSION)"'
+$(B)/app/main.o: VERSION
 
 $(B)/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -42,11 +49,14 @@ $(B)/tests/%: tests/%.cpp $(LIB)
 tests: $(TESTS:%=$(B)/tests/%-test)
 generators: $(GENS:%=$(B)/tests/%)
 
-test: tests generators
+test: all tests generators
 	sh tests/run.sh
 
 clean:
 	rm -rf $(B) tests/out
 
--include $(OBJ:.o=.d) $(wildcard $(B)/tests/*.d)
-.PHONY: all tests generators test clean
+package:
+	sh tools/package.sh
+
+-include $(OBJ:.o=.d) $(B)/app/main.d $(wildcard $(B)/tests/*.d)
+.PHONY: package all tests generators test clean

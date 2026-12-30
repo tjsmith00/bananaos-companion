@@ -3,6 +3,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -17,8 +20,25 @@ namespace banana
 	{
 		close();
 		shm = bcomp_create(p.c_str());
-		if (shm) path = p;
+		if (shm) { path = p; ours = true; }
 		return shm != nullptr;
+	}
+
+	bool CompLink::attach(const std::string& p)
+	{
+		close();
+		const int fd = ::open(p.c_str(), O_RDWR | O_CLOEXEC);
+		if (fd < 0) return false;
+		struct stat st;
+		void* m = fstat(fd, &st) == 0 && st.st_size == (off_t)BCOMP_SIZE ? mmap(nullptr, BCOMP_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
+		::close(fd);
+		if (m == MAP_FAILED) return false;
+		bcomp_shm* s = (bcomp_shm*)m;
+		if (memcmp(s->magic, BCOMP_MAGIC, 8) != 0 || s->version != BCOMP_VERSION || s->data_off != BCOMP_DATA_OFF) { bcomp_unmap(s); return false; }
+		shm = s;
+		path = p;
+		ours = false;
+		return true;
 	}
 
 	void CompLink::close()
@@ -26,7 +46,7 @@ namespace banana
 		if (!shm) return;
 		bcomp_unmap(shm);
 		shm = nullptr;
-		unlink(path.c_str());
+		if (ours) unlink(path.c_str());
 		queued.clear();
 		inFlight = false;
 		nSent = 0;

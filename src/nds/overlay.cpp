@@ -38,6 +38,23 @@ namespace banana::nds
 		close();
 		shm = bovl_create(p.c_str(), (uint32_t)w, (uint32_t)h, 2);
 		if (!shm) return false;
+		ours = true;
+		begun(p, w, h);
+		return true;
+	}
+
+	bool Overlay::attach(const std::string& p)
+	{
+		close();
+		shm = bovl_open(p.c_str());
+		if (!shm) return false;
+		ours = false;
+		begun(p, (int)shm->width, (int)shm->height);
+		return true;
+	}
+
+	void Overlay::begun(const std::string& p, int w, int h)
+	{
 		path = p;
 		W = w;
 		H = h;
@@ -50,7 +67,6 @@ namespace banana::nds
 		iconBadge = -1;
 		iconW = iconH = 0;
 		framesSent = bytesSent = 0;
-		return true;
 	}
 
 	void Overlay::close()
@@ -58,7 +74,7 @@ namespace banana::nds
 		if (!shm) return;
 		bovl_painter_stop(shm);
 		bovl_unmap(shm);
-		unlink(path.c_str());
+		if (ours) unlink(path.c_str());
 		shm = nullptr;
 		be.reset();
 	}
@@ -440,7 +456,21 @@ namespace banana::nds
 
 	// ---- the loop ----
 
+	static void loop(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, int pidFd, bool waitPresenter, const std::function<void(double)>& idle);
+
 	void runWhileGame(Overlay& ov, OverlayPage& page, pid_t pid, int& status, const std::function<void(double)>& idle)
+	{
+		const int pidFd = (int)syscall(SYS_pidfd_open, pid, 0);
+		loop(ov, page, [&] { const pid_t w = waitpid(pid, &status, WNOHANG); return w == pid || (w < 0 && errno != EINTR); }, pidFd, false, idle);
+		if (pidFd >= 0) ::close(pidFd);
+	}
+
+	void runUntil(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, const std::function<void(double)>& idle)
+	{
+		loop(ov, page, done, -1, true, idle);
+	}
+
+	static void loop(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, int pidFd, bool waitPresenter, const std::function<void(double)>& idle)
 	{
 		// (BANANA_NDS_PERFLOG=<file>: a line per loop turn that did any work, for the companion's speed checks: the time
 		// (CLOCK_MONOTONIC ms), then the stages' times in us: idle (the Session), touches (count, the newest one's age in ms), tick,
@@ -454,7 +484,7 @@ namespace banana::nds
 		else { std::ifstream f("/run/banana/nds-perflog"); std::getline(f, perfPath); }
 		if (!perfPath.empty() && (perf = fopen(perfPath.c_str(), "w"))) setvbuf(perf, nullptr, _IOLBF, 0);
 		double lastPic = 0;
-		const int pidFd = (int)syscall(SYS_pidfd_open, pid, 0);
+		const double started = monoMs();
 		uint32_t seenSeq = ov.openSeq();
 		bool wasShown = false, want = true;
 		double lastTouch = -1e9;
@@ -462,8 +492,14 @@ namespace banana::nds
 		const char* CMD = "/run/banana/companion-cmd";	// (tests over SSH: "open", "close", "tap x y")
 		for (;;)
 		{
-			const pid_t w = waitpid(pid, &status, WNOHANG);
-			if (w == pid || (w < 0 && errno != EINTR)) break;
+			if (done()) break;
+			if (waitPresenter && !ov.presenter())
+			{
+				ov.setIcon(page.iconOn(), page.badge());
+				// (10 s without one: an emulator that has none, or a game that takes long to start)
+				usleep(monoMs() - started < 10000 || ov.framesSent ? 20000 : 250000);
+				continue;
+			}
 			const double now = monoMs();
 			if (idle) idle(now);
 			const double tIdle = monoMs();
@@ -563,7 +599,6 @@ namespace banana::nds
 			if (pidFd >= 0) poll(&p, 1, timeout);
 			else usleep(timeout * 1000);
 		}
-		if (pidFd >= 0) ::close(pidFd);
 		if (perf) fclose(perf);
 	}
 }

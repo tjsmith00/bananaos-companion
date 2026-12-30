@@ -15,6 +15,9 @@ namespace banana
 	public:
 		~CompLink() { close(); }
 		bool create(const std::string& path = BCOMP_DEFAULT_PATH);
+		// the file BananaOS made for the companion app (its docs/COMPANION-APPS.md): asked through as one made here, left in
+		// place by close()
+		bool attach(const std::string& path);
 		void close();
 		bool open() const { return shm != nullptr; }
 		bool attached() const { return shm && bcomp_attached(shm); }
@@ -30,6 +33,7 @@ namespace banana
 	private:
 		bcomp_shm* shm = nullptr;
 		std::string path, queued;
+		bool ours = false;				// (create made the file: close removes it)
 		bcomp_range sent[BCOMP_MAX_REQ];
 		int nSent = 0;
 		bool inFlight = false;

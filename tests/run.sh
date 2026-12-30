@@ -20,6 +20,9 @@ run pokemon $T/pokemon-test "$OUT"
 run gba-rom $T/gba-rom-test
 run gba-exp $T/gba-exp-test
 run gba-live $T/gba-live-test
+# the app itself, beside a made-up game (after the test that makes the game)
+wait
+run app $T/app-test build/companion "$OUT"
 # DS
 run nds-rom $T/nds-rom-test
 run nds-romfile $T/nds-romfile-test

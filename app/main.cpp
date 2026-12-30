@@ -1,0 +1,256 @@
+// The companion as an app of BananaOS's (its docs/COMPANION-APPS.md): started beside a Pokémon game, it reads the game's
+// memory through the companion export (bcomp.h), and paints its pages into the companion overlay (bovl.h), which the
+// game panel (GBA) or BananaDS (DS) shows. No emulator here, and nothing of the games: names, sprites and tables are read
+// from the player's ROM.
+//   companion --takes <gba|nds> <rom>   exit status 0: a game it knows
+//   companion                           beside the game, all it needs in its environment
+//   companion --version
+#include "complink.h"
+#include "gba/host.h"
+#include "lang.h"
+#include "nds/guide.h"
+#include "nds/logic.h"
+#include "nds/overlay.h"
+#include "nds/pages_page.h"
+#include "nds/rom.h"
+#include "nds/romfile.h"
+#include "nds/session.h"
+#include "pokemon.h"
+#include "theme.h"
+#include "../third_party/stb_image.h"
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <future>
+#include <memory>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+
+using namespace banana;
+
+#ifndef COMPANION_VERSION
+#define COMPANION_VERSION "dev"
+#endif
+
+static volatile sig_atomic_t gameOver = 0;
+
+static std::string env(const char* k, const std::string& def = "") { const char* e = getenv(k); return e && *e ? e : def; }
+
+// a value of BananaOS's settings.conf ("key = value" lines, the last one holds)
+static std::string setting(const std::string& data, const std::string& key, const std::string& def)
+{
+	std::ifstream f(data + "/settings.conf");
+	std::string r = def;
+	for (std::string l; std::getline(f, l);)
+	{
+		const size_t eq = l.find('=');
+		if (l.empty() || l[0] == '#' || eq == std::string::npos) continue;
+		auto trim = [](const std::string& s) { const size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r"); return a == std::string::npos ? std::string() : s.substr(a, b - a + 1); };
+		if (trim(l.substr(0, eq)) == key && !trim(l.substr(eq + 1)).empty()) r = trim(l.substr(eq + 1));
+	}
+	return r;
+}
+
+// a theme's pictures
+static rnds::Bitmap decode(const std::string& path)
+{
+	rnds::Bitmap b;
+	int w = 0, h = 0, n = 0;
+	if (stbi_uc* p = stbi_load(path.c_str(), &w, &h, &n, 4))
+	{
+		b.w = w; b.h = h;
+		b.px.assign(p, p + (size_t)w * h * 4);
+		stbi_image_free(p);
+	}
+	return b;
+}
+
+static bool takes(const std::string& system, const std::string& rom)
+{
+	if (system == "gba") return pkmn::Companion::knows(rom);
+	if (system != "nds") return false;
+	uint8_t h[0x200] = {};
+	return nds::romHeader(rom, h) && (nds::detectGame(h, sizeof h).id != nds::GameId::NONE || nds::maybeRomHack(h, sizeof h));
+}
+
+struct Run { std::string rom, data, assets; bool light = false; nds::Overlay ov; CompLink link; };
+
+// the game ended while its ROM was still being read: nothing to keep, and BananaOS waits (the reader can't be stopped; its
+// cache file only gets its name once whole)
+static void leaveReading(Run& r)
+{
+	fprintf(stderr, "companion: the game ended before it was read\n");
+	r.ov.close();
+	fflush(stderr);
+	_exit(0);
+}
+
+static bool over() { return gameOver != 0; }
+
+// a GBA game: the pages on a screen of their own, as BananaOS's game panel had them built in (its gba/panel.cpp)
+static int runGba(Run& r)
+{
+	const std::string state = r.data + "/cache/gba-companion";	// (the built-in companion's: the journey goes on in either)
+	mkdir((r.data + "/cache").c_str(), 0755);
+	mkdir(state.c_str(), 0755);
+	pkmn::Companion comp;
+	if (!comp.open(r.rom)) { fprintf(stderr, "companion: not a game it knows\n"); return 1; }
+	comp.wantExt(true);
+	nds::PagesPage page(r.ov, r.assets, r.light);
+	page.raw().setBackLabel("Menu");
+	gba::Host host(comp, state, setting(r.data, "gba_challenge", "off") == "on");
+	bool linked = false, inBattle = false;
+	nds::runUntil(r.ov, page, over, [&](double now)
+	{
+		// (asked only once somebody can answer: a set that gets none isn't asked again for a while)
+		if (r.link.attached())
+		{
+			if (!linked) { linked = true; fprintf(stderr, "companion: the emulator's memory is there (%s)\n", r.link.raw()->frontend); }
+			const std::string q = comp.requests(now);
+			if (!q.empty()) r.link.send(q);
+		}
+		if (r.link.waiting()) { const std::string a = r.link.receive(); if (!a.empty()) comp.feed(a.data(), a.size()); }
+		if (host.tick(now)) { nds::PageData d; if (host.takeData(d)) page.setData(d); }
+		host.markSeen(page.takeSeen());
+		// a battle starting shows the battle, its end the party (unless another page was picked meanwhile)
+		const bool b = comp.snapshot().inBattle;
+		if (b != inBattle)
+		{
+			if (b) page.raw().show(nds::Page::BATTLE);
+			else if (page.raw().page() == nds::Page::BATTLE) page.raw().show(nds::Page::PARTY);
+			page.setLook(r.light);	// (drawn again)
+			inBattle = b;
+		}
+	});
+	fprintf(stderr, "companion: %s: party of %zu, %llu states read, %llu pictures\n", comp.game()->name, comp.snapshot().party.size(),
+		(unsigned long long)host.fed, (unsigned long long)r.ov.framesSent);
+	if (host.reading()) leaveReading(r);
+	return 0;
+}
+
+// a DS game: the pages behind an icon over the game's touch screen (BananaDS), as banana-ui's runGame had them built in
+static int runNds(Run& r)
+{
+	const std::string cache = r.data + "/cache/nds-companion";
+	mkdir((r.data + "/cache").c_str(), 0755);
+	nds::PagesPage page(r.ov, r.assets, r.light);
+	nds::PageData base;
+	base.reading = true;
+	page.setData(base);
+	struct Loaded { nds::PageData d; nds::RamHints hints; };
+	std::atomic<bool> stop{ false };
+	// the ROM's names, sprites, places and trainers (decoded once, then from the card's cache), and our guide
+	std::future<Loaded> load = std::async(std::launch::async, [&]
+	{
+		Loaded o;
+		uint8_t h[0x200] = {};
+		if (!nds::romHeader(r.rom, h)) memset(h, 0, sizeof h);
+		// a zipped game: the copy run-bananads unpacks it to, once that is whole
+		std::string path = r.rom, err;
+		if (nds::romZipped(r.rom) && (path = nds::waitUnzipped(r.rom, "/data/bananads/unzipped", h, stop, 120000)).empty())
+		{
+			fprintf(stderr, "companion: the unpacked game didn't appear\n");
+			return o;
+		}
+		nds::RomLoadInfo info;
+		auto rom = nds::loadRom(path, cache, &err, &info);
+		o.d.rom = rom;
+		if (!rom) { fprintf(stderr, "companion: the game's data didn't read: %s\n", err.c_str()); return o; }
+		nds::useModernTypeChart(rom->game.modern);
+		auto g = std::make_shared<nds::GuideData>();
+		const nds::GuideResolver res = nds::guideResolver(*rom);
+		std::string why;
+		if (!nds::loadGuide(rom->game, *g, &why, &res)) { fprintf(stderr, "companion: no guide: %s\n", why.c_str()); *g = nds::GuideData(); }
+		o.d.guide = g;
+		o.hints = nds::ramHints(*rom);
+		fprintf(stderr, "companion: %s read in %.0f ms%s\n", rom->game.title.c_str(), info.ms, info.fromCache ? " (from the cache)" : "");
+		return o;
+	});
+	std::unique_ptr<nds::SessionThread> session;
+	nds::runUntil(r.ov, page, over, [&](double)
+	{
+		if (load.valid() && load.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		{
+			Loaded o = load.get();
+			base = o.d;
+			page.setData(base);
+			if (base.rom && base.guide)
+			{
+				auto s = std::make_unique<nds::Session>(base.rom, base.guide, cache);
+				s->send = [&](const std::string& l) { return r.link.send(l); };
+				s->receive = [&] { return r.link.receive(); };
+				s->setChallenge(setting(r.data, "nds_challenge", "off") == "on");
+				s->setHints(o.hints);
+				session = std::make_unique<nds::SessionThread>(std::move(s));
+			}
+		}
+		if (!session) return;
+		session->markSeen(page.takeSeen());
+		session->setSeason(page.raw().seasonPick());
+		nds::SessionThread::Snapshot n;
+		if (session->take(n))
+		{
+			nds::PageData d = base;
+			d.live = n.live;
+			d.advice = n.advice;
+			d.journey = n.journey;
+			d.seenNotices = n.seen;
+			page.setData(d);
+		}
+	});
+	stop = true;
+	session.reset();	// (it keeps the journey as it stops, before the link goes)
+	if (load.valid())
+	{
+		if (load.wait_for(std::chrono::milliseconds(300)) != std::future_status::ready) leaveReading(r);
+	}
+	fprintf(stderr, "companion: %llu pictures\n", (unsigned long long)r.ov.framesSent);
+	return 0;
+}
+
+int main(int argc, char** argv)
+{
+	if (argc == 2 && !strcmp(argv[1], "--version")) { puts(COMPANION_VERSION); return 0; }
+	if (argc == 4 && !strcmp(argv[1], "--takes")) return takes(argv[2], argv[3]) ? 0 : 1;
+	if (argc != 1 || !getenv(BOVL_ENV) || !getenv(BCOMP_ENV))
+	{
+		fprintf(stderr, "The Pokémon companion %s. BananaOS starts it with a game (docs/COMPANION-APPS.md there).\n", COMPANION_VERSION);
+		return 2;
+	}
+	struct sigaction sa = {};
+	sa.sa_handler = [](int) { gameOver = 1; };
+	sigaction(SIGTERM, &sa, nullptr);
+	sigaction(SIGINT, &sa, nullptr);
+	Run r;
+	// first of all: the emulator waits for it
+	if (!r.ov.attach(getenv(BOVL_ENV))) { fprintf(stderr, "companion: no overlay to paint in (%s)\n", getenv(BOVL_ENV)); return 1; }
+	if (!r.link.attach(getenv(BCOMP_ENV))) { fprintf(stderr, "companion: no memory export (%s)\n", getenv(BCOMP_ENV)); return 1; }
+
+	char exe[4096];
+	const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+	std::string dir(exe, n > 0 ? (size_t)n : 0);
+	dir = env("COMPANION_DIR", dir.substr(0, dir.rfind('/')));
+	r.rom = env("BANANA_ROM");
+	r.data = env("BANANA_DATA", "/data/banana");
+	r.assets = dir + "/assets/rnds";
+	setenv("BANANA_GBA_GUIDE", (dir + "/guides/gba-pokemon").c_str(), 0);
+	setenv("BANANA_NDS_GUIDE", (dir + "/guides/nds-pokemon").c_str(), 0);
+	rnds::setDecoder(decode);
+	const float scale = r.ov.scale();
+	if (lang::load(dir + "/lang", setting(r.data, "language", "en"), lang::uiParts()) && lang::active())
+	{
+		rnds::setTranslator(lang::tr32);
+		if (auto f = rnds::Font::load(r.assets + "/fonts/fusion-pixel-12px-proportional-zh_hans.ttf")) rnds::setFallbackFont(f, 12, scale);
+	}
+	rnds::accentTextMode = rnds::accentTextModeOf(setting(r.data, "accent_text", "auto"));
+	r.light = applyTheme(env("BANANA_THEME", "dark"), setting(r.data, "accent", "yellow")) == "light";
+	nds::setAssets(r.assets);
+	const std::string system = env("BANANA_SYSTEM");
+	fprintf(stderr, "companion %s: %s, %dx%d\n", COMPANION_VERSION, system.c_str(), r.ov.width(), r.ov.height());
+	return system == "gba" ? runGba(r) : system == "nds" ? runNds(r) : 1;
+}

@@ -32,6 +32,7 @@ namespace banana::gba
 		bool takeData(nds::PageData& out);
 		// what the pages saw (Pages::takeSeen) and the season (none in Gen III)
 		void markSeen(const std::vector<std::string>& ids);
+		bool reading() const { return load.valid(); }	// (the ROM: a first time takes seconds)
 		std::string title() const { return base.rom ? base.rom->game.title : std::string(); }
 		uint64_t fed = 0;		// (statistics: Snapshots handed over)
 	private:
