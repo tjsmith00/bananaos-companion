@@ -23,6 +23,7 @@ namespace banana::nds
 		void setData(const PageData& d) { pages.setData(d); dirty = true; }
 		void setLook(bool light) { pages.setLook(light); dirty = true; }
 		Pages& raw() { return pages; }
+		void redraw() { dirty = true; }
 
 		void opened() override { pages.opened(now); dirty = true; }
 		bool tick(double nowMs) override

@@ -1,13 +1,15 @@
-// The companion as an app of BananaOS's (its docs/COMPANION-APPS.md): started beside a Pokémon game, it reads the game's
+// The companion as an app of BananaOS's (its docs/COMPANION-APPS.md): started beside a Pokémon game, or a GBA game with a
+// file in games/, it reads the game's
 // memory through the companion export (bcomp.h), and paints its pages into the companion overlay (bovl.h), which the
 // game panel (GBA) or BananaDS (DS) shows. No emulator here, and nothing of the games: names, sprites and tables are read
 // from the player's ROM.
-//   companion --takes <gba|nds> <rom>   exit status 0: a game it knows (and it is switched on)
+//   companion --takes <gba|nds> <rom>   exit status 0: a game it knows (and is switched on for)
 //   companion                           beside the game, all it needs in its environment
 //   companion --home                    its tile on the Apps shelf: a screen of its own (home.cpp)
 //   companion --version
 #include "app.h"
 #include "complink.h"
+#include "gamecomp.h"
 #include "gba/host.h"
 #include "lang.h"
 #include "nds/guide.h"
@@ -32,6 +34,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 using namespace banana;
 
@@ -66,19 +69,33 @@ std::string appDir()
 	return env("COMPANION_DIR", p.substr(0, p.rfind('/')));
 }
 
-bool switchedOn()
+static const char* const SWITCH_NAME[SWITCHES] = { "pokemon", "games", "challenge_gba", "challenge_nds" };
+
+// switch.conf's lines ("" one that isn't there)
+static std::vector<std::string> readSwitches()
 {
+	std::vector<std::string> r(SWITCHES);
 	std::ifstream f(appDir() + "/switch.conf");
-	std::string k, eq, v;
-	return !(f >> k >> eq >> v) || v != "off";
+	for (std::string k, eq, v; f >> k >> eq >> v;)
+		for (int i = 0; i < SWITCHES; i++) if (k == SWITCH_NAME[i]) r[i] = v;
+	return r;
 }
 
-bool setSwitch(bool on)
+bool switchedOn(Switch s, const std::string& data)
 {
+	std::string v = readSwitches()[s];
+	if (v.empty()) v = s == SW_CHALLENGE_GBA ? setting(data, "gba_challenge", "off") : s == SW_CHALLENGE_NDS ? setting(data, "nds_challenge", "off") : "on";
+	return v != "off";
+}
+
+bool setSwitch(Switch s, bool on)
+{
+	std::vector<std::string> v = readSwitches();
+	v[s] = on ? "on" : "off";
 	const std::string p = appDir() + "/switch.conf", t = p + ".new";
 	{
 		std::ofstream f(t);
-		f << "companion = " << (on ? "on" : "off") << "\n";
+		for (int i = 0; i < SWITCHES; i++) if (!v[i].empty()) f << SWITCH_NAME[i] << " = " << v[i] << "\n";
 		if (!f.flush()) return false;
 	}
 	return rename(t.c_str(), p.c_str()) == 0;
@@ -98,12 +115,28 @@ static rnds::Bitmap decode(const std::string& path)
 	return b;
 }
 
-bool takes(const std::string& system, const std::string& rom)
+const char* const CARD_GAMES = "/data/banana/companions";
+std::string gamesDir() { return appDir() + "/games"; }
+
+Kind kindOf(const std::string& system, const std::string& rom)
 {
-	if (system == "gba") return pkmn::Companion::knows(rom);
-	if (system != "nds") return false;
-	uint8_t h[0x200] = {};
-	return nds::romHeader(rom, h) && (nds::detectGame(h, sizeof h).id != nds::GameId::NONE || nds::maybeRomHack(h, sizeof h));
+	if (system == "nds")
+	{
+		uint8_t h[0x200] = {};
+		return nds::romHeader(rom, h) && (nds::detectGame(h, sizeof h).id != nds::GameId::NONE || nds::maybeRomHack(h, sizeof h)) ? Kind::POKEMON : Kind::NONE;
+	}
+	if (system != "gba") return Kind::NONE;
+	if (pkmn::Companion::knows(rom)) return Kind::POKEMON;
+	return (access(CARD_GAMES, F_OK) == 0 && !gcomp::findDef(CARD_GAMES, rom).empty()) || !gcomp::findDef(gamesDir(), rom).empty() ? Kind::GAME : Kind::NONE;
+}
+
+// (what is switched off isn't looked at any further)
+static bool takes(const std::string& system, const std::string& rom, const std::string& data)
+{
+	const bool pokemon = switchedOn(SW_POKEMON, data), games = switchedOn(SW_GAMES, data);
+	if (!pokemon && (!games || system == "nds")) return false;
+	const Kind k = kindOf(system, rom);
+	return (k == Kind::POKEMON && pokemon) || (k == Kind::GAME && games);
 }
 
 struct Run { std::string rom, data, assets; bool light = false; nds::Overlay ov; CompLink link; };
@@ -131,7 +164,7 @@ static int runGba(Run& r)
 	comp.wantExt(true);
 	nds::PagesPage page(r.ov, r.assets, r.light);
 	page.raw().setBackLabel("Menu");
-	gba::Host host(comp, state, setting(r.data, "gba_challenge", "off") == "on");
+	gba::Host host(comp, state, switchedOn(SW_CHALLENGE_GBA, r.data));
 	bool linked = false, inBattle = false;
 	nds::runUntil(r.ov, page, over, [&](double now)
 	{
@@ -158,6 +191,49 @@ static int runGba(Run& r)
 	fprintf(stderr, "companion: %s: party of %zu, %llu states read, %llu pictures\n", comp.game()->name, comp.snapshot().party.size(),
 		(unsigned long long)host.fed, (unsigned long long)r.ov.framesSent);
 	if (host.reading()) leaveReading(r);
+	return 0;
+}
+
+// the game file for a ROM in a folder of them, with the menu's language put over its words: the card's own translation
+// first, else ours (not the image's, which is of the image's own files and may be older)
+static bool openGame(gcomp::Engine& e, const std::string& rom, const std::string& dir)
+{
+	std::string why;
+	const std::string f = gcomp::findDef(dir, rom, &why);
+	if (f.empty()) return false;
+	auto d = gcomp::loadDef(f, &why);
+	if (!d) { fprintf(stderr, "companion: %s: %s\n", f.c_str(), why.c_str()); return false; }
+	std::vector<std::string> words;
+	for (auto& p : gcomp::translationPaths(gamesDir(), gamesDir() + f.substr(f.rfind('/')))) if (p.compare(0, 11, "/usr/share/")) words.push_back(p);
+	gcomp::translateFrom(*d, words);
+	return e.openDef(d, rom);
+}
+
+// another GBA game: its game file's pages on the second screen
+static int runGame(Run& r)
+{
+	gcomp::Engine eng;
+	if (!((access(CARD_GAMES, F_OK) == 0 && openGame(eng, r.rom, CARD_GAMES)) || openGame(eng, r.rom, gamesDir()))) { fprintf(stderr, "companion: not a game it knows\n"); return 1; }
+	fprintf(stderr, "companion: %s (%s)\n", eng.game()->title.c_str(), eng.game()->file.c_str());
+	if (!eng.game()->translation.empty()) fprintf(stderr, "companion: words from %s\n", eng.game()->translation.c_str());
+	nds::PagesPage page(r.ov, r.assets, r.light);
+	page.raw().setBackLabel("Menu");
+	page.raw().setGame(&eng);
+	bool linked = false;
+	unsigned long long sets = 0;
+	nds::runUntil(r.ov, page, over, [&](double now)
+	{
+		if (!r.ov.shown()) eng.want(-1);	// (nobody looks: only whether a fight is on)
+		if (r.link.attached())
+		{
+			if (!linked) { linked = true; fprintf(stderr, "companion: the emulator's memory is there (%s)\n", r.link.raw()->frontend); }
+			const std::string q = eng.requests(now);
+			if (!q.empty()) r.link.send(q);
+		}
+		if (r.link.waiting()) { const std::string a = r.link.receive(); if (!a.empty()) { eng.feed(a.data(), a.size()); sets++; } }
+		if (eng.takeChanged()) { page.raw().gameChanged(); page.redraw(); }
+	});
+	fprintf(stderr, "companion: %llu answers read, %llu pictures\n", sets, (unsigned long long)r.ov.framesSent);
 	return 0;
 }
 
@@ -212,7 +288,7 @@ static int runNds(Run& r)
 				auto s = std::make_unique<nds::Session>(base.rom, base.guide, cache);
 				s->send = [&](const std::string& l) { return r.link.send(l); };
 				s->receive = [&] { return r.link.receive(); };
-				s->setChallenge(setting(r.data, "nds_challenge", "off") == "on");
+				s->setChallenge(switchedOn(SW_CHALLENGE_NDS, r.data));
 				s->setHints(o.hints);
 				session = std::make_unique<nds::SessionThread>(std::move(s));
 			}
@@ -244,11 +320,11 @@ static int runNds(Run& r)
 int main(int argc, char** argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "--version")) { puts(COMPANION_VERSION); return 0; }
-	if (argc == 4 && !strcmp(argv[1], "--takes")) return switchedOn() && takes(argv[2], argv[3]) ? 0 : 1;
+	if (argc == 4 && !strcmp(argv[1], "--takes")) return takes(argv[2], argv[3], env("BANANA_DATA", "/data/banana")) ? 0 : 1;
 	const bool home = argc >= 2 && !strncmp(argv[1], "--home", 6);
 	if (!home && (argc != 1 || !getenv(BOVL_ENV) || !getenv(BCOMP_ENV)))
 	{
-		fprintf(stderr, "The Pokémon companion %s. BananaOS starts it with a game (docs/COMPANION-APPS.md there).\n", COMPANION_VERSION);
+		fprintf(stderr, "BananaOS Companion %s. BananaOS starts it with a game (docs/COMPANION-APPS.md there).\n", COMPANION_VERSION);
 		return 2;
 	}
 	struct sigaction sa = {};
@@ -280,5 +356,6 @@ int main(int argc, char** argv)
 	if (home) return runHome(argc, argv, r.data, r.assets, r.light);
 	const std::string system = env("BANANA_SYSTEM");
 	fprintf(stderr, "companion %s: %s, %dx%d\n", COMPANION_VERSION, system.c_str(), r.ov.width(), r.ov.height());
-	return system == "gba" ? runGba(r) : system == "nds" ? runNds(r) : 1;
+	if (system == "nds") return runNds(r);
+	return system != "gba" ? 1 : pkmn::Companion::knows(r.rom) ? runGba(r) : runGame(r);
 }

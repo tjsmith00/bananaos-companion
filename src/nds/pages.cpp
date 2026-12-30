@@ -1152,6 +1152,20 @@ namespace banana::nds
 		}
 		void header(const std::string& title, const std::string& sub, bool rawTitle = false, bool rawSub = false, bool where = true);
 		void dock();
+		void backPlate();
+		// ---- another game's pages (gamepages.inc) ----
+		gcomp::Engine* game = nullptr;
+		int gameView = gcomp::P_STATUS, gameList = -1, gameRow = -1;	// (the row of a list shown in full)
+		bool gameFighting = false;
+		static constexpr int GAME_ROW = 100;	// (its scroll area; a page's own is its number)
+		void gameRender();
+		void gamePage();
+		void gameHeader(const std::string& title, const std::string& sub, bool reference);
+		void gameDock();
+		void gameShow(int page);
+		void gameFight();
+		float gameWidget(const gcomp::Widget& wd, float x, float y, float w);
+		float gameRight(const std::string& t, bool digits, float size, float right, float y, float maxW, const Color& c);
 		void notices(Page pg, float x, float& y, float w);
 		void message(const std::string& title, const std::string& body, float progress = -1, const std::string& what = "");
 		void battle();
@@ -1188,7 +1202,8 @@ namespace banana::nds
 		rail.id = -1;
 		if (own) be->beginScreen(screen);
 		box("screen", 0, 0, 640, 480);
-		if (dt.reading)
+		if (game) gameRender();
+		else if (dt.reading)
 			message("Reading your game", "The companion reads names, sprites and places from your own game once, and keeps them on the card. The game plays on meanwhile.",
 				dt.readProgress, dt.readWhat);
 		else if (!dt.rom && dt.unsupported)
@@ -1212,7 +1227,7 @@ namespace banana::nds
 			default: log(); break;
 			}
 		}
-		dock();
+		if (!game) { dock(); backPlate(); }
 		if (pressed)
 		{
 			Color c = p.accent; c.a = 0.22f;
@@ -1266,7 +1281,7 @@ namespace banana::nds
 		// closes the companion: the header's right end, or the dock's); a red count on a tab with something new for the
 		// player
 		const Area ba = backArea();
-		const float bx0 = ba.x0, by0 = ba.y0, bx1 = ba.x1, by1 = ba.y1;
+		const float bx0 = ba.x0;
 		const float dockEnd = backTop() ? 628 : bx0 - 8;
 		bool usable = !dt.reading && dt.rom && dt.live && dt.live->valid;
 		// (a ROM hack not supported: no tabs, Back to game alone)
@@ -1297,6 +1312,12 @@ namespace banana::nds
 			}
 			if (usable) hit(tx, 424, cell, 52, [this, pg] { o.show(pg); });
 		}
+	}
+
+	void Pages::Impl::backPlate()
+	{
+		const Area ba = backArea();
+		const float bx0 = ba.x0, by0 = ba.y0, bx1 = ba.x1, by1 = ba.y1;
 		box("back", bx0, by0, bx1 - bx0, by1 - by0);
 		std::string b = tr(o.backLabel.empty() ? "Back to game" : o.backLabel.c_str());
 		float bw = measure(b, true, 14, true);
@@ -2824,6 +2845,8 @@ namespace banana::nds
 		endScroll(id, y + 6);
 	}
 
+#include "gamepages.inc"
+
 	// ---- Pages ---------------------------------------------------------------------------------------------------------
 	Pages::Pages(rnds::Backend* be, int screen, int w, int h, const std::string& assets, bool light)
 		: d(new Impl(*this, be, screen, w, h, assets, light)) {}
@@ -2836,6 +2859,10 @@ namespace banana::nds
 		if (data.rom && dexSel > data.rom->game.dexSize) dexSel = 1;
 		d->askAhead();
 	}
+	void Pages::setGame(gcomp::Engine* e) { d->game = e; }
+	void Pages::gameChanged() { if (d->game) d->gameFight(); }
+	int Pages::gamePage() const { return d->gameView; }
+	void Pages::showGamePage(int p, int list, int row) { d->gameShow(p); d->gameList = list; d->gameRow = row; }
 	bool Pages::warmNext()
 	{
 		if (d->dt.reading || !d->dt.rom || !d->dt.live || !d->dt.live->valid) return false;
@@ -2867,6 +2894,7 @@ namespace banana::nds
 	void Pages::opened(double nowMs)
 	{
 		d->now = nowMs;
+		if (d->game) return;	// (where it was, or the fight: gameFight)
 		// a battle on: the Battle page (what the player opens the companion for then; the notices wait), else the page
 		// the oldest unseen notice is for, else where it was
 		if (d->inBattle()) { show(Page::BATTLE); return; }
@@ -3048,6 +3076,7 @@ namespace banana::nds
 
 	void Pages::drawHome(const HomeInfo& h, bool top)
 	{
+		using HI = HomeInfo;
 		Impl& i = *d;
 		i.frame++;
 		i.clipY0 = 0; i.clipY1 = 480;
@@ -3055,9 +3084,9 @@ namespace banana::nds
 		if (top)
 		{
 			i.box("hero", 20, 18, 600, 118);
-			i.text("Pokémon Companion", true, 26, 44, 38, i.p.ink, true);
+			i.text("BananaOS Companion", true, 26, 44, 38, i.p.ink, true);
 			i.textR(h.version, false, 14, 596, 48, i.p.muted, true);
-			i.wrap("Start a Pokémon game as always: the companion opens by itself, with your party, the battle, the map and a guide.",
+			i.wrap("Start a game as always. If the companion knows it, its pages open by themselves: party, battle, map, items and more.",
 				15, 44, 78, 552, 2, i.p.muted);
 			float y = 154;
 			for (auto& c : h.checks)
@@ -3070,55 +3099,69 @@ namespace banana::nds
 			}
 			return;
 		}
-		i.text("Your Pokémon games", true, 22, 24, 20, i.p.ink);
+		i.text("Companion", true, 22, 24, 16, i.p.ink);
 		const float x0 = 512, x1 = 628;
 		i.box("back", x0, 6, x1 - x0, 44);
 		const std::string b = tr("Back");
 		i.text(b, true, 14, (x0 + x1) / 2 - i.measure(b, true, 14, true) / 2, 18, i.p.onPick, true);
-		// the switch: the whole row takes the tap
+		// the switches: a tap anywhere on one turns it
+		for (int k = 0; k < (int)h.switches.size(); k++)
 		{
-			const float y = HomeInfo::SWITCH_Y, hh = HomeInfo::SWITCH_H;
-			i.box("hero", 20, y, 600, hh);
-			i.text("Companion", true, 18, 40, y + 11, i.p.ink);
-			i.text(h.note, false, 13, 40, y + 36, i.p.muted, false, 440);
-			i.box("well", 536, y + 16, 64, 30);
-			i.box(h.on ? "pick" : "slot", h.on ? 568 : 538, y + 18, 30, 26);
-			i.textR(h.on ? "On" : "Off", true, 16, 524, y + 20, h.on ? i.p.accent : i.p.muted);
+			const HI::Switch& w = h.switches[k];
+			const float x = HI::switchX(k), y = HI::switchY(k);
+			i.box("slot", x, y, HI::SWITCH_W, HI::SWITCH_H);
+			if (h.focus == k) i.outline(x, y, HI::SWITCH_W, HI::SWITCH_H, 2 * i.px(), i.p.accent);
+			i.text(w.name, true, 16, x + 14, y + 8, i.p.ink, false, 160);
+			i.text(w.note, false, 12, x + 14, y + 30, i.p.muted, false, 200);
+			i.box("well", x + 236, y + 14, 48, 26);
+			i.box(w.on ? "pick" : "slot", w.on ? x + 260 : x + 238, y + 16, 22, 22);
+			i.textR(w.on ? "On" : "Off", true, 15, x + 228, y + 16, w.on ? i.p.accent : i.p.muted);
 		}
-		if (h.games.empty())
+		if (h.pokemon.empty() && h.others.empty())
 		{
-			if (h.looking) i.message("Looking for your games", "One moment.");
-			else i.message("No Pokémon games yet", "Put your own Game Boy Advance and Nintendo DS games in roms/gba and roms/nds on the card. The main Pokémon games show up here.");
+			i.box("bubble", 20, HI::LIST_Y, 600, 120);
+			i.text(h.looking ? "Looking for your games" : "No games yet", true, 18, 44, HI::LIST_Y + 18, i.p.ink);
+			i.wrap(h.looking ? "One moment." : "Put your own Game Boy Advance and Nintendo DS games in roms/gba and roms/nds on the card. The ones the companion knows show up here.",
+				14, 44, HI::LIST_Y + 48, 552, 3, i.p.muted);
 		}
 		else
 		{
-			using HI = HomeInfo;
 			i.be->pushClip(0, std::round(i.X(HI::LIST_Y - 4)), (float)i.W, std::round(i.X(HI::LIST_H + 8)));
 			i.clipY0 = HI::LIST_Y - 4; i.clipY1 = HI::LIST_Y + HI::LIST_H + 4;
 			float y = HI::LIST_Y - h.scroll;
-			for (auto& g : h.games)
+			for (const bool pk : { true, false })
 			{
-				if (i.visible(y, HI::ROW))
+				const auto& gs = pk ? h.pokemon : h.others;
+				if (gs.empty()) continue;
+				const bool on = pk ? h.pokemonOn : h.othersOn;
+				const float w = i.text(pk ? "Pokémon games" : "Other games", true, 15, 24, y + 8, i.p.ink);
+				i.text(on ? std::to_string(gs.size()) : std::to_string(gs.size()) + ", " + tr("switched off"), false, 13, 24 + w + 10, y + 10, i.p.muted, true);
+				y += HI::HEAD;
+				for (auto& g : gs)
 				{
-					i.box("slot", 20, y, 600, HI::ROW - 6);
-					i.box("chip", 34, y + 10, 46, 20, g.ds ? 0x4a78c8 : 0x7a56c0);
-					const std::string s = g.ds ? "DS" : "GBA";
-					i.text(s, true, 13, 57 - i.measure(s, true, 13, true) / 2, y + 12, Color::hex(0xffffff), true);
-					i.text(g.name, true, 16, 94, y + 9, i.p.ink, true, 510);
+					if (i.visible(y, HI::ROW))
+					{
+						i.box("slot", 20, y, 600, HI::ROW - 6);
+						i.box("chip", 34, y + 8, 46, 20, g.ds ? 0x4a78c8 : 0x7a56c0);
+						const std::string s = g.ds ? "DS" : "GBA";
+						i.text(s, true, 13, 57 - i.measure(s, true, 13, true) / 2, y + 10, Color::hex(0xffffff), true);
+						i.text(g.name, true, 15, 94, y + 8, on ? i.p.ink : i.p.muted, true, 510);
+					}
+					y += HI::ROW;
 				}
-				y += HI::ROW;
 			}
 			i.clipY0 = 0; i.clipY1 = 480;
 			i.be->popClip();
 			if (h.scrollMax() > 0)
 			{
-				const float all = h.games.size() * HI::ROW, len = std::max(24.0f, HI::LIST_H * HI::LIST_H / all);
+				const float len = std::max(24.0f, HI::LIST_H * HI::LIST_H / h.listH());
 				i.fill(627, HI::LIST_Y + (HI::LIST_H - len) * h.scroll / h.scrollMax(), 4, len, i.p.accent);
 			}
 		}
-		const std::string n = h.looking ? tr("Looking for your games") : std::to_string(h.games.size()) + " " + tr(h.games.size() == 1 ? "game" : "games");
-		if (!h.games.empty()) i.text(n, false, 14, 24, 449, i.p.muted, true);
-		i.textR(tr(h.on ? "A: Turn off   B: Back" : "A: Turn on   B: Back"), false, 14, 616, 449, i.p.muted, true);
+		const size_t n = h.pokemon.size() + h.others.size();
+		const std::string l = !h.problem.empty() ? tr(h.problem.c_str()) : h.looking ? tr("Looking for your games") : n ? std::to_string(n) + " " + tr(n == 1 ? "game" : "games") : "";
+		i.text(l, false, 14, 24, 449, i.p.muted, true, 380);
+		i.textR(h.focus < 0 || h.focus >= (int)h.switches.size() ? "B: Back" : h.switches[h.focus].on ? "A: Turn off   B: Back" : "A: Turn on   B: Back", false, 14, 616, 449, i.p.muted);
 	}
 	int Pages::season() const
 	{

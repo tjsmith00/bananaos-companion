@@ -1,5 +1,5 @@
 // The app's tile on the Apps shelf. The companion has nothing to play by itself, so its screen says how to use it: on the
-// top screen whether what it needs is on, on the bottom one the games on the card it knows.
+// top screen whether what it needs is on, on the bottom one its switches and the games on the card it knows.
 //   companion --home                              on the panels, till B, Back or SIGTERM
 //   companion --home-picture <out> <w>x<h>        both screens as <out>-top.ppm and <out>-bot.ppm (tests, the Store)
 #include "app.h"
@@ -12,6 +12,8 @@
 #include <cstring>
 #include <dirent.h>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <mutex>
 #include <poll.h>
 #include <sys/stat.h>
@@ -36,8 +38,57 @@ float homeScale(int argc, char** argv)
 	return W / 640.0f;
 }
 
-// the games in a system's folder the companion takes, folders in it too
-static void look(const std::string& dir, bool ds, int depth, const std::atomic<bool>& stop, const std::function<void(const std::string&)>& found)
+// what the companion has for each game on the card, kept from one opening to the next: opening every zip for its header
+// takes seconds. A file is looked at again when its size or time changed, all of them when the app or the game files did
+struct Known
+{
+	struct E { long long size = 0, time = 0; Kind kind = Kind::NONE; };
+	std::map<std::string, E> was, now;
+	std::string path, stamp;
+
+	void open(const std::string& data)
+	{
+		auto age = [](const std::string& p) { struct stat st; return stat(p.c_str(), &st) ? std::string("-") : std::to_string((long long)st.st_mtime) + "/" + std::to_string((long long)st.st_size); };
+		path = data + "/cache/companion-games.tsv";
+		stamp = std::string("companion ") + COMPANION_VERSION + " " + age(gamesDir() + "/index.tsv") + " " + age(CARD_GAMES);
+		std::ifstream f(path);
+		std::string l;
+		if (!std::getline(f, l) || l != stamp) return;
+		while (std::getline(f, l))
+		{
+			E e; int k = 0, at = 0;
+			if (sscanf(l.c_str(), "%lld\t%lld\t%d\t%n", &e.size, &e.time, &k, &at) != 3 || !at || k < 0 || k > (int)Kind::GAME) continue;
+			e.kind = (Kind)k;
+			was[l.substr(at)] = e;
+		}
+	}
+	Kind kind(const std::string& p, const struct stat& st, const char* system)
+	{
+		E e{ (long long)st.st_size, (long long)st.st_mtime, Kind::NONE };
+		auto i = was.find(p);
+		e.kind = i != was.end() && i->second.size == e.size && i->second.time == e.time ? i->second.kind : kindOf(system, p);
+		if (p.find('\n') == std::string::npos) now[p] = e;
+		return e.kind;
+	}
+	void keep() const
+	{
+		bool same = was.size() == now.size();
+		for (auto i = was.begin(), j = now.begin(); same && i != was.end(); ++i, ++j)
+			same = i->first == j->first && i->second.size == j->second.size && i->second.time == j->second.time;
+		if (same) return;
+		mkdir(path.substr(0, path.rfind('/')).c_str(), 0755);
+		{
+			std::ofstream f(path + ".new");
+			f << stamp << "\n";
+			for (auto& e : now) f << e.second.size << "\t" << e.second.time << "\t" << (int)e.second.kind << "\t" << e.first << "\n";
+			if (!f.flush()) { remove((path + ".new").c_str()); return; }
+		}
+		rename((path + ".new").c_str(), path.c_str());
+	}
+};
+
+// the games in a system's folder the companion knows, folders in it too
+static void look(const std::string& dir, bool ds, int depth, Known& known, const std::atomic<bool>& stop, const std::function<void(const std::string&, Kind)>& found)
 {
 	std::vector<std::string> names;
 	if (DIR* d = opendir(dir.c_str()))
@@ -52,11 +103,12 @@ static void look(const std::string& dir, bool ds, int depth, const std::atomic<b
 		const std::string p = dir + "/" + n;
 		struct stat st;
 		if (stat(p.c_str(), &st) != 0) continue;
-		if (S_ISDIR(st.st_mode)) { if (depth > 0) look(p, ds, depth - 1, stop, found); continue; }
+		if (S_ISDIR(st.st_mode)) { if (depth > 0) look(p, ds, depth - 1, known, stop, found); continue; }
 		std::string ext = n.rfind('.') == std::string::npos ? "" : n.substr(n.rfind('.') + 1);
 		for (auto& c : ext) c = (char)tolower((unsigned char)c);
 		if (ext != "zip" && ext != "7z" && ext != (ds ? "nds" : "gba")) continue;
-		if (takes(ds ? "nds" : "gba", p)) found(n.substr(0, n.size() - ext.size() - 1));
+		const Kind k = known.kind(p, st, ds ? "nds" : "gba");
+		if (k != Kind::NONE) found(n.substr(0, n.size() - ext.size() - 1), k);
 	}
 }
 
@@ -64,15 +116,16 @@ static std::vector<nds::HomeInfo::Check> checks(const std::string& data)
 {
 	std::vector<nds::HomeInfo::Check> v;
 	// (BananaOS tells what it starts: from the first one that starts companion apps on)
-	const bool can = !env("BANANA_COMPANION_API").empty(), on = can && switchedOn();
+	const bool can = !env("BANANA_COMPANION_API").empty(), pokemon = can && switchedOn(SW_POKEMON, data), games = can && switchedOn(SW_GAMES, data);
 	const bool panel = setting(data, "retroarch_panel", "panel") == "panel", bds = setting(data, "nds_emulator", "superdrastic") == "bananads";
 	if (!can) v.push_back({ "Companion", "Not in this BananaOS", "This BananaOS can't start a companion app beside a game yet. Update BananaOS.", false });
-	else v.push_back({ "Companion", on ? "On" : "Off", on ? "BananaOS starts it with the games on the bottom screen's list." :
-		"Your games start without it. BananaOS's own companion shows instead, if it is on in Settings.", on });
-	v.push_back({ "Game Boy Advance", !panel ? "Second screen is off" : on ? "Ready" : "Off", panel ? "Its pages are on the second screen. Menu, or the icon in the corner, switches to the game's own menu." :
-		"Turn it on: Settings > Other systems > Second screen.", on && panel });
-	v.push_back({ "Nintendo DS", !bds ? "Needs BananaDS" : on ? "Ready" : "Off", bds ? "Tap the icon in the bottom screen's corner to open its pages, and Back to game to close them." :
-		"Choose BananaDS as the Nintendo DS emulator in Settings.", on && bds });
+	else v.push_back({ "Companion", pokemon && games ? "On" : pokemon ? "Pokémon games only" : games ? "Other games only" : "Off",
+		pokemon && games ? "BananaOS starts it with the games on the bottom screen's list." :
+		"Games switched off start without it. BananaOS's own companion shows instead, if it is on in Settings.", pokemon || games });
+	v.push_back({ "Game Boy Advance", !panel ? "Second screen is off" : pokemon || games ? "Ready" : "Off", panel ? "Its pages are on the second screen. Menu, or the icon in the corner, switches to the game's own menu." :
+		"Turn it on: Settings > Other systems > Second screen.", (pokemon || games) && panel });
+	v.push_back({ "Nintendo DS", !bds ? "Needs BananaDS" : pokemon ? "Ready" : "Off", bds ? "Pokémon games. Tap the icon in the bottom screen's corner to open its pages, and Back to game to close them." :
+		"Choose BananaDS as the Nintendo DS emulator in Settings.", pokemon && bds });
 	return v;
 }
 
@@ -91,19 +144,37 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 	nds::Pages top(&be, 0, W, H, assets, light), bottom(&be, 1, W, H, assets, light);
 	nds::HomeInfo info;
 	info.version = COMPANION_VERSION;
-	const char* const NOTE = "Opens by itself with your Pokémon games.";
-	auto state = [&](const char* note) { info.on = switchedOn(); info.note = note; info.checks = checks(data); };
-	state(NOTE);
+	auto state = [&]
+	{
+		info.switches = {
+			{ "Pokémon games", "Game Boy Advance and DS", switchedOn(SW_POKEMON, data) },
+			{ "Other games", "Game Boy Advance", switchedOn(SW_GAMES, data) },
+			{ "GBA challenge", "Pokémon, Nuzlocke-style", switchedOn(SW_CHALLENGE_GBA, data) },
+			{ "DS challenge", "Pokémon, Nuzlocke-style", switchedOn(SW_CHALLENGE_NDS, data) },
+		};
+		info.pokemonOn = info.switches[SW_POKEMON].on;
+		info.othersOn = info.switches[SW_GAMES].on;
+		info.checks = checks(data);
+	};
+	state();
 	info.looking = true;
 	std::mutex m;
-	std::vector<nds::HomeInfo::Game> games;
+	std::vector<nds::HomeInfo::Game> pokemon, others;
 	std::atomic<bool> stop{ false }, looked{ false };
 	std::atomic<int> count{ 0 };
 	const std::string roms = env("BANANA_ROMS", "/data/roms");
 	std::thread finder([&]
 	{
+		Known known;
+		known.open(data);
 		for (const bool ds : { false, true })
-			look(roms + (ds ? "/nds" : "/gba"), ds, 3, stop, [&](const std::string& n) { std::lock_guard<std::mutex> l(m); games.push_back({ n, ds }); count++; });
+			look(roms + (ds ? "/nds" : "/gba"), ds, 3, known, stop, [&](const std::string& n, Kind k)
+			{
+				std::lock_guard<std::mutex> l(m);
+				(k == Kind::POKEMON ? pokemon : others).push_back({ n, ds });
+				count++;
+			});
+		if (!stop) known.keep();
 		looked = true;
 	});
 	int have = -1;
@@ -113,8 +184,9 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 		const bool d = looked;
 		if (count == have && d == !info.looking) return;
 		std::lock_guard<std::mutex> l(m);
-		info.games = games;
-		have = (int)games.size();
+		info.pokemon = pokemon;
+		info.others = others;
+		have = (int)(pokemon.size() + others.size());
 		info.looking = !d;
 		dirty = true;
 	};
@@ -138,14 +210,33 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 	input.open(touch, W, H);
 	int held = 0;			// up or down held: repeats
 	double heldAt = 0;
-	float grabY = -1, grabScroll = 0;
-	auto onSwitch = [](float y) { return y >= nds::HomeInfo::SWITCH_Y && y < nds::HomeInfo::SWITCH_Y + nds::HomeInfo::SWITCH_H; };
+	float grabX = 0, grabY = -1, grabScroll = 0;
 	auto scroll = [&](float to)
 	{
 		to = std::max(0.0f, std::min(info.scrollMax(), to));
 		if (to != info.scroll) { info.scroll = to; dirty = true; }
 	};
-	auto toggle = [&] { state(setSwitch(!info.on) ? NOTE : "That couldn't be kept: is the card full, or read-only?"); dirty = true; };
+	auto toggle = [&](int k)
+	{
+		if (k < 0 || k >= (int)info.switches.size()) return;
+		info.focus = k;
+		info.problem = setSwitch((Switch)k, !info.switches[k].on) ? "" : "That couldn't be kept: is the card full?";
+		state();
+		dirty = true;
+	};
+	// up and down: through the two rows of switches, then the list (its top leads back up)
+	auto step = [&](int dir)
+	{
+		if (info.focus < 0)
+		{
+			if (dir < 0 && info.scroll <= 0) info.focus = SW_CHALLENGE_GBA;
+			else return scroll(info.scroll + dir * nds::HomeInfo::ROW);
+		}
+		else if (dir < 0) { if (info.focus >= 2) info.focus -= 2; }
+		else if (info.focus < 2) info.focus += 2;
+		else if (info.scrollMax() > 0) info.focus = -1;
+		dirty = true;
+	};
 	auto ms = [] { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; };
 	while (!done && !gameOver)
 	{
@@ -173,24 +264,25 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 					switch (e.type)
 					{
 					case InputEvent::PRESS:
-						if (e.key == Key::A) toggle();
+						if (e.key == Key::A) toggle(info.focus);
 						else if (e.key == Key::B || e.key == Key::START) done = true;
-						else if (e.key == Key::UP || e.key == Key::DOWN) { held = e.key == Key::UP ? -1 : 1; heldAt = ms(); scroll(info.scroll + held * nds::HomeInfo::ROW); }
+						else if (e.key == Key::UP || e.key == Key::DOWN) { held = e.key == Key::UP ? -1 : 1; heldAt = ms(); step(held); }
+						else if ((e.key == Key::LEFT || e.key == Key::RIGHT) && info.focus >= 0) { info.focus ^= 1; dirty = true; }
 						else if (e.key == Key::L || e.key == Key::LEFT) scroll(info.scroll - nds::HomeInfo::LIST_H);
 						else if (e.key == Key::R || e.key == Key::RIGHT) scroll(info.scroll + nds::HomeInfo::LIST_H);
 						break;
 					case InputEvent::RELEASE: if (e.key == Key::UP || e.key == Key::DOWN) held = 0; break;
-					case InputEvent::TOUCH_DOWN: if (e.screen == 1) { grabY = y; grabScroll = info.scroll; } break;
+					case InputEvent::TOUCH_DOWN: if (e.screen == 1) { grabX = x; grabY = y; grabScroll = info.scroll; } break;
 					case InputEvent::TOUCH_MOVE: if (e.screen == 1 && grabY >= nds::HomeInfo::LIST_Y) scroll(grabScroll + grabY - y); break;
 					case InputEvent::TOUCH_UP:
 						if (e.screen == 1 && grabY >= 0 && grabY < 56 && x >= 505 && y < 56) done = true;
-						else if (e.screen == 1 && onSwitch(grabY) && onSwitch(y)) toggle();
+						else if (e.screen == 1 && grabY >= 0 && info.switchAt(x, y) >= 0 && info.switchAt(x, y) == info.switchAt(grabX, grabY)) toggle(info.switchAt(x, y));
 						grabY = -1;
 						break;
 					}
 				});
 		}
-		if (held && ms() - heldAt > 350) scroll(info.scroll + held * 8);
+		if (held && info.focus < 0 && ms() - heldAt > 350) scroll(info.scroll + held * 8);
 	}
 	stop = true;
 	finder.join();

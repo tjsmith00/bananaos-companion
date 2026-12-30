@@ -15,6 +15,10 @@ run guides python3 -I tools/nds-validate.py -q
 run guide $T/guide-test tests/nds-guide "$BANANA_NDS_GUIDE"
 run complink $T/complink-test
 run soft-base $T/soft-base-test
+# the other games: their files, the engine that reads them, and every page of every one drawn (in four parts)
+run games-files python3 -I tools/games-validate.py -q
+run gamecomp $T/gamecomp-test "$OUT" "$PWD/tests/games" "$PWD/games"
+for i in 0 1 2 3; do run games-$i $T/games-test "$OUT" assets/rnds tests/themes games $i 4; done
 # GBA
 run pokemon $T/pokemon-test "$OUT"
 run gba-rom $T/gba-rom-test

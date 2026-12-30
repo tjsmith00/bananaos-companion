@@ -1,6 +1,6 @@
-# The Pokémon companion for GBA and DS games, as a library of its own.
+# BananaOS Companion: the pages for GBA and DS games, as a library and the app.
 #   make          build/libcompanion.a, and the app: build/companion
-#   make package  the app as the Store installs it: dist/pokemon-companion-<version>.zip (tools/package.sh)
+#   make package  the app as the Store installs it: dist/bananaos-companion-<version>.zip (tools/package.sh)
 #   make test     the library, every test, and the guides' check (tests/run.sh)
 # A cross build sets CXX, CC, AR and PKG_CONFIG. Needs freetype and zlib.
 CXX ?= g++
@@ -18,7 +18,7 @@ SRC = $(wildcard src/*.cpp src/nds/*.cpp src/gba/*.cpp rnds/*.cpp)
 CSRC = $(wildcard src/*.c)
 OBJ = $(SRC:%.cpp=$(B)/%.o) $(CSRC:%.c=$(B)/%.c.o)
 LIB = $(B)/libcompanion.a
-TESTS = pokemon nds-rom nds-townmap guide nds-pages nds-ram gba-rom gba-exp nds-romfile nds-logic gba-live complink soft-base gba-pages app
+TESTS = pokemon nds-rom nds-townmap guide nds-pages nds-ram gba-rom gba-exp nds-romfile nds-logic gba-live complink soft-base gba-pages app gamecomp games
 # (made by hand when their data changes: they read the player's own ROMs)
 GENS = nds-rom-dump gba-hidden-items gba-items-gen gba-expitems-gen
 

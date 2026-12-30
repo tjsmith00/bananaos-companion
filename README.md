@@ -1,21 +1,28 @@
-# Pokémon companion
+# BananaOS Companion
 
-A companion for the Pokémon games on the Game Boy Advance and the Nintendo DS: your party, the battle, the team, what
-can be caught here, the map, a guide, the Pokédex and a journey log. It holds no emulator and no game data: names,
-sprites and tables are read from the player's own ROM, and the game's state from the emulator that runs it.
+Pages about the game you are playing, on the other screen. For the Pokémon games on the Game Boy Advance and the Nintendo
+DS: your party, the battle, the team, what can be caught here, the map, a guide, the Pokédex and a journey log. For 504
+other Game Boy Advance games: status, battle, map, items and progress, from a file for each game (214 seen working in a
+running game, 168 not yet, 122 notes only). It holds no emulator and no game data: names, sprites and tables are read from
+the player's own ROM, and the game's state from the emulator that runs it.
 
 It is an app for [BananaOS](https://github.com/Bananalinux/BananaLinux) (Anbernic RG DS and RG DS Plus), where it began as
-a built-in part, and it is updated on its own. BananaOS starts it with a game it knows, and its tile on the Apps
-shelf lists those games says whether all it needs is on, and has its on/off switch
-(off, it takes no game and BananaOS uses its built-in companion). Beside
-a GBA game its pages have the second screen; in a DS game (BananaDS) they open from an icon over the bottom screen. It
-needs a BananaOS with companion apps (`docs/COMPANION-APPS.md` there).
+built-in parts, and it is updated on its own. BananaOS starts it with a game it knows. Its tile on the Apps shelf has the
+switches (Pokémon games, other games, and a challenge mode each for GBA and DS), says whether all it needs is on, and
+lists the games on the card it knows. Games switched off are left to BananaOS's built-in companions. Beside a GBA game its
+pages have the second screen; in a DS game (BananaDS) they open from an icon over the bottom screen. It needs a BananaOS
+with companion apps (`docs/COMPANION-APPS.md` there).
 
 ## Games
 
 - GBA: Ruby, Sapphire, Emerald, FireRed, LeafGreen, and the ROM hacks Unbound, Gaia, Glazed, Heart & Soul, Lazarus,
   Seaglass and SoulGold (each known by its exact release)
 - DS: Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2, White 2
+- Other GBA games: a file each in `games` (how they are written: `docs/GAMES.md`). One in `/data/banana/companions` on the
+  card is used before ours, to try one out
+
+The game files and what reads them are BananaOS's too, and people mend them there: `tools/sync-games.sh <BananaLinux
+checkout>` takes its newest (`games/FROM` says which these are). Mend one there, or it is undone here the next time.
 
 ## Building
 
@@ -26,8 +33,8 @@ For the handheld, with the compiler of a BananaOS build:
 
     CROSS=<BananaLinux>/output/rgds-plus/host/bin/aarch64-linux- make package
 
-makes `dist/pokemon-companion-<version>.zip`. To try it, unpack it into `/data/store/apps/pokemon-companion` on the
-handheld and start a Pokémon game; what it says is in `/data/banana/logs/companion-app.log`.
+makes `dist/bananaos-companion-<version>.zip`. To try it, unpack it into `/data/store/apps/bananaos-companion` on the
+handheld and start a game it knows; what it says is in `/data/banana/logs/companion-app.log`.
 
 ## A release
 
@@ -45,6 +52,7 @@ with `store/icon.png`, drawn by `tools/icon.py`, and a 320x240 picture beside it
 | `src/complink.*`, `src/bcomp.*` | reading a running game's memory from an emulator (BananaFront, BananaDS) |
 | `src/bovl.*`, `src/nds/overlay.*` | handing the pages to a program that shows them over a game's screen (BananaDS) |
 | `src/soft.*`, `src/glass.*`, `src/theme.*`, `rnds` | the drawing and BananaOS's themes |
+| `src/gamecomp.*`, `src/expr.*`, `games`, `src/nds/gamepages.inc` | the other games: the reader, their files, their pages |
 | `guides` | our own guide for each game (`tools/nds-validate.py` checks them) |
 | `lang` | the translations, BananaOS's own files (their translators are named in them) |
 | `tests/themes` | five of BananaOS's themes, for the pages' test |
@@ -52,7 +60,7 @@ with `store/icon.png`, drawn by `tools/icon.py`, and a 320x240 picture beside it
 ## Licence and credits
 
 MIT (`LICENSE`). The companion is by JorreFog and the BananaOS contributors; the git history here is theirs, taken from
-BananaOS with each change's author. The idea is [PokeDaisy](https://github.com/lidor30/pokedaisy)'s, by Lidor Itzhari.
+BananaOS with each change's author (the game files' is in BananaOS). The idea is [PokeDaisy](https://github.com/lidor30/pokedaisy)'s, by Lidor Itzhari.
 Fonts: Pixelify Sans, Fusion Pixel, Inter and Nunito, each SIL OFL 1.1 (their licences are beside them); `third_party`:
 stb, public domain or MIT.
 

@@ -13,6 +13,7 @@
 // Everything of the games (names, sprites, text) comes from RomData/Live, read from the player's own ROM and RAM.
 #include "model.h"
 #include "../../rnds/RndsUI.h"
+#include "../gamecomp.h"
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -46,13 +47,25 @@ namespace banana::nds
 		struct Check { std::string name, value, help; bool ok = false; };
 		std::vector<Check> checks;		// the top screen: what has to be on, and whether it is
 		struct Game { std::string name; bool ds = false; };
-		bool on = true;					// the app's switch, the bottom screen's first row
-		std::string note;				// under it (what it does; why it couldn't be kept)
-		std::vector<Game> games;		// the bottom one: the games on the card it knows
+		struct Switch { std::string name, note; bool on = false; };
+		std::vector<Switch> switches;	// the bottom one: the switches, two a row
+		int focus = 0;					// the one A turns (-1: the buttons are on the list)
+		std::string problem;			// (a switch that couldn't be kept)
+		std::vector<Game> pokemon, others;	// under them the games on the card it knows
+		bool pokemonOn = true, othersOn = true;	// (whether it starts with them: quieter when not)
 		bool looking = false;			// (still going through them)
 		float scroll = 0;				// CSS px
-		static constexpr float ROW = 46, SWITCH_Y = 62, SWITCH_H = 64, LIST_Y = 144, LIST_H = 292;
-		float scrollMax() const { return std::max(0.0f, games.size() * ROW - LIST_H); }
+		static constexpr float ROW = 42, HEAD = 34, SWITCH_Y = 58, SWITCH_W = 296, SWITCH_H = 54, SWITCH_STEP = 62, LIST_Y = 188, LIST_H = 246;
+		float listH() const { return (pokemon.empty() ? 0 : HEAD + pokemon.size() * ROW) + (others.empty() ? 0 : HEAD + others.size() * ROW); }
+		float scrollMax() const { return std::max(0.0f, listH() - LIST_H); }
+		static float switchX(int i) { return i % 2 ? 324.0f : 20.0f; }
+		static float switchY(int i) { return SWITCH_Y + (i / 2) * SWITCH_STEP; }
+		int switchAt(float x, float y) const	// -1 none
+		{
+			for (int i = 0; i < (int)switches.size(); i++)
+				if (x >= switchX(i) && x < switchX(i) + SWITCH_W && y >= switchY(i) && y < switchY(i) + SWITCH_H) return i;
+			return -1;
+		}
 	};
 
 	enum class Page : uint8_t { BATTLE, PARTY, TEAM, HERE, MAP, GUIDE, DEX, LOG, COUNT };	// (MAP: the game's town map, live; 2026-11-03)
@@ -67,6 +80,12 @@ namespace banana::nds
 		~Pages();
 
 		void setData(const PageData& d);
+		// a game that isn't a Pokémon game: its file's pages (gamepages.inc) in place of these. The engine is the caller's,
+		// and has a game open; gameChanged() after each change of its values
+		void setGame(gcomp::Engine* e);
+		void gameChanged();
+		void showGamePage(int p, int list = -1, int row = -1);	// (tests)
+		int gamePage() const;
 		// the species' pictures decoded on a thread of their own (drawn as a ring until they are; update() is true when
 		// some came), and the ones the pages will show decoded ahead at each setData. Off (the default, the tests):
 		// decoded when first drawn

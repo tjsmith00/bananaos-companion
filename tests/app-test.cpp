@@ -57,7 +57,7 @@ struct Game
 	{
 		const std::string cf = DIR + "/app-" + n + "-c.shm", of = DIR + "/app-" + n + "-o.shm", data = DIR + "/app-data";
 		mkdir(data.c_str(), 0755);
-		std::ofstream(data + "/settings.conf") << "accent = blue\nlanguage = en\n";
+		std::ofstream(data + "/settings.conf") << "accent = blue\nlanguage = " << (getenv("LANG_FOR_TEST") ? "es" : "en") << "\n";
 		log = DIR + "/app-" + n + ".txt";
 		c = bcomp_create(cf.c_str());
 		o = bovl_create(of.c_str(), (uint32_t)w, (uint32_t)h, 3);
@@ -128,18 +128,36 @@ int main(int argc, char** argv)
 	CHECK(takes("gba", nds) == 1, "not a GBA game");
 	CHECK(takes("gba", "/none.gba") == 1 && takes("nds", "/none.nds") == 1, "no such file");
 	CHECK(takes("snes", gba) == 1, "another system");
-	// ---- its switch: on when nothing is kept, off takes no game, and removing the app (remove.sh) forgets it ----
+	const std::string sun = DIR + "/app-sun.gba", nogame = DIR + "/app-none.gba";
+	auto gbaHeader = [](const std::string& p, const char* title, const char* code)
+	{
+		std::string h(0x400, 0);
+		memcpy(&h[0xa0], title, strlen(title));
+		memcpy(&h[0xac], code, 4);
+		std::ofstream(p, std::ios::binary) << h;
+	};
+	gbaHeader(sun, "Golden_Sun_A", "AGSE");
+	gbaHeader(nogame, "PEELQUEST", "ZZPE");
+	setenv("COMPANION_DIR", ".", 1);
+	CHECK(takes("gba", sun) == 0, "a made-up Golden Sun: it has a game file");
+	CHECK(takes("gba", nogame) == 1, "a GBA game without one");
+	CHECK(takes("nds", sun) == 1, "game files are the GBA's");
+	unsetenv("COMPANION_DIR");
+	// ---- its switches: on when nothing is kept, one off takes none of those games, and removing the app (remove.sh)
+	// forgets them ----
 	{
 		const std::string d = DIR + "/app-dir";
-		CHECK(system(("rm -rf '" + d + "'; mkdir '" + d + "'; cp app/remove.sh '" + d + "/'").c_str()) == 0, "a folder for it");
+		CHECK(system(("rm -rf '" + d + "'; mkdir '" + d + "'; cp app/remove.sh '" + d + "/'; ln -s \"$PWD/games\" '" + d + "/games'").c_str()) == 0, "a folder for it");
 		setenv("COMPANION_DIR", d.c_str(), 1);
-		CHECK(takes("gba", gba) == 0, "just installed: on");
-		std::ofstream(d + "/switch.conf") << "companion = off\n";
-		CHECK(takes("gba", gba) == 1 && takes("nds", nds) == 1, "off: BananaOS's own companion has the games");
-		std::ofstream(d + "/switch.conf") << "companion = on\n";
-		CHECK(takes("gba", gba) == 0, "on again");
-		std::ofstream(d + "/switch.conf") << "companion = off\n";
-		CHECK(system(("sh '" + d + "/remove.sh'").c_str()) == 0 && takes("gba", gba) == 0, "removed and installed again: on");
+		auto keep = [&](const char* t) { std::ofstream(d + "/switch.conf") << t; };
+		CHECK(takes("gba", gba) == 0 && takes("nds", nds) == 0 && takes("gba", sun) == 0, "just installed: on");
+		keep("pokemon = off\n");
+		CHECK(takes("gba", gba) == 1 && takes("nds", nds) == 1 && takes("gba", sun) == 0, "Pokémon games off, the others on");
+		keep("pokemon = on\ngames = off\n");
+		CHECK(takes("gba", gba) == 0 && takes("nds", nds) == 0 && takes("gba", sun) == 1, "the others off");
+		keep("games = off\npokemon = off\nchallenge_gba = on\n");
+		CHECK(takes("gba", gba) == 1 && takes("nds", nds) == 1 && takes("gba", sun) == 1, "both off: BananaOS's own companions have the games");
+		CHECK(system(("BANANA_DATA='" + d + "' sh '" + d + "/remove.sh'").c_str()) == 0 && takes("gba", gba) == 0 && takes("gba", sun) == 0, "removed and installed again: on");
 		unsetenv("COMPANION_DIR");
 	}
 
@@ -151,16 +169,27 @@ int main(int argc, char** argv)
 		auto shot = [&](const std::string& n, const std::string& folder, const char* size)
 		{
 			int st = 0;
-			waitpid(start({ "--home-picture", DIR + "/app-home-" + n, size }, { { "BANANA_ROMS", folder }, { "BANANA_DATA", DIR }, { "COMPANION_DIR", "." } }, DIR + "/app-home.txt"), &st, 0);
+			waitpid(start({ "--home-picture", DIR + "/app-home-" + n, size }, { { "BANANA_ROMS", folder }, { "BANANA_DATA", DIR + "/app-home" }, { "COMPANION_DIR", "." }, { "BANANA_COMPANION_API", "1" } }, DIR + "/app-home.txt"), &st, 0);
 			CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "its screen drawn");
 			std::ifstream f(DIR + "/app-home-" + n + "-bot.ppm", std::ios::binary);
 			std::stringstream s; s << f.rdbuf();
 			return s.str();
 		};
+		mkdir((DIR + "/app-home").c_str(), 0755);
 		const std::string all = shot("all", roms, "640x480"), none = shot("none", DIR + "/nowhere", "640x480"), gbaOnly = (remove((roms + "/nds/Blue Peel.nds").c_str()), shot("gba", roms, "640x480"));
 		CHECK(all.size() == none.size() && all.size() > 640 * 480 * 3 && all != none && all != gbaOnly && gbaOnly != none, "a row for each game");
 		remove((roms + "/nds/Other.nds").c_str());
 		CHECK(shot("gba2", roms, "640x480") == gbaOnly, "no row for another game");
+		// the list it keeps from one opening to the next: used for a file that is the same, not for one that changed
+		const std::string kept = DIR + "/app-home/cache/companion-games.tsv", hack = roms + "/gba/hacks/Green Peel.GBA";
+		auto keptText = [&] { std::ifstream f(kept); std::stringstream t; t << f.rdbuf(); return t.str(); };
+		CHECK(keptText().find("\t1\t" + hack + "\n") != std::string::npos, "kept: " + keptText());
+		std::string wrong = keptText();
+		wrong.replace(wrong.find("\t1\t" + hack), 3, "\t0\t");
+		std::ofstream(kept) << wrong;
+		CHECK(shot("kept", roms, "640x480") != gbaOnly, "(the kept answer is what shows)");
+		CHECK(system(("touch -d '2020-01-01' '" + hack + "'").c_str()) == 0 && shot("again", roms, "640x480") == gbaOnly, "a changed file looked at again");
+		CHECK(system(("cp '" + sun + "' '" + roms + "/gba/Sunny Peel.gba'").c_str()) == 0 && shot("sun", roms, "640x480") != gbaOnly, "another game it knows, under its own heading");
 		CHECK(shot("big", roms, "1024x768").size() > 1024 * 768 * 3, "the RG DS Plus's size");
 	}
 
@@ -220,6 +249,38 @@ int main(int argc, char** argv)
 		CHECK(ms >= 0 && ms < 1000 && WIFEXITED(st) && WEXITSTATUS(st) == 0, "ends when asked: " + std::to_string(ms));
 		CHECK(g.said().find("party of 4") != std::string::npos, "it read the party: " + g.said());
 		CHECK(!bovl_painting(g.o), "and says it paints no more");
+	}
+
+	// ---- another GBA game: its file's pages, in the menu's language ----
+	{
+		Game g;
+		setenv("LANG_FOR_TEST", "es", 1);
+		CHECK(g.up("gba", sun, 640, 480, "sun"), g.said());
+		g.c->pid = (uint32_t)getpid();
+		g.c->state = BCOMP_ST_RUNNING;
+		__atomic_store_n(&g.c->attach_seq, 1u, __ATOMIC_RELEASE);
+		bovl_presenter_ready(g.o, 1);
+		bovl_set_open(g.o, 1);
+		CHECK(g.picture() > 3, "a page");
+		int answered = 0;
+		g.until([&]
+		{
+			const uint32_t q = __atomic_load_n(&g.c->req_seq, __ATOMIC_ACQUIRE);
+			if (q == __atomic_load_n(&g.c->ack_seq, __ATOMIC_ACQUIRE)) return false;
+			size_t at = 0;
+			for (uint32_t i = 0; i < g.c->req_count; i++) { memset((uint8_t*)g.c + BCOMP_DATA_OFF + at, 1, g.c->req[i].len); g.c->status[i] = BCOMP_OK; at += g.c->req[i].len; }
+			__atomic_store_n(&g.c->ack_seq, q, __ATOMIC_RELEASE);
+			return ++answered >= 3;
+		}, 3000);
+		CHECK(answered >= 3, "asks for its values: " + std::to_string(answered));
+		CHECK(g.picture() > 3, "drawn again with them");
+		g.tap(240, 448);
+		CHECK(g.picture() > 3, "another tab");
+		int st = -1;
+		const double ms = g.end(&st);
+		CHECK(ms >= 0 && ms < 1000 && WIFEXITED(st) && WEXITSTATUS(st) == 0, "ends when asked: " + std::to_string(ms));
+		CHECK(g.said().find("golden-sun.json") != std::string::npos && g.said().find("words from ./games/lang/es/golden-sun.json") != std::string::npos, "which file, and its words: " + g.said());
+		unsetenv("LANG_FOR_TEST");
 	}
 
 	// ---- a DS game over its bottom screen (the made-up one has no files: the pages say so) ----
