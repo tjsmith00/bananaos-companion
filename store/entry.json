@@ -20,7 +20,7 @@
     "rgds-plus"
   ],
   "requires": {
-    "bananaos": "0.9.0"
+    "bananaos": "0.8.2"
   },
   "release": {
     "github": "tjsmith00/bananaos-companion",
