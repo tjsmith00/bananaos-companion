@@ -1,0 +1,52 @@
+# The Pokémon companion for GBA and DS games, as a library of its own.
+#   make          build/libcompanion.a
+#   make test     the library, every test, and the guides' check (tests/run.sh)
+# A cross build sets CXX, CC, AR and PKG_CONFIG. Needs freetype and zlib.
+CXX ?= g++
+CC ?= gcc
+AR ?= ar
+PKG_CONFIG ?= pkg-config
+CXXFLAGS ?= -O2
+CFLAGS ?= -O2
+override CXXFLAGS += -std=c++17 -Wall -Wno-unused-function -Isrc -MMD -MP $(shell $(PKG_CONFIG) --cflags freetype2)
+override CFLAGS += -Wall -MMD -MP
+LIBS = $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
+
+B = build
+SRC = $(wildcard src/*.cpp src/nds/*.cpp src/gba/*.cpp rnds/*.cpp)
+CSRC = $(wildcard src/*.c)
+OBJ = $(SRC:%.cpp=$(B)/%.o) $(CSRC:%.c=$(B)/%.c.o)
+LIB = $(B)/libcompanion.a
+TESTS = pokemon nds-rom nds-townmap guide nds-pages nds-ram gba-rom gba-exp nds-romfile nds-logic gba-live complink soft-base gba-pages
+# (made by hand when their data changes: they read the player's own ROMs)
+GENS = nds-rom-dump gba-hidden-items gba-items-gen gba-expitems-gen
+
+all: $(LIB)
+
+$(LIB): $(OBJ)
+	rm -f $@
+	$(AR) rcs $@ $(OBJ)
+
+$(B)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
+
+$(B)/%.c.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(B)/tests/%: tests/%.cpp $(LIB)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(LIB) $(LIBS)
+
+tests: $(TESTS:%=$(B)/tests/%-test)
+generators: $(GENS:%=$(B)/tests/%)
+
+test: tests generators
+	sh tests/run.sh
+
+clean:
+	rm -rf $(B) tests/out
+
+-include $(OBJ:.o=.d) $(wildcard $(B)/tests/*.d)
+.PHONY: all tests generators test clean

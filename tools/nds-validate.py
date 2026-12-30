@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Validate the Pokemon companions' guide data: the DS games' (system/rootfs/usr/share/banana/companions/nds-pokemon/<game>.json)
-and the GBA games' (.../companions/gba-pokemon/<game>.json, the same schema: the GBA companion reuses the DS pages).
+"""Validate the Pokemon companions' guide data: the DS games' (guides/nds-pokemon/<game>.json)
+and the GBA games' (guides/gba-pokemon/<game>.json, the same schema: the GBA companion reuses the DS pages).
 
   python3 nds-validate.py                 every nds-pokemon/*.json and gba-pokemon/*.json
   python3 nds-validate.py a.json ...      those files
@@ -10,7 +10,7 @@ and the GBA games' (.../companions/gba-pokemon/<game>.json, the same schema: the
 
 Exit status 0 when every file is valid. Warnings never fail a file.
 The companion idea is PokeDaisy's (Lidor Itzhari). The loader is ui/src/nds/guide.cpp; the same rules are in
-docs/COMPANIONS.md, "DS Pokemon guide data".
+docs/GUIDES.md, "DS Pokemon guide data".
 
 THE SCHEMA (schema 1, kind "nds-pokemon-guide"; one file per game, named <game>.json)
 =======================================================================================
@@ -85,7 +85,7 @@ Note      id, kind exclusive|roamer|grotto|gift|legendary|trade|version|tip, tit
 import json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-COMPANIONS = os.path.join(HERE, "..", "..", "system", "rootfs", "usr", "share", "banana", "companions")
+COMPANIONS = os.path.join(HERE, "..", "guides")
 DATA_DIR = os.path.join(COMPANIONS, "nds-pokemon")
 DATA_DIRS = [DATA_DIR, os.path.join(COMPANIONS, "gba-pokemon")]
 
