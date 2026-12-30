@@ -40,8 +40,10 @@ handheld and start a game it knows; what it says is in `/data/banana/logs/compan
 ## A release
 
 Raise `VERSION`, commit, `make package`, then a GitHub release tagged `v<version>` with that zip. The Store follows the
-releases by itself once its catalog has the app; `store/entry.json` is the entry to propose (its `OWNER` parts filled in,
-with `store/icon.png`, drawn by `tools/icon.py`, and a 320x240 picture beside it).
+releases by itself once its catalog has the app; `store/entry.json` is the entry to propose, with
+`store/icon.png` (drawn by `tools/icon.py`), `store/screen.png` and `store/screen-top.png` (the app's own page, its bottom and
+top screen: `companion --home-picture <out> 640x480`, at half size). Its `requires` is 0.8.2, the
+BananaOS companion apps are meant for: if they come in a later one, put that one's version there.
 
 ## Where things are
 
