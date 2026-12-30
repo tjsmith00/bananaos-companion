@@ -3108,14 +3108,14 @@ namespace banana::nds
 		for (int k = 0; k < (int)h.switches.size(); k++)
 		{
 			const HI::Switch& w = h.switches[k];
-			const float x = HI::switchX(k), y = HI::switchY(k);
-			i.box("slot", x, y, HI::SWITCH_W, HI::SWITCH_H);
-			if (h.focus == k) i.outline(x, y, HI::SWITCH_W, HI::SWITCH_H, 2 * i.px(), i.p.accent);
-			i.text(w.name, true, 16, x + 14, y + 8, i.p.ink, false, 160);
-			i.text(w.note, false, 12, x + 14, y + 30, i.p.muted, false, 200);
-			i.box("well", x + 236, y + 14, 48, 26);
-			i.box(w.on ? "pick" : "slot", w.on ? x + 260 : x + 238, y + 16, 22, 22);
-			i.textR(w.on ? "On" : "Off", true, 15, x + 228, y + 16, w.on ? i.p.accent : i.p.muted);
+			const float x = HI::switchX(k), y = HI::switchY(k), sw = HI::switchW(k), r = x + sw;
+			i.box("slot", x, y, sw, HI::SWITCH_H);
+			if (h.focus == k) i.outline(x, y, sw, HI::SWITCH_H, 2 * i.px(), i.p.accent);
+			i.text(w.name, true, 16, x + 14, y + 8, i.p.ink, false, sw - 136);
+			i.text(w.note, false, 12, x + 14, y + 30, i.p.muted, false, sw - 116);
+			i.box("well", r - 60, y + 14, 48, 26);
+			i.box(w.on ? "pick" : "slot", w.on ? r - 36 : r - 58, y + 16, 22, 22);
+			i.textR(w.on ? "On" : "Off", true, 15, r - 68, y + 16, w.on ? i.p.accent : i.p.muted);
 		}
 		if (h.pokemon.empty() && h.others.empty())
 		{

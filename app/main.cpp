@@ -69,7 +69,7 @@ std::string appDir()
 	return env("COMPANION_DIR", p.substr(0, p.rfind('/')));
 }
 
-static const char* const SWITCH_NAME[SWITCHES] = { "pokemon", "games", "challenge_gba", "challenge_nds" };
+static const char* const SWITCH_NAME[SWITCHES] = { "pokemon", "games", "challenge" };
 
 // switch.conf's lines ("" one that isn't there)
 static std::vector<std::string> readSwitches()
@@ -84,7 +84,7 @@ static std::vector<std::string> readSwitches()
 bool switchedOn(Switch s, const std::string& data)
 {
 	std::string v = readSwitches()[s];
-	if (v.empty()) v = s == SW_CHALLENGE_GBA ? setting(data, "gba_challenge", "off") : s == SW_CHALLENGE_NDS ? setting(data, "nds_challenge", "off") : "on";
+	if (v.empty()) v = s != SW_CHALLENGE || setting(data, "gba_challenge", "off") == "on" || setting(data, "nds_challenge", "off") == "on" ? "on" : "off";
 	return v != "off";
 }
 
@@ -164,7 +164,7 @@ static int runGba(Run& r)
 	comp.wantExt(true);
 	nds::PagesPage page(r.ov, r.assets, r.light);
 	page.raw().setBackLabel("Menu");
-	gba::Host host(comp, state, switchedOn(SW_CHALLENGE_GBA, r.data));
+	gba::Host host(comp, state, switchedOn(SW_CHALLENGE, r.data));
 	bool linked = false, inBattle = false;
 	nds::runUntil(r.ov, page, over, [&](double now)
 	{
@@ -288,7 +288,7 @@ static int runNds(Run& r)
 				auto s = std::make_unique<nds::Session>(base.rom, base.guide, cache);
 				s->send = [&](const std::string& l) { return r.link.send(l); };
 				s->receive = [&] { return r.link.receive(); };
-				s->setChallenge(switchedOn(SW_CHALLENGE_NDS, r.data));
+				s->setChallenge(switchedOn(SW_CHALLENGE, r.data));
 				s->setHints(o.hints);
 				session = std::make_unique<nds::SessionThread>(std::move(s));
 			}

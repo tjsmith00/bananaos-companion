@@ -8,7 +8,8 @@ the player's own ROM, and the game's state from the emulator that runs it.
 
 It is an app for [BananaOS](https://github.com/Bananalinux/BananaLinux) (Anbernic RG DS and RG DS Plus), where it began as
 built-in parts, and it is updated on its own. BananaOS starts it with a game it knows. Its tile on the Apps shelf has the
-switches (Pokémon games, other games, and a challenge mode each for GBA and DS), says whether all it needs is on, and
+switches (Pokémon games, other games, and challenge mode: notes for a
+Nuzlocke-style run of a Pokémon game), says whether all it needs is on, and
 lists the games on the card it knows. Games switched off are left to BananaOS's built-in companions. Beside a GBA game its
 pages have the second screen; in a DS game (BananaDS) they open from an icon over the bottom screen. It needs a BananaOS
 with companion apps (`docs/COMPANION-APPS.md` there).

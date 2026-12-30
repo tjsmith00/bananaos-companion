@@ -10,9 +10,9 @@ std::string appDir();	// the app's folder (or $COMPANION_DIR, tests)
 
 // its switches (switch.conf in its folder, "<name> = on" a line). Pokémon games and other games are on when nothing is
 // kept: an install starts with them on. One that is off takes none of those games, and BananaOS uses its built-in
-// companion for them as that is set. The challenge modes, when nothing is kept, are as BananaOS's own settings have them,
-// so a run begun with the built-in companion goes on
-enum Switch { SW_POKEMON, SW_GAMES, SW_CHALLENGE_GBA, SW_CHALLENGE_NDS, SWITCHES };
+// companion for them as that is set. Challenge mode (Pokémon games, GBA and DS) is off, unless BananaOS's settings
+// still have one of its own on, from when it had them: a run begun with the built-in companion goes on
+enum Switch { SW_POKEMON, SW_GAMES, SW_CHALLENGE, SWITCHES };
 bool switchedOn(Switch s, const std::string& data);
 bool setSwitch(Switch s, bool on);
 

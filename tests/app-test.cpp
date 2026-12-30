@@ -155,7 +155,7 @@ int main(int argc, char** argv)
 		CHECK(takes("gba", gba) == 1 && takes("nds", nds) == 1 && takes("gba", sun) == 0, "Pokémon games off, the others on");
 		keep("pokemon = on\ngames = off\n");
 		CHECK(takes("gba", gba) == 0 && takes("nds", nds) == 0 && takes("gba", sun) == 1, "the others off");
-		keep("games = off\npokemon = off\nchallenge_gba = on\n");
+		keep("games = off\npokemon = off\nchallenge = on\n");
 		CHECK(takes("gba", gba) == 1 && takes("nds", nds) == 1 && takes("gba", sun) == 1, "both off: BananaOS's own companions have the games");
 		CHECK(system(("BANANA_DATA='" + d + "' sh '" + d + "/remove.sh'").c_str()) == 0 && takes("gba", gba) == 0 && takes("gba", sun) == 0, "removed and installed again: on");
 		unsetenv("COMPANION_DIR");

@@ -149,8 +149,7 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 		info.switches = {
 			{ "Pokémon games", "Game Boy Advance and DS", switchedOn(SW_POKEMON, data) },
 			{ "Other games", "Game Boy Advance", switchedOn(SW_GAMES, data) },
-			{ "GBA challenge", "Pokémon, Nuzlocke-style", switchedOn(SW_CHALLENGE_GBA, data) },
-			{ "DS challenge", "Pokémon, Nuzlocke-style", switchedOn(SW_CHALLENGE_NDS, data) },
+			{ "Challenge mode", "For a Nuzlocke-style run: notes first encounters and lost Pokémon.", switchedOn(SW_CHALLENGE, data) },
 		};
 		info.pokemonOn = info.switches[SW_POKEMON].on;
 		info.othersOn = info.switches[SW_GAMES].on;
@@ -229,11 +228,11 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 	{
 		if (info.focus < 0)
 		{
-			if (dir < 0 && info.scroll <= 0) info.focus = SW_CHALLENGE_GBA;
+			if (dir < 0 && info.scroll <= 0) info.focus = SW_CHALLENGE;
 			else return scroll(info.scroll + dir * nds::HomeInfo::ROW);
 		}
-		else if (dir < 0) { if (info.focus >= 2) info.focus -= 2; }
-		else if (info.focus < 2) info.focus += 2;
+		else if (dir < 0) { if (info.focus == SW_CHALLENGE) info.focus = SW_POKEMON; }
+		else if (info.focus != SW_CHALLENGE) info.focus = SW_CHALLENGE;
 		else if (info.scrollMax() > 0) info.focus = -1;
 		dirty = true;
 	};
@@ -267,7 +266,7 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 						if (e.key == Key::A) toggle(info.focus);
 						else if (e.key == Key::B || e.key == Key::START) done = true;
 						else if (e.key == Key::UP || e.key == Key::DOWN) { held = e.key == Key::UP ? -1 : 1; heldAt = ms(); step(held); }
-						else if ((e.key == Key::LEFT || e.key == Key::RIGHT) && info.focus >= 0) { info.focus ^= 1; dirty = true; }
+						else if ((e.key == Key::LEFT || e.key == Key::RIGHT) && info.focus >= 0) { if (info.focus != SW_CHALLENGE) info.focus ^= 1; dirty = true; }
 						else if (e.key == Key::L || e.key == Key::LEFT) scroll(info.scroll - nds::HomeInfo::LIST_H);
 						else if (e.key == Key::R || e.key == Key::RIGHT) scroll(info.scroll + nds::HomeInfo::LIST_H);
 						break;

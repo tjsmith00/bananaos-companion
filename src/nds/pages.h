@@ -48,7 +48,7 @@ namespace banana::nds
 		std::vector<Check> checks;		// the top screen: what has to be on, and whether it is
 		struct Game { std::string name; bool ds = false; };
 		struct Switch { std::string name, note; bool on = false; };
-		std::vector<Switch> switches;	// the bottom one: the switches, two a row
+		std::vector<Switch> switches;	// the bottom one: the switches, two in a row, the third the width of both
 		int focus = 0;					// the one A turns (-1: the buttons are on the list)
 		std::string problem;			// (a switch that couldn't be kept)
 		std::vector<Game> pokemon, others;	// under them the games on the card it knows
@@ -58,12 +58,13 @@ namespace banana::nds
 		static constexpr float ROW = 42, HEAD = 34, SWITCH_Y = 58, SWITCH_W = 296, SWITCH_H = 54, SWITCH_STEP = 62, LIST_Y = 188, LIST_H = 246;
 		float listH() const { return (pokemon.empty() ? 0 : HEAD + pokemon.size() * ROW) + (others.empty() ? 0 : HEAD + others.size() * ROW); }
 		float scrollMax() const { return std::max(0.0f, listH() - LIST_H); }
+		static float switchW(int i) { return i == 2 ? 600.0f : SWITCH_W; }
 		static float switchX(int i) { return i % 2 ? 324.0f : 20.0f; }
 		static float switchY(int i) { return SWITCH_Y + (i / 2) * SWITCH_STEP; }
 		int switchAt(float x, float y) const	// -1 none
 		{
 			for (int i = 0; i < (int)switches.size(); i++)
-				if (x >= switchX(i) && x < switchX(i) + SWITCH_W && y >= switchY(i) && y < switchY(i) + SWITCH_H) return i;
+				if (x >= switchX(i) && x < switchX(i) + switchW(i) && y >= switchY(i) && y < switchY(i) + SWITCH_H) return i;
 			return -1;
 		}
 	};
