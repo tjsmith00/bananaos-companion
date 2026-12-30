@@ -3045,6 +3045,71 @@ namespace banana::nds
 	}
 	void Pages::render() { d->render(true); }
 	void Pages::draw() { d->render(false); }
+
+	void Pages::drawHome(const HomeInfo& h, bool top)
+	{
+		Impl& i = *d;
+		i.frame++;
+		i.clipY0 = 0; i.clipY1 = 480;
+		i.box("screen", 0, 0, 640, 480);
+		if (top)
+		{
+			i.box("hero", 20, 18, 600, 118);
+			i.text("Pokémon Companion", true, 26, 44, 38, i.p.ink, true);
+			i.textR(h.version, false, 14, 596, 48, i.p.muted, true);
+			i.wrap("Start a Pokémon game as always: the companion opens by itself, with your party, the battle, the map and a guide.",
+				15, 44, 78, 552, 2, i.p.muted);
+			float y = 154;
+			for (auto& c : h.checks)
+			{
+				i.box("bubble", 20, y, 600, 92);
+				i.text(c.name, true, 18, 44, y + 18, i.p.ink);
+				i.textR(c.value, true, 16, 596, y + 19, c.ok ? i.p.accent : i.p.ink);
+				i.wrap(c.help, 14, 44, y + 42, 552, 2, i.p.muted);
+				y += 104;
+			}
+			return;
+		}
+		i.text("Your Pokémon games", true, 22, 24, 20, i.p.ink);
+		const float x0 = 512, x1 = 628;
+		i.box("back", x0, 6, x1 - x0, 44);
+		const std::string b = tr("Back");
+		i.text(b, true, 14, (x0 + x1) / 2 - i.measure(b, true, 14, true) / 2, 18, i.p.onPick, true);
+		if (h.games.empty())
+		{
+			if (h.looking) i.message("Looking for your games", "One moment.");
+			else i.message("No Pokémon games yet", "Put your own Game Boy Advance and Nintendo DS games in roms/gba and roms/nds on the card. The main Pokémon games show up here.");
+		}
+		else
+		{
+			using HI = HomeInfo;
+			i.be->pushClip(0, std::round(i.X(HI::LIST_Y - 4)), (float)i.W, std::round(i.X(HI::LIST_H + 8)));
+			i.clipY0 = HI::LIST_Y - 4; i.clipY1 = HI::LIST_Y + HI::LIST_H + 4;
+			float y = HI::LIST_Y - h.scroll;
+			for (auto& g : h.games)
+			{
+				if (i.visible(y, HI::ROW))
+				{
+					i.box("slot", 20, y, 600, HI::ROW - 6);
+					i.box("chip", 34, y + 10, 46, 20, g.ds ? 0x4a78c8 : 0x7a56c0);
+					const std::string s = g.ds ? "DS" : "GBA";
+					i.text(s, true, 13, 57 - i.measure(s, true, 13, true) / 2, y + 12, Color::hex(0xffffff), true);
+					i.text(g.name, true, 16, 94, y + 9, i.p.ink, true, 510);
+				}
+				y += HI::ROW;
+			}
+			i.clipY0 = 0; i.clipY1 = 480;
+			i.be->popClip();
+			if (h.scrollMax() > 0)
+			{
+				const float all = h.games.size() * HI::ROW, len = std::max(24.0f, HI::LIST_H * HI::LIST_H / all);
+				i.fill(627, HI::LIST_Y + (HI::LIST_H - len) * h.scroll / h.scrollMax(), 4, len, i.p.accent);
+			}
+		}
+		const std::string n = h.looking ? tr("Looking for your games") : std::to_string(h.games.size()) + " " + tr(h.games.size() == 1 ? "game" : "games");
+		if (!h.games.empty()) i.text(n, false, 14, 24, 449, i.p.muted, true);
+		i.textR(tr("B: Back"), false, 14, 616, 449, i.p.muted, true);
+	}
 	int Pages::season() const
 	{
 		if (!d->dt.rom || d->dt.rom->game.gen != Gen::V || !d->dt.live || !d->dt.live->valid) return -1;

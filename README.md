@@ -5,7 +5,8 @@ can be caught here, the map, a guide, the Pokédex and a journey log. It holds n
 sprites and tables are read from the player's own ROM, and the game's state from the emulator that runs it.
 
 It is an app for [BananaOS](https://github.com/Bananalinux/BananaLinux) (Anbernic RG DS and RG DS Plus), where it began as
-a built-in part, and it is updated on its own. There is nothing to open: BananaOS starts it with a game it knows. Beside
+a built-in part, and it is updated on its own. BananaOS starts it with a game it knows, and its tile on the Apps
+shelf lists those games and says whether all it needs is on. Beside
 a GBA game its pages have the second screen; in a DS game (BananaDS) they open from an icon over the bottom screen. It
 needs a BananaOS with companion apps (`docs/COMPANION-APPS.md` there).
 
@@ -31,7 +32,7 @@ handheld and start a Pokémon game; what it says is in `/data/banana/logs/compan
 
 Raise `VERSION`, commit, `make package`, then a GitHub release tagged `v<version>` with that zip. The Store follows the
 releases by itself once its catalog has the app; `store/entry.json` is the entry to propose (its `OWNER` parts filled in,
-with a 32x32 icon and a 320x240 picture beside it).
+with `store/icon.png`, drawn by `tools/icon.py`, and a 320x240 picture beside it).
 
 ## Where things are
 

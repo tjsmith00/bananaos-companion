@@ -4,7 +4,9 @@
 // from the player's ROM.
 //   companion --takes <gba|nds> <rom>   exit status 0: a game it knows
 //   companion                           beside the game, all it needs in its environment
+//   companion --home                    its tile on the Apps shelf: a screen of its own (home.cpp)
 //   companion --version
+#include "app.h"
 #include "complink.h"
 #include "gba/host.h"
 #include "lang.h"
@@ -37,12 +39,12 @@ using namespace banana;
 #define COMPANION_VERSION "dev"
 #endif
 
-static volatile sig_atomic_t gameOver = 0;
+volatile sig_atomic_t gameOver = 0;
 
-static std::string env(const char* k, const std::string& def = "") { const char* e = getenv(k); return e && *e ? e : def; }
+std::string env(const char* k, const std::string& def) { const char* e = getenv(k); return e && *e ? e : def; }
 
 // a value of BananaOS's settings.conf ("key = value" lines, the last one holds)
-static std::string setting(const std::string& data, const std::string& key, const std::string& def)
+std::string setting(const std::string& data, const std::string& key, const std::string& def)
 {
 	std::ifstream f(data + "/settings.conf");
 	std::string r = def;
@@ -70,7 +72,7 @@ static rnds::Bitmap decode(const std::string& path)
 	return b;
 }
 
-static bool takes(const std::string& system, const std::string& rom)
+bool takes(const std::string& system, const std::string& rom)
 {
 	if (system == "gba") return pkmn::Companion::knows(rom);
 	if (system != "nds") return false;
@@ -217,7 +219,8 @@ int main(int argc, char** argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "--version")) { puts(COMPANION_VERSION); return 0; }
 	if (argc == 4 && !strcmp(argv[1], "--takes")) return takes(argv[2], argv[3]) ? 0 : 1;
-	if (argc != 1 || !getenv(BOVL_ENV) || !getenv(BCOMP_ENV))
+	const bool home = argc >= 2 && !strncmp(argv[1], "--home", 6);
+	if (!home && (argc != 1 || !getenv(BOVL_ENV) || !getenv(BCOMP_ENV)))
 	{
 		fprintf(stderr, "The Pokémon companion %s. BananaOS starts it with a game (docs/COMPANION-APPS.md there).\n", COMPANION_VERSION);
 		return 2;
@@ -228,8 +231,9 @@ int main(int argc, char** argv)
 	sigaction(SIGINT, &sa, nullptr);
 	Run r;
 	// first of all: the emulator waits for it
-	if (!r.ov.attach(getenv(BOVL_ENV))) { fprintf(stderr, "companion: no overlay to paint in (%s)\n", getenv(BOVL_ENV)); return 1; }
-	if (!r.link.attach(getenv(BCOMP_ENV))) { fprintf(stderr, "companion: no memory export (%s)\n", getenv(BCOMP_ENV)); return 1; }
+	if (home) {}
+	else if (!r.ov.attach(getenv(BOVL_ENV))) { fprintf(stderr, "companion: no overlay to paint in (%s)\n", getenv(BOVL_ENV)); return 1; }
+	else if (!r.link.attach(getenv(BCOMP_ENV))) { fprintf(stderr, "companion: no memory export (%s)\n", getenv(BCOMP_ENV)); return 1; }
 
 	char exe[4096];
 	const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
@@ -241,15 +245,16 @@ int main(int argc, char** argv)
 	setenv("BANANA_GBA_GUIDE", (dir + "/guides/gba-pokemon").c_str(), 0);
 	setenv("BANANA_NDS_GUIDE", (dir + "/guides/nds-pokemon").c_str(), 0);
 	rnds::setDecoder(decode);
-	const float scale = r.ov.scale();
+	const float scale = home ? homeScale(argc, argv) : r.ov.scale();
 	if (lang::load(dir + "/lang", setting(r.data, "language", "en"), lang::uiParts()) && lang::active())
 	{
 		rnds::setTranslator(lang::tr32);
 		if (auto f = rnds::Font::load(r.assets + "/fonts/fusion-pixel-12px-proportional-zh_hans.ttf")) rnds::setFallbackFont(f, 12, scale);
 	}
 	rnds::accentTextMode = rnds::accentTextModeOf(setting(r.data, "accent_text", "auto"));
-	r.light = applyTheme(env("BANANA_THEME", "dark"), setting(r.data, "accent", "yellow")) == "light";
+	r.light = applyTheme(env("BANANA_THEME", home ? setting(r.data, "theme", "dark") : "dark"), setting(r.data, "accent", "yellow")) == "light";
 	nds::setAssets(r.assets);
+	if (home) return runHome(argc, argv, r.data, r.assets, r.light);
 	const std::string system = env("BANANA_SYSTEM");
 	fprintf(stderr, "companion %s: %s, %dx%d\n", COMPANION_VERSION, system.c_str(), r.ov.width(), r.ov.height());
 	return system == "gba" ? runGba(r) : system == "nds" ? runNds(r) : 1;

@@ -13,6 +13,7 @@
 // Everything of the games (names, sprites, text) comes from RomData/Live, read from the player's own ROM and RAM.
 #include "model.h"
 #include "../../rnds/RndsUI.h"
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -36,6 +37,20 @@ namespace banana::nds
 		std::string waitWhy;	// no save yet and why, when the host knows ("" the usual "load your save")
 		bool unsupported = false;	// a ROM hack the companion doesn't support: that message alone, no tabs
 		std::vector<std::string> seenNotices;	// notice ids the player has already seen (no count on the tabs for them)
+	};
+
+	// the app's own screen (its tile on the Apps shelf: app/home.cpp), drawn in the pages' look
+	struct HomeInfo
+	{
+		std::string version;
+		struct Check { std::string name, value, help; bool ok = false; };
+		std::vector<Check> checks;		// the top screen: what has to be on, and whether it is
+		struct Game { std::string name; bool ds = false; };
+		std::vector<Game> games;		// the bottom one: the games on the card it knows
+		bool looking = false;			// (still going through them)
+		float scroll = 0;				// CSS px
+		static constexpr float ROW = 46, LIST_Y = 70, LIST_H = 366;
+		float scrollMax() const { return std::max(0.0f, games.size() * ROW - LIST_H); }
 	};
 
 	enum class Page : uint8_t { BATTLE, PARTY, TEAM, HERE, MAP, GUIDE, DEX, LOG, COUNT };	// (MAP: the game's town map, live; 2026-11-03)
@@ -83,6 +98,8 @@ namespace banana::nds
 		int nextWake(double nowMs) const;
 		void render();		// the page between the screen's beginScreen/endScreen
 		void draw();		// the same within a frame the caller began (the overlay's begin()/end())
+
+		void drawHome(const HomeInfo& h, bool top);	// within a frame the caller began
 
 		int unseen() const;	// notices not yet seen (the icon's red count)
 

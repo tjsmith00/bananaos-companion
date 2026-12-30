@@ -9,9 +9,9 @@ AR ?= ar
 PKG_CONFIG ?= pkg-config
 CXXFLAGS ?= -O2
 CFLAGS ?= -O2
-override CXXFLAGS += -std=c++17 -Wall -Wno-unused-function -Isrc -MMD -MP $(shell $(PKG_CONFIG) --cflags freetype2)
+override CXXFLAGS += -std=c++17 -Wall -Wno-unused-function -Isrc -MMD -MP $(shell $(PKG_CONFIG) --cflags freetype2 libdrm)
 override CFLAGS += -Wall -MMD -MP
-LIBS = $(shell $(PKG_CONFIG) --libs freetype2 zlib) -lpthread
+LIBS = $(shell $(PKG_CONFIG) --libs freetype2 zlib libdrm) -lpthread
 
 B = build
 SRC = $(wildcard src/*.cpp src/nds/*.cpp src/gba/*.cpp rnds/*.cpp)
@@ -29,10 +29,10 @@ $(LIB): $(OBJ)
 	$(AR) rcs $@ $(OBJ)
 
 # (the C++ runtime in it: the handheld's need not be the one it was built with)
-$(B)/companion: $(B)/app/main.o $(LIB)
-	$(CXX) $(LDFLAGS) -static-libstdc++ -static-libgcc -o $@ $(B)/app/main.o $(LIB) $(LIBS)
-$(B)/app/main.o: override CXXFLAGS += -DCOMPANION_VERSION='"$(shell cat VERSION)"'
-$(B)/app/main.o: VERSION
+$(B)/companion: $(B)/app/main.o $(B)/app/home.o $(LIB)
+	$(CXX) $(LDFLAGS) -static-libstdc++ -static-libgcc -o $@ $(B)/app/main.o $(B)/app/home.o $(LIB) $(LIBS)
+$(B)/app/main.o $(B)/app/home.o: override CXXFLAGS += -DCOMPANION_VERSION='"$(shell cat VERSION)"'
+$(B)/app/main.o $(B)/app/home.o: VERSION
 
 $(B)/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -58,5 +58,5 @@ clean:
 package:
 	sh tools/package.sh
 
--include $(OBJ:.o=.d) $(B)/app/main.d $(wildcard $(B)/tests/*.d)
+-include $(OBJ:.o=.d) $(B)/app/main.d $(B)/app/home.d $(wildcard $(B)/tests/*.d)
 .PHONY: package all tests generators test clean

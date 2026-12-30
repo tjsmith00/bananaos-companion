@@ -129,6 +129,27 @@ int main(int argc, char** argv)
 	CHECK(takes("gba", "/none.gba") == 1 && takes("nds", "/none.nds") == 1, "no such file");
 	CHECK(takes("snes", gba) == 1, "another system");
 
+	// ---- its tile's screen: the games on the card it knows, folders in it too, and nothing else's ----
+	{
+		const std::string roms = DIR + "/app-roms", sh = "rm -rf '" + roms + "'; mkdir -p '" + roms + "/gba/hacks' '" + roms + "/nds'; cp '" + gba + "' '" + roms +
+			"/gba/hacks/Green Peel.GBA'; cp '" + nds + "' '" + roms + "/nds/Blue Peel.nds'; cp '" + other + "' '" + roms + "/nds/Other.nds'; echo x > '" + roms + "/gba/notes.txt'";
+		CHECK(system(sh.c_str()) == 0, "the made-up card");
+		auto shot = [&](const std::string& n, const std::string& folder, const char* size)
+		{
+			int st = 0;
+			waitpid(start({ "--home-picture", DIR + "/app-home-" + n, size }, { { "BANANA_ROMS", folder }, { "BANANA_DATA", DIR }, { "COMPANION_DIR", "." } }, DIR + "/app-home.txt"), &st, 0);
+			CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "its screen drawn");
+			std::ifstream f(DIR + "/app-home-" + n + "-bot.ppm", std::ios::binary);
+			std::stringstream s; s << f.rdbuf();
+			return s.str();
+		};
+		const std::string all = shot("all", roms, "640x480"), none = shot("none", DIR + "/nowhere", "640x480"), gbaOnly = (remove((roms + "/nds/Blue Peel.nds").c_str()), shot("gba", roms, "640x480"));
+		CHECK(all.size() == none.size() && all.size() > 640 * 480 * 3 && all != none && all != gbaOnly && gbaOnly != none, "a row for each game");
+		remove((roms + "/nds/Other.nds").c_str());
+		CHECK(shot("gba2", roms, "640x480") == gbaOnly, "no row for another game");
+		CHECK(shot("big", roms, "1024x768").size() > 1024 * 768 * 3, "the RG DS Plus's size");
+	}
+
 	// ---- a GBA game on the panel ----
 	std::map<uint32_t, std::vector<uint8_t>> mem;
 	{
