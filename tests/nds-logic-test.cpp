@@ -642,6 +642,54 @@ static void testFullCard(const char* tmp)
 	CHECK(slurp(s.stateFile()).find("Badge 2") != std::string::npos);
 }
 
+// challenge mode's first encounter on a route, and what came of it: caught also when the Pokédex entry or the party shows
+// it only after the battle (it was a miss for good), or when the species was caught before, which brings no new entry (it
+// stayed "not caught yet" for good)
+static void testRoutes(const char* tmp)
+{
+	auto r = std::make_shared<FakeRom>(rom(Gen::III));
+	r->game.code = "BPEE";
+	const uint16_t WILD = 265;
+	int n = 0;
+	struct Step { bool battle; int hp; bool entry; bool joined; };
+	auto outcome = [&](size_t party, bool before, std::vector<Step> steps) -> int
+	{
+		Session s(r, std::make_shared<GuideData>(), std::string(tmp) + "/" + std::to_string(n++));
+		s.setChallenge(true);
+		double t = 0;
+		uint32_t played = 1000;
+		steps.insert(steps.begin(), Step{ false, 0, false, false });
+		for (const Step& x : steps)
+		{
+			auto l = std::make_shared<Live>();
+			l->valid = true; l->tid = 100; l->sid = 7; l->zone = 0x0010; l->playSeconds = played += 5;
+			for (size_t i = 0; i < party; i++) { Mon m; m.species = (uint16_t)(1 + i); m.pid = 50 + (uint32_t)i; m.hp = m.maxHp = 20; m.level = 9; l->party.push_back(m); }
+			if (x.joined) { Mon m; m.species = WILD; m.pid = 999; m.hp = m.maxHp = 12; m.level = 3; l->party.push_back(m); }
+			l->dexCaught.assign(52, 0);
+			if (before || x.entry) l->dexCaught[(WILD - 1) / 8] |= (uint8_t)(1 << ((WILD - 1) % 8));
+			if (x.battle) { Battler& f = l->battle.foes[0]; l->battle.kind = BattleKind::WILD; f.present = true; f.mon.species = WILD; f.mon.hp = (uint16_t)x.hp; f.mon.maxHp = 12; }
+			s.feed(l, t += 300, 1762000000);
+		}
+		auto j = s.journey();
+		return j->routes.size() == 1 ? (int)j->routes[0].outcome : -1;
+	};
+	const int OPEN = RouteRecord::OPEN, CAUGHT = RouteRecord::CAUGHT, MISSED = RouteRecord::MISSED;
+	const Step fight{ true, 12, false, false }, ko{ true, 0, false, false }, over{ false, 0, false, false };
+	// a species new to the player
+	CHECK(outcome(1, false, { fight }) == OPEN);
+	CHECK(outcome(1, false, { fight, ko, over, over }) == MISSED);
+	CHECK(outcome(1, false, { fight, { true, 3, true, false }, { false, 0, true, true } }) == CAUGHT);
+	CHECK(outcome(1, false, { fight, over, { false, 0, true, true } }) == CAUGHT);			// the entry after the battle
+	CHECK(outcome(6, false, { fight, over, { false, 0, true, false } }) == CAUGHT);			// (sent to a box)
+	CHECK(outcome(1, false, { fight, over, fight, { false, 0, true, true } }) == MISSED);	// the second one met there: no
+	// one caught before
+	CHECK(outcome(1, true, { fight, ko, over, over }) == MISSED);
+	CHECK(outcome(1, true, { fight, over, { false, 0, false, true } }) == CAUGHT);
+	CHECK(outcome(1, true, { fight, { false, 0, false, true } }) == CAUGHT);
+	CHECK(outcome(6, true, { fight, ko, over }) == MISSED);
+	CHECK(outcome(6, true, { fight, over }) == OPEN);										// (a box, or it fled: not known)
+}
+
 int main()
 {
 	testAreas();
@@ -663,6 +711,8 @@ int main()
 		if (mkdtemp(tmp5)) { testTwoPlaythroughs(tmp5); std::system((std::string("rm -rf ") + tmp5).c_str()); }
 		char tmp6[] = "/tmp/nds-logic-test-XXXXXX";
 		if (mkdtemp(tmp6)) { testFullCard(tmp6); std::system((std::string("rm -rf ") + tmp6).c_str()); }
+		char tmp7[] = "/tmp/nds-logic-test-XXXXXX";
+		if (mkdtemp(tmp7)) { testRoutes(tmp7); std::system((std::string("rm -rf ") + tmp7).c_str()); }
 	}
 	if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
 	fprintf(stderr, "nds-logic-test: all passed\n");

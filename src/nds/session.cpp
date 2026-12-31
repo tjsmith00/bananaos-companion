@@ -1,5 +1,6 @@
 // banana-ui: one DS Pokémon game's companion while it runs (session.h).
 #include "nds/session.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -160,6 +161,7 @@ namespace banana::nds
 					st.seen.clear();
 					prev = nullptr;
 					lastWild = -1000;
+					missedRoute = -1;
 				}
 				file = dir + b;
 				load();
@@ -237,6 +239,18 @@ namespace banana::nds
 		for (size_t i = 0; firstCatch && i < l.dexCaught.size() * 8; i++)
 			newCatches += bit(l.dexCaught, (int)i) && !bit(was->dexCaught, (int)i);
 		const bool loaded = newCatches >= 6 || newBadges >= 3;
+		// challenge mode: a catch of this species here is its route's - of one still open, or of the last battle's, taken
+		// for a miss before the catch showed (the Pokédex entry and the party can come after the battle's end)
+		auto caughtHere = [&](uint16_t s)
+		{
+			for (size_t i = 0; jr->challenge && i < jr->routes.size(); i++)
+			{
+				RouteRecord& r = jr->routes[i];
+				if (r.species != s || !(r.outcome == RouteRecord::OPEN || (int)i == missedRoute) || !sameArea(rom.get(), r.zone, l.zone)) continue;
+				r.outcome = RouteRecord::CAUGHT;
+				dirty = true;
+			}
+		};
 		for (int b = 0; b < 16 && !loaded; b++)
 			if ((l.badges >> b & 1) && !(was->badges >> b & 1)) add(LogKind::BADGE, 0, "Badge " + std::to_string(b + 1));
 		for (size_t i = 0; firstCatch && !loaded && i < l.dexCaught.size() * 8; i++)
@@ -246,9 +260,11 @@ namespace banana::nds
 				LogKind k;
 				if (!newEntryKind(*was, l, s, recentWild, k)) continue;
 				add(k, s, (k == LogKind::CATCH ? "Caught " : "Received ") + name(*rom, s));
-				if (jr->challenge && k == LogKind::CATCH)
-					for (auto& r : jr->routes) if (sameArea(rom.get(), r.zone, l.zone) && r.species == s && r.outcome == RouteRecord::OPEN) r.outcome = RouteRecord::CAUGHT;
+				if (k == LogKind::CATCH) caughtHere(s);
 			}
+		// (one of a species caught before brings no new entry: it is the party that shows it. Its route stayed open for good)
+		for (auto& m : l.party)
+			if (recentWild && !loaded && m.pid && !m.egg && std::none_of(was->party.begin(), was->party.end(), [&](const Mon& o) { return o.pid == m.pid; })) caughtHere(m.species);
 		for (auto& m : l.party)
 			for (auto& o : was->party)
 				if (m.pid == o.pid && m.pid)
@@ -268,13 +284,23 @@ namespace banana::nds
 		const bool wasWild = was->battle.kind == BattleKind::WILD || was->battle.kind == BattleKind::DOUBLE_WILD;
 		if (jr->challenge && wild && !wasWild && l.battle.foes[0].present && l.zone)
 		{
+			missedRoute = -1;
 			bool have = false;
 			for (auto& r : jr->routes) have |= sameArea(rom.get(), r.zone, l.zone);
 			if (!have) { jr->routes.push_back({ l.zone, l.battle.foes[0].mon.species, RouteRecord::OPEN }); dirty = true; }
 		}
 		if (jr->challenge && wasWild && !wild)
-			for (auto& r : jr->routes)
-				if (sameArea(rom.get(), r.zone, was->zone) && r.outcome == RouteRecord::OPEN && !bit(l.dexCaught, r.species - 1)) { r.outcome = RouteRecord::MISSED; dirty = true; }
+			for (size_t i = 0; i < jr->routes.size(); i++)
+			{
+				RouteRecord& r = jr->routes[i];
+				if (r.outcome != RouteRecord::OPEN || !sameArea(rom.get(), r.zone, was->zone)) continue;
+				// (a full party's catch goes to a box, which isn't read: of a species caught before nothing tells then, unless
+				// the wild one had fainted. Left open)
+				if (bit(l.dexCaught, r.species - 1) && was->party.size() >= 6 && was->battle.foes[0].mon.hp > 0) continue;
+				r.outcome = RouteRecord::MISSED;
+				missedRoute = (int)i;
+				dirty = true;
+			}
 	}
 
 	// ---- the card file: tab-separated lines ---------------------------------------------------------------------
