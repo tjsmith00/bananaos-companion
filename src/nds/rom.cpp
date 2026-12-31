@@ -1339,12 +1339,22 @@ namespace banana::nds
 		};
 		const char MAGIC[8] = { 'B', 'N', 'D', 'S', 'R', 'O', 'M', 0 };
 
-		Bytes save(const RomImpl& r)
+		// the ROM file as it was decoded: its size and date. Its hash is of the header and the ARM9 only (the whole ROM is
+		// too slow to read at each start), and a randomizer or an edit can change the Pokémon, the wild tables and the
+		// trainers without touching either: the pages went on showing the game as it was before
+		std::string fileStamp(const std::string& path)
+		{
+			struct stat st {};
+			return stat(path.c_str(), &st) == 0 ? std::to_string((long long)st.st_size) + " " + std::to_string((long long)st.st_mtime) : "";
+		}
+
+		Bytes save(const RomImpl& r, const std::string& stamp)
 		{
 			W w;
 			w.b.insert(w.b.end(), MAGIC, MAGIC + 8);
 			w.u32(ROM_CACHE_VERSION);
 			w.str(r.game.romHash);
+			w.str(stamp);
 			w.u32((uint32_t)r.species.size());
 			for (auto& s : r.species)
 			{
@@ -1399,12 +1409,12 @@ namespace banana::nds
 			return w.b;
 		}
 
-		bool load(RomImpl& r, const Bytes& b)
+		bool load(RomImpl& r, const Bytes& b, const std::string& stamp)
 		{
 			R in{ b.data(), b.size() };
 			if (b.size() < 12 || memcmp(b.data(), MAGIC, 8) != 0) return false;
 			in.at = 8;
-			if (in.u32() != ROM_CACHE_VERSION || in.str() != r.game.romHash) return false;
+			if (in.u32() != ROM_CACHE_VERSION || in.str() != r.game.romHash || in.str() != stamp) return false;
 			r.species.resize(in.count(43));
 			for (auto& s : r.species)
 			{
@@ -1608,9 +1618,10 @@ namespace banana::nds
 			}
 		};
 		Bytes cached;
+		const std::string stamp = fileStamp(path);
 		if (!cacheFile.empty() && readFile(cacheFile, cached))
 		{
-			if (load(*r, cached)) { r->rom = std::move(rom); done(true, cached.size()); step(1); return r; }
+			if (load(*r, cached, stamp)) { r->rom = std::move(rom); done(true, cached.size()); step(1); return r; }
 			// a stale or broken cache: decode again
 			Game g = r->game;
 			const bool he = r->hgEngine;
@@ -1650,7 +1661,7 @@ namespace banana::nds
 		if (!cacheFile.empty())
 		{
 			mkdir(cacheDir.c_str(), 0755);
-			Bytes c = save(*r);
+			Bytes c = save(*r, stamp);
 			bytes = c.size();
 			writeFile(cacheFile, c);	// (no cache is not an error: the next start decodes again)
 		}

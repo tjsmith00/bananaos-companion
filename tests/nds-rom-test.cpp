@@ -4,6 +4,7 @@
 //   make tests/nds-rom-test && tests/nds-rom-test [roms-dir [cache-dir]]
 #include "nds/nitro.h"
 #include "nds/rom.h"
+#include "nds-romgen.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include <map>
 #include <set>
 #include <sys/resource.h>
+#include <sys/time.h>
 #include <unistd.h>
 #include <string>
 #include <vector>
@@ -945,8 +947,45 @@ static void testRoms(const std::string& dir, const std::string& cache)
 	fprintf(stderr, "peak memory %ld MiB\n", ru.ru_maxrss / 1024);
 }
 
+static void writeRom(const std::string& p, const Bytes& b, time_t when)
+{
+	FILE* f = fopen(p.c_str(), "wb");
+	CHECK(f && fwrite(b.data(), 1, b.size(), f) == b.size());
+	if (f) fclose(f);
+	timeval t[2] = { { when, 0 }, { when, 0 } };
+	utimes(p.c_str(), t);
+}
+
+// the cache is the ROM file's as it was decoded: a randomized or edited one in its place, its header, ARM9 and size the
+// same, is read again (its pages showed the first one's Pokémon)
+static void testCache()
+{
+	char tmpl[] = "/tmp/nds-rom-test-XXXXXX";
+	const std::string dir = mkdtemp(tmpl), p = dir + "/game.nds", cache = dir + "/cache";
+	const time_t now = time(nullptr);
+	const Bytes a = romgen::platinum(45), b = romgen::platinum(200);
+	EQ(a.size(), b.size());
+	std::string err;
+	RomLoadInfo info;
+	auto hp = [&](bool cached)
+	{
+		auto r = loadRom(p, cache, &err, &info);
+		if (!r) { fprintf(stderr, "%s\n", err.c_str()); return -1; }
+		EQ(info.fromCache, cached);
+		return r->species.size() > 1 ? (int)r->species[1].base[0] : -1;
+	};
+	writeRom(p, a, now - 100);
+	EQ(hp(false), 45);
+	EQ(hp(true), 45);
+	writeRom(p, b, now);
+	EQ(hp(false), 200);
+	EQ(hp(true), 200);
+	if (system(("rm -rf '" + dir + "'").c_str()) != 0) {}
+}
+
 int main(int argc, char** argv)
 {
+	testCache();
 	testSha1();
 	testNarc();
 	testFileSystem();
