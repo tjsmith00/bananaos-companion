@@ -285,7 +285,8 @@ namespace banana::nds
 		bool wasShown = false, want = true;
 		double lastTouch = -1e9;
 		double lastDraw = 0;
-		const char* CMD = "/run/banana/companion-cmd";	// (tests over SSH: "open", "close", "tap x y")
+		const char* CMD = "/run/banana/companion-cmd";	// (tests over SSH: "open", "close", "tap x y"; looked for 4 times a second)
+		double cmdAt = -1e9;
 		for (;;)
 		{
 			if (done()) break;
@@ -302,7 +303,9 @@ namespace banana::nds
 			ov.setIcon(page.badge());
 			int nTouch = 0;
 			uint32_t newestTouch = 0;
-			if (access(CMD, F_OK) == 0)
+			const bool cmdDue = now - cmdAt >= 250;
+			if (cmdDue) cmdAt = now;
+			if (cmdDue && access(CMD, F_OK) == 0)
 			{
 				std::ifstream f(CMD);
 				std::string c;
@@ -345,10 +348,11 @@ namespace banana::nds
 			double tDraw = tTick, tComp = tTick, tSend = tTick;
 			bool pic = false;
 			bovl_rect sentRect{ 0, 0, 0, 0 };
-			// a look every 8 ms while closed, so a tap on the icon is answered within half a frame (the open request has no
-			// wake-up of its own: at 50 ms it was 32-43 ms on the RG DS before the first picture was even begun), every 4
-			// ms while open for BananaDS's touches (no wake-up either)
-			int timeout = shown ? 4 : 8;
+			// a look a frame, so a tap on the icon and the first touch on a page are answered within one (neither has a
+			// wake-up of its own: at 50 ms it was 32-43 ms on the RG DS before the first picture was even begun); every 4 ms
+			// while a finger is about, for BananaDS's touches. (It was 8 ms closed and 4 open all the time: 120-250
+			// wake-ups a second for as long as a game ran)
+			int timeout = shown && now - lastTouch < 2000 ? 4 : 16;
 			// (60 pictures a second at most: a picture is only made when something changed. It was 30 once the finger
 			// lifted, so a fling's glide ran at half the drag's rate)
 			const double gap = 16;
@@ -379,8 +383,10 @@ namespace banana::nds
 				if (warmed) timeout = 1;
 			}
 			// the next picture is due a gap after the last one began: no longer a whole gap after it was done (a picture
-			// taking 13 ms on the Plus came every 29 ms)
+			// taking 13 ms on the Plus came every 29 ms). After a picture too: a page that glides or animates wants one
+			// again at the next look
 			if (shown && (want || ov.pending())) timeout = std::max(1, (int)std::ceil(lastDraw + gap - monoMs()));
+			else if (pic) timeout = std::max(1, std::min(timeout, (int)std::ceil(lastDraw + gap - monoMs())));
 			if (perf && warmed) fprintf(perf, "%.1f warm %.0f\n", now, (monoMs() - tTick) * 1000);
 			if (perf && (pic || nTouch || tIdle - now > 1 || tTick - tTouch > 1))
 			{
