@@ -4,7 +4,7 @@
  "game": "emerald",
  "code": "BPEE",
  "title": "Pokemon Emerald Version",
- "revision": 2,
+ "revision": 3,
  "sources": [
   "pret/pokeemerald decompilation (GitHub): trainer parties (src/data/trainers.h, trainer_parties.h), map scripts, hidden items (map.json bg_events), evolutions, wild encounters, roamer.c",
   "The English ROM itself (BPEE): region map section names and trainer names/levels, read on the PC with ui/src/pokemon.cpp (findTables) - the ground truth for every place name and level cap",
@@ -257,6 +257,16 @@
      "ace_level": 5
     }
    ],
+   "trainer_ids": [
+    529,
+    532,
+    535,
+    854,
+    520,
+    523,
+    526,
+    853
+   ],
    "done_when": "later",
    "opens": [
     "littleroot-town",
@@ -306,6 +316,9 @@
     "class": "LEADER",
     "ace_level": 15
    },
+   "trainer_ids": [
+    265
+   ],
    "badge_note": "Stone Badge: Cut works in the field (HM01 from the Cutter's house in Rustboro). Gym TM: TM39 Rock Tomb.",
    "done_when": "badge:1",
    "opens": [
@@ -354,6 +367,14 @@
      "ace_level": 15
     }
    ],
+   "trainer_ids": [
+    600,
+    768,
+    769,
+    592,
+    593,
+    599
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Emerald adds a second rival fight near Rustboro: a Level 13 partner and the starter at 15. Its starter beats yours on type, so bring the Pokémon that beat Roxanne.",
@@ -373,6 +394,9 @@
     "class": "LEADER",
     "ace_level": 19
    },
+   "trainer_ids": [
+    266
+   ],
    "badge_note": "Knuckle Badge: Flash works in the field, and traded Pokémon up to Level 30 obey. Gym TM: TM08 Bulk Up.",
    "done_when": "badge:2",
    "opens": [
@@ -441,6 +465,14 @@
      "ace_level": 20
     }
    ],
+   "trainer_ids": [
+    530,
+    533,
+    536,
+    521,
+    524,
+    527
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Three Pokémon, the starter at 20. After the fight the rival gives you the Itemfinder. Cycling Road above the route needs a bike (Rydel's shop in Mauville).",
@@ -457,6 +489,9 @@
     "name": "WALLY",
     "ace_level": 16
    },
+   "trainer_ids": [
+    656
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Wally wants to prove himself with his Ralts (Level 16) at the gym door. Any of your Pokémon wins; after this Wally moves to Verdanturf.",
@@ -476,6 +511,9 @@
     "class": "LEADER",
     "ace_level": 24
    },
+   "trainer_ids": [
+    267
+   ],
    "badge_note": "Dynamo Badge: Rock Smash works in the field (HM06 from a house in Mauville). Gym TM: TM34 Shock Wave.",
    "done_when": "badge:3",
    "opens": [
@@ -509,6 +547,10 @@
      "ace_level": 25
     }
    ],
+   "trainer_ids": [
+    597,
+    602
+   ],
    "done_when": "later",
    "opens": [
     "mt-chimney",
@@ -533,6 +575,9 @@
     "class": "LEADER",
     "ace_level": 29
    },
+   "trainer_ids": [
+    268
+   ],
    "badge_note": "Heat Badge: Strength works in the field (HM04 in Rusturf Tunnel), and traded Pokémon up to Level 50 obey. Gym TM: TM50 Overheat.",
    "done_when": "badge:4",
    "opens": [
@@ -555,6 +600,9 @@
     "class": "LEADER",
     "ace_level": 31
    },
+   "trainer_ids": [
+    269
+   ],
    "badge_note": "Balance Badge: Surf works in the field (HM03 from Wally's father in Petalburg right after). Gym TM: TM42 Facade.",
    "done_when": "badge:5",
    "opens": [
@@ -574,6 +622,9 @@
     "name": "SHELLY",
     "ace_level": 28
    },
+   "trainer_ids": [
+    32
+   ],
    "done_when": "later",
    "opens": [
     "route-118",
@@ -599,6 +650,14 @@
      "ace_level": 31
     }
    ],
+   "trainer_ids": [
+    531,
+    534,
+    537,
+    522,
+    525,
+    528
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Three Pokémon with the starter's second form at 31. The rival then hands over HM02 Fly, which needs the Feather Badge.",
@@ -618,6 +677,9 @@
     "class": "LEADER",
     "ace_level": 33
    },
+   "trainer_ids": [
+    270
+   ],
    "badge_note": "Feather Badge: Fly works in the field, traded Pokémon up to Level 70 obey. Gym TM: TM40 Aerial Ace. An invisible Kecleon blocks the way until Steven gives you the Devon Scope on Route 120.",
    "done_when": "badge:6",
    "opens": [
@@ -645,6 +707,14 @@
      "name": "BRENDAN",
      "ace_level": 34
     }
+   ],
+   "trainer_ids": [
+    664,
+    665,
+    666,
+    661,
+    662,
+    663
    ],
    "done_when": "later",
    "opens": [
@@ -698,6 +768,10 @@
      "ace_level": 39
     }
    ],
+   "trainer_ids": [
+    732,
+    601
+   ],
    "done_when": "later",
    "opens": [
     "jagged-pass",
@@ -717,6 +791,9 @@
     "name": "MATT",
     "ace_level": 34
    },
+   "trainer_ids": [
+    30
+   ],
    "done_when": "later",
    "opens": [
     "aqua-hideout",
@@ -739,6 +816,9 @@
     "class": "LEADER",
     "ace_level": 42
    },
+   "trainer_ids": [
+    271
+   ],
    "badge_note": "Mind Badge: Dive works in the field (HM08 from Steven at his house in Mossdeep). Gym TM: TM04 Calm Mind.",
    "done_when": "badge:7",
    "opens": [
@@ -767,6 +847,10 @@
      "ace_level": 40
     }
    ],
+   "trainer_ids": [
+    734,
+    514
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Maxie and Tabitha attack the Mossdeep Space Center. You fight them in a double battle with Steven as your partner; Maxie's Camerupt is the ace at 44.",
@@ -788,6 +872,10 @@
      "name": "ARCHIE",
      "ace_level": 43
     }
+   ],
+   "trainer_ids": [
+    33,
+    34
    ],
    "done_when": "later",
    "opens": [
@@ -832,6 +920,9 @@
     "class": "LEADER",
     "ace_level": 46
    },
+   "trainer_ids": [
+    272
+   ],
    "badge_note": "Rain Badge: Waterfall works in the field (HM07 from Wallace in Sootopolis), and every traded Pokémon obeys. Gym TM: TM03 Water Pulse.",
    "done_when": "badge:8",
    "opens": [
@@ -851,6 +942,9 @@
     "name": "WALLY",
     "ace_level": 45
    },
+   "trainer_ids": [
+    519
+   ],
    "done_when": "later",
    "opens": [
     "ever-grande-city",
@@ -873,6 +967,9 @@
     "class": "ELITE FOUR",
     "ace_level": 49
    },
+   "trainer_ids": [
+    261
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Dark types up to Absol 49 (Mightyena, Shiftry, Cacturne, Crawdaunt). Fighting and Bug moves; Shiftry and Cacturne fear Fire, Ice and Flying.",
@@ -892,6 +989,9 @@
     "class": "ELITE FOUR",
     "ace_level": 51
    },
+   "trainer_ids": [
+    262
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Ghosts: two Dusclops, two Banette, Sableye. Dark and Ghost moves work; Normal and Fighting don't touch them. Sableye has no weakness in Gen III.",
@@ -911,6 +1011,9 @@
     "class": "ELITE FOUR",
     "ace_level": 53
    },
+   "trainer_ids": [
+    263
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Ice: Glalie and Sealeo twice, Walrein 53. Fire, Fighting, Rock, Steel and Electric (for Sealeo/Walrein) moves. Hail chips your team.",
@@ -930,6 +1033,9 @@
     "class": "ELITE FOUR",
     "ace_level": 55
    },
+   "trainer_ids": [
+    264
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Dragons: Shelgon, Altaria, Kingdra, Flygon, Salamence 55. Ice moves are four times as strong on Altaria, Flygon and Salamence.",
@@ -949,7 +1055,10 @@
     "class": "CHAMPION",
     "ace_level": 58
    },
-   "done_when": "later",
+   "trainer_ids": [
+    335
+   ],
+   "done_when": "champion",
    "opens": [],
    "tips": "Six Pokémon: Wailord 57, Tentacruel 55, Ludicolo 56, Whiscash 56, Gyarados 56 and Milotic 58. Electric and Grass moves cover nearly all of it; Ludicolo needs Flying, Poison or Bug.",
    "quality": "reference-only",
@@ -962,6 +1071,9 @@
    "place": "sky-pillar",
    "level_cap": 70,
    "done_when": "none",
+   "done_flags": [
+    448
+   ],
    "opens": [],
    "tips": "After the story Rayquaza waits at the top of Sky Pillar at Level 70. Save before talking to it; Ultra Balls and a Pokémon that can put it to sleep.",
    "quality": "reference-only",
@@ -974,6 +1086,9 @@
    "place": "terra-cave",
    "level_cap": 70,
    "done_when": "none",
+   "done_flags": [
+    447
+   ],
    "opens": [],
    "tips": "After the Hall of Fame the Weather Institute tells you where a drought is. Terra Cave opens on one of several routes; walk in and Groudon is at Level 70.",
    "quality": "reference-only",
@@ -986,6 +1101,9 @@
    "place": "marine-cave",
    "level_cap": 70,
    "done_when": "none",
+   "done_flags": [
+    446
+   ],
    "opens": [],
    "tips": "Ask at the Weather Institute where heavy rain falls; Marine Cave appears under the sea on one of several routes (Dive). Kyogre is at Level 70.",
    "quality": "reference-only",
@@ -1001,6 +1119,9 @@
     "name": "STEVEN",
     "ace_level": 78
    },
+   "trainer_ids": [
+    804
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "After the Hall of Fame Steven waits in a hidden room of Meteor Falls (needs Waterfall). His team runs from 75 to Metagross at 78: Ground, Fire and Water moves.",
@@ -1029,7 +1150,13 @@
     "name": "ANABEL",
     "class": "SALON MAIDEN"
    },
+   "trainer_ids": [
+    805
+   ],
    "done_when": "none",
+   "done_flags": [
+    2244
+   ],
    "opens": [],
    "tips": "Seven wins a round; she appears at battle 35 (silver) and 70 (gold). Levels are set to 50 (or open level). Each brain gives a silver symbol, then a gold one at the second meeting.",
    "quality": "reference-only",
@@ -1045,7 +1172,13 @@
     "name": "TUCKER",
     "class": "DOME ACE"
    },
+   "trainer_ids": [
+    806
+   ],
    "done_when": "none",
+   "done_flags": [
+    2246
+   ],
    "opens": [],
    "tips": "He waits in the final of a tournament after several tournament wins. Levels are set to 50 (or open level). Each brain gives a silver symbol, then a gold one at the second meeting.",
    "quality": "reference-only",
@@ -1061,7 +1194,13 @@
     "name": "SPENSER",
     "class": "PALACE MAVEN"
    },
+   "trainer_ids": [
+    807
+   ],
    "done_when": "none",
+   "done_flags": [
+    2248
+   ],
    "opens": [],
    "tips": "Your Pokémon pick their own moves by nature; he appears at battle 21 and 42. Levels are set to 50 (or open level). Each brain gives a silver symbol, then a gold one at the second meeting.",
    "quality": "reference-only",
@@ -1077,7 +1216,13 @@
     "name": "GRETA",
     "class": "ARENA TYCOON"
    },
+   "trainer_ids": [
+    808
+   ],
    "done_when": "none",
+   "done_flags": [
+    2250
+   ],
    "opens": [],
    "tips": "Three-turn judged battles; she appears at battle 28 and 56. Levels are set to 50 (or open level). Each brain gives a silver symbol, then a gold one at the second meeting.",
    "quality": "reference-only",
@@ -1093,7 +1238,13 @@
     "name": "NOLAND",
     "class": "FACTORY HEAD"
    },
+   "trainer_ids": [
+    809
+   ],
    "done_when": "none",
+   "done_flags": [
+    2252
+   ],
    "opens": [],
    "tips": "Rental Pokémon only; he appears at battle 21 and 42. Levels are set to 50 (or open level). Each brain gives a silver symbol, then a gold one at the second meeting.",
    "quality": "reference-only",
@@ -1109,7 +1260,13 @@
     "name": "LUCY",
     "class": "PIKE QUEEN"
    },
+   "trainer_ids": [
+    810
+   ],
    "done_when": "none",
+   "done_flags": [
+    2254
+   ],
    "opens": [],
    "tips": "Choose rooms by hint; she appears in room 28 and 140. Levels are set to 50 (or open level). Each brain gives a silver symbol, then a gold one at the second meeting.",
    "quality": "reference-only",
@@ -1125,7 +1282,13 @@
     "name": "BRANDON",
     "class": "PYRAMID KING"
    },
+   "trainer_ids": [
+    811
+   ],
    "done_when": "none",
+   "done_flags": [
+    2256
+   ],
    "opens": [],
    "tips": "Climb floors with no outside items; he appears on floor 21 and 70. Levels are set to 50 (or open level). Each brain gives a silver symbol, then a gold one at the second meeting.",
    "quality": "reference-only",
@@ -1138,6 +1301,11 @@
    "place": "sealed-chamber",
    "level_cap": 40,
    "done_when": "none",
+   "done_flags": [
+    443,
+    444,
+    445
+   ],
    "opens": [],
    "tips": "Dive on Route 134 to the Sealed Chamber. With Relicanth first and Wailord last in your party the Braille wall opens, and the caves of Regirock (Desert Ruins), Regice (Island Cave) and Registeel (Ancient Tomb) unlock. Each is Level 40.",
    "quality": "reference-only",

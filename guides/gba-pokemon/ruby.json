@@ -4,7 +4,7 @@
  "game": "ruby",
  "code": "AXVE",
  "title": "Pokemon Ruby Version",
- "revision": 2,
+ "revision": 3,
  "sources": [
   "pret/pokeruby decompilation (GitHub): trainer parties (src/data/trainers.h, trainer_parties.h), map scripts, hidden items (map.json bg_events), evolutions, wild encounters, roamer.c",
   "The English ROM itself (AXVE): region map section names and trainer names/levels, read on the PC with ui/src/pokemon.cpp (findTables) - the ground truth for every place name and level cap",
@@ -231,6 +231,14 @@
      "ace_level": 5
     }
    ],
+   "trainer_ids": [
+    529,
+    532,
+    535,
+    520,
+    523,
+    526
+   ],
    "done_when": "later",
    "opens": [
     "littleroot-town",
@@ -280,6 +288,9 @@
     "class": "LEADER",
     "ace_level": 15
    },
+   "trainer_ids": [
+    265
+   ],
    "badge_note": "Stone Badge: Cut works in the field (HM01 from the Cutter's house in Rustboro). Gym TM: TM39 Rock Tomb.",
    "done_when": "badge:1",
    "opens": [
@@ -325,6 +336,9 @@
     "class": "LEADER",
     "ace_level": 18
    },
+   "trainer_ids": [
+    266
+   ],
    "badge_note": "Knuckle Badge: Flash works in the field, and traded Pokémon up to Level 30 obey. Gym TM: TM08 Bulk Up.",
    "done_when": "badge:2",
    "opens": [
@@ -393,6 +407,14 @@
      "ace_level": 20
     }
    ],
+   "trainer_ids": [
+    530,
+    533,
+    536,
+    521,
+    524,
+    527
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Three Pokémon, the starter at 20. After the fight the rival gives you the Itemfinder. Cycling Road above the route needs a bike (Rydel's shop in Mauville).",
@@ -409,6 +431,9 @@
     "name": "WALLY",
     "ace_level": 16
    },
+   "trainer_ids": [
+    656
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Wally wants to prove himself with his Ralts (Level 16) at the gym door. Any of your Pokémon wins; after this Wally moves to Verdanturf.",
@@ -428,6 +453,9 @@
     "class": "LEADER",
     "ace_level": 23
    },
+   "trainer_ids": [
+    267
+   ],
    "badge_note": "Dynamo Badge: Rock Smash works in the field (HM06 from a house in Mauville). Gym TM: TM34 Shock Wave.",
    "done_when": "badge:3",
    "opens": [
@@ -473,6 +501,12 @@
      "ace_level": 18
     }
    ],
+   "trainer_ids": [
+    292,
+    299,
+    606,
+    312
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "Four battles in a row on Route 111: Victor (Taillow, Zigzagoon at 16), Victoria (Roselia 17), Vivi (Marill, Shroomish, Numel at 15) and Vicky (Meditite 18). Leave before beating Vicky and the series starts over. Win all four and the family gives you the Macho Brace.",
@@ -490,6 +524,9 @@
     "class": "Magma Admin",
     "ace_level": 20
    },
+   "trainer_ids": [
+    597
+   ],
    "done_when": "later",
    "opens": [
     "mt-chimney",
@@ -512,6 +549,9 @@
     "class": "Magma Leader",
     "ace_level": 25
    },
+   "trainer_ids": [
+    602
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "The leader himself guards the machine: Mightyena and Golbat at 24, Camerupt at 25. Camerupt is Fire/Ground, so Water moves hit it four times as hard. Electric, Ice, Psychic or Rock moves for Golbat.",
@@ -531,6 +571,9 @@
     "class": "LEADER",
     "ace_level": 28
    },
+   "trainer_ids": [
+    268
+   ],
    "badge_note": "Heat Badge: Strength works in the field (HM04 in Rusturf Tunnel), and traded Pokémon up to Level 50 obey. Gym TM: TM50 Overheat.",
    "done_when": "badge:4",
    "opens": [
@@ -553,6 +596,9 @@
     "class": "LEADER",
     "ace_level": 31
    },
+   "trainer_ids": [
+    269
+   ],
    "badge_note": "Balance Badge: Surf works in the field (HM03 from Wally's father in Petalburg right after). Gym TM: TM42 Facade.",
    "done_when": "badge:5",
    "opens": [
@@ -586,6 +632,9 @@
     "name": "COURTNEY",
     "ace_level": 28
    },
+   "trainer_ids": [
+    599
+   ],
    "done_when": "later",
    "opens": [
     "route-118",
@@ -611,6 +660,14 @@
      "ace_level": 31
     }
    ],
+   "trainer_ids": [
+    531,
+    534,
+    537,
+    522,
+    525,
+    528
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Three Pokémon with the starter's second form at 31. The rival then hands over HM02 Fly, which needs the Feather Badge.",
@@ -630,6 +687,9 @@
     "class": "LEADER",
     "ace_level": 33
    },
+   "trainer_ids": [
+    270
+   ],
    "badge_note": "Feather Badge: Fly works in the field, traded Pokémon up to Level 70 obey. Gym TM: TM40 Aerial Ace. An invisible Kecleon blocks the way until Steven gives you the Devon Scope on Route 120.",
    "done_when": "badge:6",
    "opens": [
@@ -657,6 +717,14 @@
      "name": "BRENDAN",
      "ace_level": 34
     }
+   ],
+   "trainer_ids": [
+    664,
+    665,
+    666,
+    661,
+    662,
+    663
    ],
    "done_when": "later",
    "opens": [
@@ -716,6 +784,9 @@
     "name": "TABITHA",
     "ace_level": 32
    },
+   "trainer_ids": [
+    596
+   ],
    "done_when": "later",
    "opens": [
     "magma-hideout",
@@ -738,6 +809,9 @@
     "class": "LEADER",
     "ace_level": 42
    },
+   "trainer_ids": [
+    271
+   ],
    "badge_note": "Mind Badge: Dive works in the field (HM08 from Steven at his house in Mossdeep). Gym TM: TM04 Calm Mind.",
    "done_when": "badge:7",
    "opens": [
@@ -761,6 +835,9 @@
     "class": "Magma Admin",
     "ace_level": 38
    },
+   "trainer_ids": [
+    600
+   ],
    "done_when": "later",
    "opens": [
     "route-126",
@@ -783,6 +860,9 @@
     "class": "Magma Leader",
     "ace_level": 43
    },
+   "trainer_ids": [
+    601
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Mightyena and Crobat at 41, Camerupt at 43. Water moves hit Camerupt four times as hard. Psychic, Ice, Electric or Rock for Crobat; Fighting or Bug for Mightyena. After this the legend wakes.",
@@ -817,6 +897,9 @@
     "class": "LEADER",
     "ace_level": 43
    },
+   "trainer_ids": [
+    272
+   ],
    "badge_note": "Rain Badge: Waterfall works in the field (HM07 lies in the Cave of Origin), and every traded Pokémon obeys. Gym TM: TM03 Water Pulse.",
    "done_when": "badge:8",
    "opens": [
@@ -836,6 +919,9 @@
     "name": "WALLY",
     "ace_level": 45
    },
+   "trainer_ids": [
+    519
+   ],
    "done_when": "later",
    "opens": [
     "ever-grande-city",
@@ -858,6 +944,9 @@
     "class": "ELITE FOUR",
     "ace_level": 49
    },
+   "trainer_ids": [
+    261
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Dark types up to Absol 49 (Mightyena, Shiftry, Cacturne, Sharpedo). Fighting and Bug moves; Shiftry and Cacturne fear Fire, Ice and Flying.",
@@ -877,6 +966,9 @@
     "class": "ELITE FOUR",
     "ace_level": 51
    },
+   "trainer_ids": [
+    262
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Ghosts: two Dusclops, two Banette, Sableye. Dark and Ghost moves work; Normal and Fighting don't touch them. Sableye has no weakness in Gen III.",
@@ -896,6 +988,9 @@
     "class": "ELITE FOUR",
     "ace_level": 53
    },
+   "trainer_ids": [
+    263
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Ice: Glalie and Sealeo twice, Walrein 53. Fire, Fighting, Rock, Steel and Electric (for Sealeo/Walrein) moves. Hail chips your team.",
@@ -915,6 +1010,9 @@
     "class": "ELITE FOUR",
     "ace_level": 55
    },
+   "trainer_ids": [
+    264
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Dragons: Shelgon, Altaria, two Flygon, Salamence 55. Ice moves are four times as strong on Altaria, Flygon and Salamence.",
@@ -934,7 +1032,10 @@
     "class": "CHAMPION",
     "ace_level": 58
    },
-   "done_when": "later",
+   "trainer_ids": [
+    335
+   ],
+   "done_when": "champion",
    "opens": [],
    "tips": "Steel and Rock: Skarmory 57, Claydol 55, Aggron, Cradily, Armaldo 56, Metagross 58. Ground and Water moves hit most; Fire for Skarmory and Metagross, Ice for Claydol.",
    "quality": "reference-only",
@@ -951,6 +1052,9 @@
     "class": "Pkmn Trainer",
     "ace_level": 48
    },
+   "trainer_ids": [
+    657
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "After the Hall of Fame Wally waits on Victory Road's first floor: Gardevoir 48 with Altaria, Delcatty, Roselia and Magneton. When he wants a rematch later his team grows, up to Gardevoir at 57.",
@@ -964,6 +1068,9 @@
    "place": "sky-pillar",
    "level_cap": 70,
    "done_when": "none",
+   "done_flags": [
+    773
+   ],
    "opens": [],
    "tips": "After the Hall of Fame, Sky Pillar on Route 131 opens. Climb with the Mach Bike over the cracked floors; Rayquaza waits on top at Level 70.",
    "quality": "reference-only",
@@ -988,6 +1095,9 @@
    "place": "sealed-chamber",
    "level_cap": 40,
    "done_when": "none",
+   "done_flags": [
+    228
+   ],
    "opens": [],
    "tips": "Dive on Route 134 to the Sealed Chamber. With Relicanth first and Wailord last in your party the Braille wall opens, and the caves of Regirock (Desert Ruins), Regice (Island Cave) and Registeel (Ancient Tomb) unlock. Each is Level 40.",
    "quality": "reference-only",
@@ -1000,6 +1110,9 @@
    "place": "desert-ruins",
    "level_cap": 40,
    "done_when": "none",
+   "done_flags": [
+    935
+   ],
    "opens": [
     "route-111",
     "desert-ruins"
@@ -1015,6 +1128,9 @@
    "place": "island-cave",
    "level_cap": 40,
    "done_when": "none",
+   "done_flags": [
+    936
+   ],
    "opens": [
     "route-105",
     "island-cave"
@@ -1030,6 +1146,9 @@
    "place": "ancient-tomb",
    "level_cap": 40,
    "done_when": "none",
+   "done_flags": [
+    937
+   ],
    "opens": [
     "route-120",
     "ancient-tomb"

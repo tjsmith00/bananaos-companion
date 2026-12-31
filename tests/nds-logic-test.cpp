@@ -195,6 +195,41 @@ static void testGuide()
 		Live r; r.valid = true; r.trainersBeaten.assign(16, 0); r.trainersBeaten[70 >> 3] |= 1 << (70 & 7);
 		CHECK(nextMilestone(h, r) == nullptr);			// (the gym's leader beaten: before the badge is read too)
 	}
+	// after the League (BananaLinux #505): the Champion by the game clear flag (its trainer flag is cleared at the Hall of
+	// Fame), and a goal the save can't show done - no foe, no flag - isn't next for ever, nor ticked off
+	{
+		GuideData h;
+		Milestone e0; e0.id = "e4"; e0.doneWhen = "later"; e0.trainerIds = { 10 };
+		Milestone c1; c1.id = "champion"; c1.doneWhen = "champion"; c1.trainerIds = { 20 }; c1.reachableZones = { 1 };
+		Milestone t2; t2.id = "tower"; t2.doneWhen = "none"; t2.reachableZones = { 1, 2 };
+		Milestone l3; l3.id = "legend"; l3.doneWhen = "none"; l3.doneFlags = { 33, 34 }; l3.reachableZones = { 1, 2, 3 };
+		Milestone r4; r4.id = "rematch"; r4.doneWhen = "none"; r4.trainerIds = { 30 };
+		Milestone w5; w5.id = "roamer"; w5.doneWhen = "none";
+		h.milestones = { e0, c1, t2, l3, r4, w5 };
+		Live q; q.valid = true;
+		q.trainersBeaten.assign(16, 0); q.flags.assign(16, 0);
+		auto beat = [&](int id) { q.trainersBeaten[id >> 3] |= (uint8_t)(1 << (id & 7)); };
+		auto flag = [&](int f) { q.flags[f >> 3] |= (uint8_t)(1 << (f & 7)); };
+		CHECK(nextMilestone(h, q) == &h.milestones[0]);
+		beat(10);
+		CHECK(nextMilestone(h, q) == &h.milestones[1]);
+		q.champion = true;
+		CHECK(milestoneDone(h.milestones[1], q, h, 1));
+		CHECK(nextMilestone(h, q) == &h.milestones[3]);		// (past the tower)
+		CHECK(!milestoneDone(h.milestones[2], q, h, 2));	// (which isn't called done)
+		CHECK(reachableZones(h, q).count(3));
+		flag(33);
+		CHECK(nextMilestone(h, q) == &h.milestones[3]);		// (one of its two flags)
+		flag(34);
+		CHECK(nextMilestone(h, q) == &h.milestones[4]);
+		beat(30);
+		CHECK(nextMilestone(h, q) == &h.milestones[2]);		// (nothing else left: the first of those not known)
+		// the League won says the Elite Four are too, whatever their flags; without the save's flags the Champion waits as "later"
+		Live r; r.valid = true; r.champion = true;
+		CHECK(milestoneDone(h.milestones[0], r, h, 0));
+		r.champion = false;
+		CHECK(nextMilestone(h, r) == &h.milestones[0]);
+	}
 	CHECK(tmNumber(Gen::IV, 328) == 1 && tmNumber(Gen::IV, 420) == 93 && tmNumber(Gen::V, 618) == 93 && tmNumber(Gen::V, 420) == 96);
 	CHECK(tmNumber(Gen::IV, 4) == 0);
 }

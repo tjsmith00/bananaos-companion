@@ -2478,7 +2478,8 @@ namespace banana::nds
 			for (size_t i = 0; i < g->milestones.size(); i++)
 			{
 				const Milestone& ms = g->milestones[i];
-				bool done = nextIdx >= 0 && (int)i < nextIdx, next = (int)i == nextIdx;
+				// (each by itself: the goal may be past one that isn't done, and none is left when all are)
+				const bool next = (int)i == nextIdx, done = !next && a && i < a->done.size() && a->done[i];
 				if (i + 1 < g->milestones.size()) fill(lx + 5, y + 14, 2, 22, done ? p.accent : p.line);
 				if (done) pixels(PX_CHECK, 7, lx - 1, y + 3, k(), [&](char) { return p.accent; });
 				else

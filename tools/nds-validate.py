@@ -63,11 +63,16 @@ Milestone  (gyms, rivals, villain team, Elite Four, champion, post-game; in stor
                 player-named rival is stored under a placeholder ("Cedric" in Diamond/Pearl/Platinum, "Rival" in
                 Black 2/White 2), Gen IV's Crasher Wake is "Wake", the Frontier Brains' ROM teams are level 5 (leave
                 ace_level out); a fight with no trainer in the ROM (a wild legend) has no foe;
-  trainer_ids   [int] optional: the ROM's own trainer ids when known (wins over "foe")
+  trainer_ids   [int] optional: the ROM's own trainer ids when known (wins over "foe"). Required beside a foe in the five
+                Gen III games: the names are the English ROM's, and a game in another language has its own
   done_when     "badge:N" (N 1-8, 1-16 in HeartGold/SoulSilver and the hacks with two regions' gyms: the Nth badge bit is
                 set, the first region's first) | "flag:N" (the story flag N, when the RAM workstream
-                has it) | "party" (the player has a Pokémon: the starter) | "later" (done once any later milestone is) |
+                has it) | "party" (the player has a Pokémon: the starter) | "champion" (the game clear flag, set at the
+                first Hall of Fame; else as "later". FireRed and LeafGreen clear the Champion's own trainer flags there. Not
+                for a hack unchecked: Gaia sets it early, with the Vs. Seeker) | "later" (done once any later milestone is) |
                 "none" (no rule: like "later", so an optional fight never holds the story's next goal)
+  done_flags    [int] optional: the game's own flags for this one (GBA games: a legend fought, a Frontier symbol; Gaia's
+                Champion the first champion ribbon's, 0x83B): done when all are set. Beside "none" they say nothing of the milestones before, as a foe beaten doesn't
   opens         [place key] the places that become reachable while this is the goal (new ones: the loader adds them
                 up, so a milestone's reachable set is everything opened up to and including it)
   tips          the preparation and counters in a few sentences (our words)
@@ -114,7 +119,7 @@ MILESTONE_KINDS = {"gym", "rival", "team", "elite4", "champion", "postgame", "le
 SECRET_KINDS = {"hidden-item", "gift", "event", "trade", "tip", "legendary", "shiny"}
 NOTE_KINDS = {"exclusive", "roamer", "grotto", "gift", "legendary", "trade", "version", "tip"}
 ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-DONE_RE = re.compile(r"^(none|later|party|badge:([1-9]|1[0-6])|flag:\d+)$")
+DONE_RE = re.compile(r"^(none|later|party|champion|badge:([1-9]|1[0-6])|flag:\d+)$")
 MAX_TEXT, MAX_SOURCE = 480, 160
 # the national dex names 1-649, for checking "name" against "species" (a mistyped number is the likeliest data error)
 _NAMES = (
@@ -396,9 +401,14 @@ def validate(path, stats=None):
         tid = m.get("trainer_ids", [])
         if not isinstance(tid, list) or not all(is_int(x) and 0 <= x <= 0xFFFF for x in tid):
             r.err(w, "trainer_ids must be a list of integers")
+        elif foe is not None and not tid and game in GBA_GAMES - HACKS:
+            r.err(w, "a foe needs its trainer_ids too (the names are the English ROM's: no match in another language)")
+        df = m.get("done_flags", [])
+        if not isinstance(df, list) or not all(is_int(x) and 1 <= x <= 0xFFFF for x in df) or ("done_flags" in m and not df):
+            r.err(w, "done_flags must be a list of flag numbers")
         dw = m.get("done_when", "none")
         if not isinstance(dw, str) or not DONE_RE.match(dw):
-            r.err(w, "done_when must be none | later | party | badge:1-16 | flag:N")
+            r.err(w, "done_when must be none | later | party | champion | badge:1-16 | flag:N")
         elif dw.startswith("badge:"):
             gyms.add(int(dw[6:]))
         refs(w, m, "opens")
@@ -437,7 +447,7 @@ def validate(path, stats=None):
         refs(w, s, "places")
         dw = s.get("done_when", "none")
         if not isinstance(dw, str) or not DONE_RE.match(dw):
-            r.err(w, "done_when must be none | later | party | badge:1-16 | flag:N")
+            r.err(w, "done_when must be none | later | party | champion | badge:1-16 | flag:N")
 
     # secrets
     secs = d.get("secrets", [])

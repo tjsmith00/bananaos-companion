@@ -213,6 +213,7 @@ namespace banana::nds
 				if (m.doneWhen.rfind("badge:", 0) == 0) m.badge = atoi(m.doneWhen.c_str() + 6);
 				m.q = quality(e);
 				m.trainerIds = ints(e.get("trainer_ids"), 0, 0xFFFF);
+				m.doneFlags = ints(e.get("done_flags"), 1, 0xFFFF);
 				// foe: one object or a list of them (every opponent the fight can have); the ids of all are kept
 				if (const JVal* f = e.get("foe"))
 				{

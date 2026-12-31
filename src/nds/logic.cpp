@@ -248,8 +248,9 @@ namespace banana::nds
 			for (auto& m : l.party) if (m.species && !m.egg) return true;
 			return false;
 		}
-		known = false;
-		return false;
+		// the League won: known when it is, else as "later" (the DS games' isn't read)
+		known = w == "champion" && l.champion;
+		return known;
 	}
 	bool stepDone(const GuideStep& s, const Live& live)
 	{
@@ -263,34 +264,59 @@ namespace banana::nds
 			if ((size_t)(id >> 3) < l.trainersBeaten.size() && (l.trainersBeaten[id >> 3] >> (id & 7)) & 1) return true;
 		return false;
 	}
+	// seen done in the save itself: its foe beaten, or the flags the game keeps for it all set
+	static bool seenDone(const Milestone& m, const Live& l)
+	{
+		if (foeBeaten(m, l)) return true;
+		return !m.doneFlags.empty() && std::all_of(m.doneFlags.begin(), m.doneFlags.end(), [&](uint16_t f) { return flagSet(l, f); });
+	}
 	bool milestoneDone(const Milestone& m, const Live& live, const GuideData& g, size_t index)
 	{
 		bool known;
-		if (doneByRule(m.doneWhen, live, known) || foeBeaten(m, live)) return true;
-		if (known || (m.doneWhen != "later" && m.doneWhen != "none")) return false;
+		if (doneByRule(m.doneWhen, live, known) || seenDone(m, live)) return true;
+		if (known || (m.doneWhen != "later" && m.doneWhen != "none" && m.doneWhen != "champion")) return false;
 		// "later" (and "none": an optional fight or legend must not hold the story's next goal): done once any later
 		// milestone is
 		for (size_t j = index + 1; j < g.milestones.size(); j++)
 		{
 			bool k;
 			// (an optional fight beaten early - "none" - says nothing of the story before it)
-			if (doneByRule(g.milestones[j].doneWhen, live, k) || (g.milestones[j].doneWhen != "none" && foeBeaten(g.milestones[j], live))) return true;
+			if (doneByRule(g.milestones[j].doneWhen, live, k) || (g.milestones[j].doneWhen != "none" && seenDone(g.milestones[j], live))) return true;
 		}
 		return false;
 	}
+	// whether the save could show this one done by itself: a rule, or a foe or flags within what was read of it
+	static bool canSee(const Milestone& m, const Live& l)
+	{
+		bool known;
+		doneByRule(m.doneWhen, l, known);
+		if (known || (m.doneWhen == "champion" && !l.flags.empty())) return true;
+		if (!m.doneFlags.empty() && std::all_of(m.doneFlags.begin(), m.doneFlags.end(), [&](uint16_t f) { return (size_t)(f >> 3) < l.flags.size(); })) return true;
+		return std::any_of(m.trainerIds.begin(), m.trainerIds.end(), [&](uint16_t id) { return (size_t)(id >> 3) < l.trainersBeaten.size(); });
+	}
 	const Milestone* nextMilestone(const GuideData& g, const Live& live)
 	{
+		// one the save can't show done, with nothing of the story after it to pass it by (the Battle Tower, a roaming
+		// legend: after the Champion), would be next for ever: the first that can be done is, and it only without one
+		const Milestone* open = nullptr;
 		for (size_t i = 0; i < g.milestones.size(); i++)
-			if (!milestoneDone(g.milestones[i], live, g, i)) return &g.milestones[i];
-		return nullptr;
+		{
+			if (milestoneDone(g.milestones[i], live, g, i)) continue;
+			bool passed = canSee(g.milestones[i], live);
+			for (size_t j = i + 1; j < g.milestones.size() && !passed; j++) passed = g.milestones[j].doneWhen != "none" && canSee(g.milestones[j], live);
+			if (passed) return &g.milestones[i];
+			if (!open) open = &g.milestones[i];
+		}
+		return open;
 	}
 	std::set<uint16_t> reachableZones(const GuideData& g, const Live& live)
 	{
 		std::set<uint16_t> z;
-		for (size_t i = 0; i < g.milestones.size(); i++)
+		const Milestone* next = nextMilestone(g, live);
+		for (const Milestone& m : g.milestones)
 		{
-			z.insert(g.milestones[i].reachableZones.begin(), g.milestones[i].reachableZones.end());
-			if (!milestoneDone(g.milestones[i], live, g, i)) break;
+			z.insert(m.reachableZones.begin(), m.reachableZones.end());
+			if (&m == next) break;
 		}
 		if (live.zone) z.insert(live.zone);
 		return z;
@@ -782,6 +808,8 @@ namespace banana::nds
 		const Gen g = rom.game.gen;
 		const Milestone* next = guide ? nextMilestone(*guide, live) : nullptr;
 		a.next = next;
+		if (guide)
+			for (size_t i = 0; i < guide->milestones.size(); i++) a.done.push_back(milestoneDone(guide->milestones[i], live, *guide, i));
 		const Trainer* foe = foeTrainer(rom, next);
 		battleAdvice(g, rom, live, a);
 		teamScore(rom, live, next, foe, a);

@@ -69,12 +69,14 @@ namespace banana::pkmn
 	// XORed with and the Pokédex (SaveBlock2; Ruby and Sapphire have no key)
 	struct SaveLayout
 	{
-		uint32_t flags; int badge0; uint32_t money, key;
+		// (the flags in SaveBlock1 and how many bytes of them are read; in them FLAG_BADGE01_GET and FLAG_SYS_GAME_CLEAR)
+		uint32_t flags; int flagBytes, badge0, clear; uint32_t money, key;
 		uint32_t pocket[5]; int count[5];		// Items, Key Items, Poké Balls, TMs & HMs, Berries
 		uint32_t dexOwned = 0x28;				// owned[52], then seen[52]
 		// (pokeemerald-expansion builds) the player's position in SaveBlock1 (then the map's group and number at + 4), and
 		// the Pokédex there: seen[dexBytes], then caught[dexBytes] at dexSb1 (0: SaveBlock2's at dexOwned)
 		uint32_t pos = 0, dexSb1 = 0; int dexBytes = 0;
+		int trainers = 864;						// how many trainer flags (from TRAINER_FLAGS_START, 0x500)
 	};
 	// a game, or one release of it: what the companion reads and where. Told by the header's code, and by the ROM's
 	// CRC-32 for a profile that names one (a hack that keeps its base game's code but not its RAM: the one with the
@@ -245,6 +247,10 @@ namespace banana::pkmn
 		// the trainers beaten: the save's trainer flags (TRAINER_FLAGS_START 0x500 + the trainer's id, the battle's
 		// opponent id), bit n of byte n / 8 for trainer n (empty: not read)
 		std::vector<uint8_t> trainersBeaten;
+		// the save's flags as the game keeps them, but for a map's own temporary ones (0x00-0x1F: none set here); empty:
+		// not read. And the League won (the game clear flag, set at the first Hall of Fame)
+		std::vector<uint8_t> flags;
+		bool champion = false;
 	};
 
 	class Companion
@@ -297,7 +303,7 @@ namespace banana::pkmn
 		std::vector<uint8_t> bagPtrB, pocketB[5];
 		int dexOwn = 0;				// the set's Pokédex read: the game's own flags in RAM, each that many bytes (0 the save's)
 		uint32_t sbUsed[2] = {}, sbSeen[2] = {};	// the save blocks' addresses the set's reads used, and the latest read
-		std::vector<uint8_t> sbp, sb1h, bagB, moneyB, keyB, dexB, flagB, nameB, trainB;
+		std::vector<uint8_t> sbp, sb1h, bagB, moneyB, keyB, dexB, flagB, nameB;
 		struct Want { uint32_t addr; int len; std::vector<uint8_t>* into; bool done; };
 		std::vector<Want> wants;
 		bool changed = false;

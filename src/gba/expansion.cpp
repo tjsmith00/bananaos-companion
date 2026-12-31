@@ -1336,7 +1336,12 @@ namespace banana::gba
 		p->mainFlags = L.gMain + 0x439; p->enemyParty = L.enemyParty;
 		p->fixedSave = false; p->sb1 = L.sb1; p->sb2 = L.sb2;
 		pkmn::SaveLayout& S = p->save;
-		S.flags = L.flagsOffset; S.badge0 = L.badgeFlag;
+		// (a build may have more trainers than Emerald's 864, and its badges and game clear flag further on for them: SoulGold's
+		// 1164 and 0x993, Heart & Soul's badges at 0x880. The trainers end where the system flags begin, game clear - 4)
+		S.flags = L.flagsOffset; S.badge0 = L.badgeFlag; S.clear = (int)L.gameClearFlag;
+		const int sys = std::min(S.badge0, S.clear - 4), last = std::max(S.badge0 + 7, S.clear);
+		S.trainers = std::max(864, sys - 0x500);
+		S.flagBytes = std::max(0x110, last / 8 + 1);
 		S.money = L.pcItemsOffset - 8; S.key = 0xac;
 		uint32_t at = L.pcItemsOffset + 4u * L.pcItemsCount;
 		for (int k = 0; k < 5; k++) { S.pocket[k] = at; S.count[k] = L.bagCount[k]; at += 4u * L.bagCount[k]; }
