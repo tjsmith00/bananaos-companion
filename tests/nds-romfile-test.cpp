@@ -2,6 +2,7 @@
 // game not the first member), and the wait for run-bananads' unpacked copy (not there, being unpacked, older than the
 // zip, another game's, whole; given up when the game ends)
 #include "nds/romfile.h"
+#include "nds-romgen.h"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -96,6 +97,18 @@ int main()
 	CHECK(romHeader(zs, h) && !memcmp(h, pt.data(), 0x200));
 	CHECK(romHeader(zd, h) && !memcmp(h, hg.data(), 0x200));
 	CHECK(!romHeader(zn, h));
+
+	// an hg-engine build, by its file names, plain and zipped; the game itself in the same language isn't one
+	for (bool hge : { false, true })
+	{
+		const auto g = romgen::heartgold("IPKF", hge);
+		const std::string f = dir + (hge ? "/hge" : "/french");
+		writeFile(f + ".nds", g);
+		writeFile(f + "-s.zip", makeZip({ { "game.nds", g, false } }));
+		writeFile(f + "-d.zip", makeZip({ { "game.nds", g, true } }));
+		CHECK(hgEngineRom(f + ".nds") == hge && hgEngineRom(f + "-s.zip") == hge && hgEngineRom(f + "-d.zip") == hge);
+	}
+	CHECK(!hgEngineRom(dir + "/plain.nds") && !hgEngineRom(zs) && !hgEngineRom(zn) && !hgEngineRom(dir + "/none.nds"));
 
 	// the unpacked copy's name (run-bananads': the zip's name without its ending)
 	CHECK(unzippedPath(zs, unz) == unz + "/Pokemon - Platinum Version (USA) (Rev 1).nds");

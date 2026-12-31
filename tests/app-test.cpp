@@ -3,6 +3,7 @@
 //   app-test <companion> <folder with pokemon-test's poke.gba and poke-party.txt>
 #include "bcomp.h"
 #include "bovl.h"
+#include "nds-romgen.h"
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -125,6 +126,15 @@ int main(int argc, char** argv)
 	CHECK(takes("gba", gba) == 0, "a made-up Emerald");
 	CHECK(takes("nds", nds) == 0, "a made-up Platinum");
 	CHECK(takes("nds", other) == 1, "another DS game");
+	// HeartGold in a language the app can't read: left to BananaOS (it was taken, then had no pages); an hg-engine hack
+	// built on that one is read
+	for (bool hge : { false, true })
+	{
+		const std::string p = DIR + "/app-heartgold.nds";
+		const auto g = romgen::heartgold("IPKF", hge);
+		std::ofstream(p, std::ios::binary).write((const char*)g.data(), (std::streamsize)g.size());
+		CHECK(takes("nds", p) == (hge ? 0 : 1), hge ? "an hg-engine hack of the French HeartGold" : "the French HeartGold");
+	}
 	CHECK(takes("gba", nds) == 1, "not a GBA game");
 	CHECK(takes("gba", "/none.gba") == 1 && takes("nds", "/none.nds") == 1, "no such file");
 	CHECK(takes("snes", gba) == 1, "another system");

@@ -13,6 +13,9 @@ namespace banana::nds
 	bool romZipped(const std::string& path);
 	// the cartridge header (the first 0x200 bytes) of a ROM file, or of the first .nds/.dsi/.cia in a .zip; false: none
 	bool romHeader(const std::string& path, uint8_t hdr[0x200]);
+	// whether a ROM file, or the DS game in a .zip, is an hg-engine build (rom.h hgEngine), by its list of file names: a
+	// .zip is read only as far as that
+	bool hgEngineRom(const std::string& path);
 	// the copy run-bananads unpacks a zipped game to (unzipDir/<the zip's name without its ending>.nds)
 	std::string unzippedPath(const std::string& zip, const std::string& unzipDir);
 	// the unpacked copy once it is whole and of this zip: there, no unpacking going on (run-bananads unpacks into

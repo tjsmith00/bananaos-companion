@@ -1,6 +1,9 @@
 // banana-ui: where the DS Pokémon companion finds the game's cartridge image (romfile.h).
 #include "nds/romfile.h"
+#include "nds/nitro.h"
+#include "nds/rom.h"
 #include "zip.h"
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <strings.h>
@@ -16,6 +19,14 @@ namespace banana::nds
 		return s.size() > n && !strcasecmp(s.c_str() + s.size() - n, e);
 	}
 
+	// the first DS game in a .zip (run-bananads takes the first too: a DSi game's .dsi or .cia as well)
+	static int zippedGame(const std::vector<rnds::ZipMember>& ms)
+	{
+		for (size_t i = 0; i < ms.size(); i++)
+			if (endsWith(ms[i].name, ".nds") || endsWith(ms[i].name, ".dsi") || endsWith(ms[i].name, ".cia")) return (int)i;
+		return -1;
+	}
+
 	bool romZipped(const std::string& path) { return endsWith(path, ".zip") || endsWith(path, ".7z"); }
 
 	bool romHeader(const std::string& path, uint8_t hdr[0x200])
@@ -25,15 +36,9 @@ namespace banana::nds
 			std::ifstream f(path, std::ios::binary);
 			return f.read((char*)hdr, 0x200) && f.gcount() == 0x200;
 		}
-		// the first DS game in it (run-bananads takes the first too: a DSi game's .dsi or .cia as well), streamed only
-		// as far as the header (a tester's Platinum .zip showed no companion: the zip's own bytes were read as a header)
+		// the DS game in it, streamed only as far as the header (a tester's Platinum .zip showed no companion: the zip's own bytes were read as a header)
 		std::vector<uint8_t> h;
-		readZip(path, [](const std::vector<rnds::ZipMember>& ms)
-		{
-			for (size_t i = 0; i < ms.size(); i++)
-				if (endsWith(ms[i].name, ".nds") || endsWith(ms[i].name, ".dsi") || endsWith(ms[i].name, ".cia")) return (int)i;
-			return -1;
-		}, [&](const uint8_t* p, size_t n)
+		readZip(path, zippedGame, [&](const uint8_t* p, size_t n)
 		{
 			h.insert(h.end(), p, p + std::min(n, 0x200 - h.size()));
 			return h.size() < 0x200;
@@ -41,6 +46,29 @@ namespace banana::nds
 		if (h.size() != 0x200) return false;
 		memcpy(hdr, h.data(), 0x200);
 		return true;
+	}
+
+	bool hgEngineRom(const std::string& path)
+	{
+		nitro::Rom rom;
+		if (!romZipped(path)) return rom.open(path) && hgEngine(rom);
+		// as far as the end of its two file tables (after the code: the first few MB), which the header places
+		static const uint64_t MOST = 48u << 20;
+		nitro::Bytes b;
+		uint64_t upTo = 0x200;
+		readZip(path, zippedGame, [&](const uint8_t* p, size_t n)
+		{
+			while (n && b.size() < upTo)
+			{
+				const size_t k = (size_t)std::min<uint64_t>(n, upTo - b.size());
+				b.insert(b.end(), p, p + k);
+				p += k; n -= k;
+				if (b.size() == 0x200)
+					upTo = std::max<uint64_t>((uint64_t)nitro::rd32(&b[0x40]) + nitro::rd32(&b[0x44]), (uint64_t)nitro::rd32(&b[0x48]) + nitro::rd32(&b[0x4c]));
+			}
+			return b.size() < upTo && upTo <= MOST;
+		});
+		return b.size() >= 0x200 && b.size() == upTo && rom.openMemory(std::move(b)) && hgEngine(rom);
 	}
 
 	std::string unzippedPath(const std::string& zip, const std::string& unzipDir)
