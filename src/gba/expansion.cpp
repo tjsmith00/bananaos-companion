@@ -976,19 +976,6 @@ namespace banana::gba
 					" (gender/id read " + std::to_string(ok) + " times); the place at SB1+" + std::to_string(L.sb1Pos) + " (map bytes read " +
 					std::to_string(p4) + " at 4, " + std::to_string(p8) + " at 8)");
 			}
-			// gMapHeader: the EWRAM base whose region map section (byte 0x14) and layout (word 0) are read most
-			{
-				uint32_t best = 0; int bk = 0;
-				for (auto& e : c.loads)
-				{
-					if (e.first >> 24 != 2 || e.second.size() < 30) continue;
-					auto f = c.fields(e.first);
-					int k = std::min(get(f, 1, 0x14), get(f, 4, 0) / 2) + std::min(get(f, 1, 0x17), 20);
-					if (get(f, 1, 0x14) >= 8 && get(f, 4, 4) + get(f, 4, 0xc) > 0 && k > bk) { bk = k; best = e.first; }
-				}
-				if (bk >= 8) L.mapHeader = best;
-				note("map header: " + hex(best) + " (score " + std::to_string(bk) + ")");
-			}
 		}
 
 		// FLAG_BADGE01_GET: a u16 table of eight flags in a row the code points at, or the level caps' (flag, level)
@@ -1336,7 +1323,7 @@ namespace banana::gba
 		for (auto& c : L.checks) fprintf(stderr, "pokemon: expansion %d.%d.%d: %s\n", L.major, L.minor, L.patch, c.c_str());
 		if (!L.ramOk()) { fprintf(stderr, "pokemon: expansion: RAM not all found, nothing read\n"); return false; }
 		Reader r{ rom, n, L };
-		// the tables pkmn's views and reads use (map names, region maps: today's finder)
+		// the tables pkmn's reads use (map names, region maps: today's finder)
 		t = pkmn::findTables(rom, n, nullptr);
 		if (L.mapsecs >= 0)
 		{
@@ -1351,8 +1338,6 @@ namespace banana::gba
 		t.species.assign((size_t)L.numSpecies, "");
 		t.speciesTypes.assign((size_t)L.numSpecies, { 255, 255 });
 		t.genderRatio.assign((size_t)L.numSpecies, 0xff);
-		t.growth.assign((size_t)L.numSpecies, 0);
-		t.speciesAbilities.assign((size_t)L.numSpecies, { 0, 0 });
 		t.natDex.assign((size_t)L.numSpecies, 0);
 		for (int s = 1; s < L.numSpecies; s++)
 		{
@@ -1362,34 +1347,21 @@ namespace banana::gba
 			t.speciesTypes[s] = { pkmnTypeOf(b[6]), pkmnTypeOf(b[7]) };
 			if (t.speciesTypes[s][1] == 255) t.speciesTypes[s][1] = t.speciesTypes[s][0];
 			t.genderRatio[s] = b[0x12];
-			t.growth[s] = b[0x15];
-			t.speciesAbilities[s] = { (uint8_t)std::min<uint16_t>(255, le16(b + 0x18)), (uint8_t)std::min<uint16_t>(255, le16(b + 0x1a)) };
 			t.natDex[s] = dex.index[s];
 		}
 		t.dexSpecies = dex.species;
-		t.expTable.assign(6, {});
-		for (int g = 0; g < 6; g++) for (int lv = 1; lv <= 100; lv++) t.expTable[g][lv] = expAt(g, lv);
 		t.moves.assign((size_t)L.numMoves, "");
-		t.moveInfo.assign((size_t)L.numMoves, {});
 		for (int m = 1; m < L.numMoves; m++)
 		{
 			const size_t a = r.mv(m);
 			if (a + 0x10 > n) break;
 			t.moves[m] = r.moveName(m);
-			const uint16_t bits = le16(rom + a + 0xa);
-			pkmn::MoveInfo& mi = t.moveInfo[m];
-			mi.type = pkmnTypeOf(bits & 31); if (mi.type == 255) mi.type = 0;
-			mi.power = (uint8_t)std::min(255, bits >> 7);
-			if ((bits >> 5 & 3) == 2) mi.power = 0;
-			mi.accuracy = rom[a + 0xc] & 0x7f;
-			mi.pp = rom[a + 0xe];
 		}
 		t.abilities.assign((size_t)L.numAbilities, "");
 		for (int a = 1; a < L.numAbilities; a++) t.abilities[a] = r.abilityName(a);
 		t.items.assign((size_t)L.numItems, {});
 		for (int i = 1; i < L.numItems; i++) t.items[i].name = r.itemName(i);
-		t.icons.clear(); t.iconPal.clear();		// (the party icons: not read for these yet)
-		t.dexEntries = -1; t.wildHeaders = -1; t.trainers = -1; t.learnsets = -1;
+		t.dexEntries = -1; t.wildHeaders = -1; t.learnsets = -1;
 
 		auto p = std::make_shared<OwnProfile>();
 		p->title = "Pokémon (pokeemerald-expansion " + std::to_string(L.major) + "." + std::to_string(L.minor) + "." + std::to_string(L.patch) + ")";
@@ -1399,9 +1371,9 @@ namespace banana::gba
 		p->family = pkmn::EMERALD;
 		p->partyCount = L.partyCount; p->party = L.party; p->battleMons = L.battleMons; p->battleFlags = L.battleFlags;
 		p->mainFlags = L.gMain + 0x439; p->enemyParty = L.enemyParty;
-		p->fixedSave = false; p->sb1 = L.sb1; p->sb2 = L.sb2; p->mapHeader = L.mapHeader;
+		p->fixedSave = false; p->sb1 = L.sb1; p->sb2 = L.sb2;
 		pkmn::SaveLayout& S = p->save;
-		S.flags = L.flagsOffset; S.badge0 = L.badgeFlag; S.clear = (int)L.gameClearFlag;
+		S.flags = L.flagsOffset; S.badge0 = L.badgeFlag;
 		S.money = L.pcItemsOffset - 8; S.key = 0xac;
 		uint32_t at = L.pcItemsOffset + 4u * L.pcItemsCount;
 		for (int k = 0; k < 5; k++) { S.pocket[k] = at; S.count[k] = L.bagCount[k]; at += 4u * L.bagCount[k]; }

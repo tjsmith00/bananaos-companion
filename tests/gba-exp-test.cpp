@@ -97,8 +97,8 @@ static void testHack(const std::string& dir, const Expect& x, const std::string&
 			L.trainers, L.trStride, L.numTrainers, L.tmonStride, L.classes, L.numClasses, L.wild, L.wildStride, L.wildTimes, L.wildKinds);
 		fprintf(stderr, "  save: flags %x dex %x/%u pc %x bag %d %d %d %d %d clear %x badge %x\n", L.flagsOffset, L.dexSeenOffset, L.dexCount,
 			L.pcItemsOffset, L.bagCount[0], L.bagCount[1], L.bagCount[2], L.bagCount[3], L.bagCount[4], L.gameClearFlag, L.badgeFlag);
-		fprintf(stderr, "  ram: party %x count %x enemy %x size %d | battle mons %x size %x | flags %x | main %x | sb1 %x sb2 %x pos %d | map header %x\n",
-			L.party, L.partyCount, L.enemyParty, L.monSize, L.battleMons, L.battlerSize, L.battleFlags, L.gMain, L.sb1, L.sb2, L.sb1Pos, L.mapHeader);
+		fprintf(stderr, "  ram: party %x count %x enemy %x size %d | battle mons %x size %x | flags %x | main %x | sb1 %x sb2 %x pos %d\n",
+			L.party, L.partyCount, L.enemyParty, L.monSize, L.battleMons, L.battlerSize, L.battleFlags, L.gMain, L.sb1, L.sb2, L.sb1Pos);
 	}
 	for (auto& c : L.checks) fprintf(stderr, "  check: %s\n", c.c_str());
 	fprintf(stderr, "  times: %s\n", L.times.c_str());
@@ -106,7 +106,6 @@ static void testHack(const std::string& dir, const Expect& x, const std::string&
 	EQ(L.party, x.party); EQ(L.partyCount, x.partyCount); EQ(L.enemyParty, x.party + 6u * (uint32_t)x.monSize);
 	EQ(L.monSize, x.monSize); EQ(L.battleFlags, x.battleFlags); EQ(L.battleMons, x.battleMons); EQ(L.battlerSize, x.battlerSize);
 	EQ(L.gMain, x.gMain); EQ(L.sb1, x.sb1); EQ(L.sb2, x.sb2);
-	CHECK(L.mapHeader >> 24 == 2);
 
 	// the companion's side
 	t0 = std::chrono::steady_clock::now();

@@ -19,77 +19,31 @@ namespace banana::pkmn
 		uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 		uint32_t le32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 
-		const char* const TYPE_NAMES[NUM_TYPES] = { "Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug", "Ghost",
-			"Steel", "???", "Fire", "Water", "Grass", "Electric", "Psychic", "Ice", "Dragon", "Dark", "", "", "", "", "", "Fairy" };
-		const uint32_t TYPE_COLORS[NUM_TYPES] = { 0xa8a878, 0xc03028, 0xa890f0, 0xa040a0, 0xe0c068, 0xb8a038, 0xa8b820, 0x705898,
-			0xb8b8d0, 0x68a090, 0xf08030, 0x6890f0, 0x78c850, 0xf8d030, 0xf85888, 0x98d8d8, 0x7038f8, 0x705848, 0x808080, 0x808080,
-			0x808080, 0x808080, 0x808080, 0xe898b8 };
-
-		// the Generation III type chart: attacker, defender, 0 none / 1 half / 2 double; every pair not listed is normal
-		const uint8_t CHART[][3] = {
-			{ NORMAL, ROCK, 1 }, { NORMAL, STEEL, 1 }, { NORMAL, GHOST, 0 },
-			{ FIRE, FIRE, 1 }, { FIRE, WATER, 1 }, { FIRE, GRASS, 2 }, { FIRE, ICE, 2 }, { FIRE, BUG, 2 }, { FIRE, ROCK, 1 },
-			{ FIRE, DRAGON, 1 }, { FIRE, STEEL, 2 },
-			{ WATER, FIRE, 2 }, { WATER, WATER, 1 }, { WATER, GRASS, 1 }, { WATER, GROUND, 2 }, { WATER, ROCK, 2 }, { WATER, DRAGON, 1 },
-			{ ELECTRIC, WATER, 2 }, { ELECTRIC, ELECTRIC, 1 }, { ELECTRIC, GRASS, 1 }, { ELECTRIC, GROUND, 0 }, { ELECTRIC, FLYING, 2 },
-			{ ELECTRIC, DRAGON, 1 },
-			{ GRASS, FIRE, 1 }, { GRASS, WATER, 2 }, { GRASS, GRASS, 1 }, { GRASS, POISON, 1 }, { GRASS, GROUND, 2 }, { GRASS, FLYING, 1 },
-			{ GRASS, BUG, 1 }, { GRASS, ROCK, 2 }, { GRASS, DRAGON, 1 }, { GRASS, STEEL, 1 },
-			{ ICE, WATER, 1 }, { ICE, GRASS, 2 }, { ICE, ICE, 1 }, { ICE, GROUND, 2 }, { ICE, FLYING, 2 }, { ICE, DRAGON, 2 }, { ICE, STEEL, 1 },
-			{ ICE, FIRE, 1 },
-			{ FIGHTING, NORMAL, 2 }, { FIGHTING, ICE, 2 }, { FIGHTING, POISON, 1 }, { FIGHTING, FLYING, 1 }, { FIGHTING, PSYCHIC, 1 },
-			{ FIGHTING, BUG, 1 }, { FIGHTING, ROCK, 2 }, { FIGHTING, DARK, 2 }, { FIGHTING, STEEL, 2 }, { FIGHTING, GHOST, 0 },
-			{ POISON, GRASS, 2 }, { POISON, POISON, 1 }, { POISON, GROUND, 1 }, { POISON, ROCK, 1 }, { POISON, GHOST, 1 }, { POISON, STEEL, 0 },
-			{ GROUND, FIRE, 2 }, { GROUND, ELECTRIC, 2 }, { GROUND, GRASS, 1 }, { GROUND, POISON, 2 }, { GROUND, FLYING, 0 }, { GROUND, BUG, 1 },
-			{ GROUND, ROCK, 2 }, { GROUND, STEEL, 2 },
-			{ FLYING, ELECTRIC, 1 }, { FLYING, GRASS, 2 }, { FLYING, FIGHTING, 2 }, { FLYING, BUG, 2 }, { FLYING, ROCK, 1 }, { FLYING, STEEL, 1 },
-			{ PSYCHIC, FIGHTING, 2 }, { PSYCHIC, POISON, 2 }, { PSYCHIC, PSYCHIC, 1 }, { PSYCHIC, DARK, 0 }, { PSYCHIC, STEEL, 1 },
-			{ BUG, FIRE, 1 }, { BUG, GRASS, 2 }, { BUG, FIGHTING, 1 }, { BUG, POISON, 1 }, { BUG, FLYING, 1 }, { BUG, PSYCHIC, 2 },
-			{ BUG, GHOST, 1 }, { BUG, DARK, 2 }, { BUG, STEEL, 1 },
-			{ ROCK, FIRE, 2 }, { ROCK, ICE, 2 }, { ROCK, FIGHTING, 1 }, { ROCK, GROUND, 1 }, { ROCK, FLYING, 2 }, { ROCK, BUG, 2 }, { ROCK, STEEL, 1 },
-			{ GHOST, NORMAL, 0 }, { GHOST, PSYCHIC, 2 }, { GHOST, DARK, 1 }, { GHOST, STEEL, 1 }, { GHOST, GHOST, 2 },
-			{ DRAGON, DRAGON, 2 }, { DRAGON, STEEL, 1 },
-			{ DARK, FIGHTING, 1 }, { DARK, PSYCHIC, 2 }, { DARK, GHOST, 2 }, { DARK, DARK, 1 }, { DARK, STEEL, 1 },
-			{ STEEL, FIRE, 1 }, { STEEL, WATER, 1 }, { STEEL, ELECTRIC, 1 }, { STEEL, ICE, 2 }, { STEEL, ROCK, 2 }, { STEEL, STEEL, 1 },
-		};
-		int one(int atk, int def, bool modern)
-		{
-			if (modern)
-			{
-				// since Generation VI: Fairy, and Steel no longer resists Ghost and Dark
-				if (def == STEEL && (atk == GHOST || atk == DARK)) return 2;
-				if (atk == FAIRY) return def == FIGHTING || def == DRAGON || def == DARK ? 4 : def == FIRE || def == POISON || def == STEEL ? 1 : 2;
-				if (def == FAIRY) return atk == POISON || atk == STEEL ? 4 : atk == FIGHTING || atk == BUG || atk == DARK ? 1 : atk == DRAGON ? 0 : 2;
-			}
-			for (auto& c : CHART) if (c[0] == atk && c[1] == def) return c[2] == 0 ? 0 : c[2] == 1 ? 1 : 4;	// (halves)
-			return 2;
-		}
-
 		// the saves' layouts (pokeruby / pokeemerald / pokefirered: SaveBlock1, SaveBlock2)
 		// the trainer flags: TRAINER_FLAGS_START in every Gen III game and the builds on them (pokeruby, pokeemerald,
 		// pokefirered, CFRU and pokeemerald-expansion: 0x500), up to 864 trainers (expansion's MAX_TRAINERS_COUNT;
 		// Emerald has 855)
 		const int TRAINER_FLAGS = 0x500, TRAINER_FLAG_BYTES = 864 / 8;
-		const SaveLayout SAVE_RS = { 0x1220, 0x807, 0x800, 0x490, 0, { 0x560, 0x5b0, 0x600, 0x640, 0x740 }, { 20, 20, 16, 64, 46 } };
-		const SaveLayout SAVE_E = { 0x1270, 0x867, 0x864, 0x490, 0xac, { 0x560, 0x5d8, 0x650, 0x690, 0x790 }, { 30, 30, 16, 64, 46 } };
-		const SaveLayout SAVE_FR = { 0x0ee0, 0x820, 0x82c, 0x290, 0xf20, { 0x310, 0x3b8, 0x430, 0x464, 0x54c }, { 42, 30, 13, 58, 43 } };
+		const SaveLayout SAVE_RS = { 0x1220, 0x807, 0x490, 0, { 0x560, 0x5b0, 0x600, 0x640, 0x740 }, { 20, 20, 16, 64, 46 } };
+		const SaveLayout SAVE_E = { 0x1270, 0x867, 0x490, 0xac, { 0x560, 0x5d8, 0x650, 0x690, 0x790 }, { 30, 30, 16, 64, 46 } };
+		const SaveLayout SAVE_FR = { 0x0ee0, 0x820, 0x290, 0xf20, { 0x310, 0x3b8, 0x430, 0x464, 0x54c }, { 42, 30, 13, 58, 43 } };
 
 		// the English releases (pret's symbol files: gPlayerPartyCount, gPlayerParty, gBattleMons, gBattleTypeFlags, gEnemyParty,
 		// and gMain's byte with inBattle in bit 1: 0x439 in Emerald and FireRed, 0x43D in Ruby; then the save: Ruby's
-		// gSaveBlock1/2 themselves, the others' gSaveBlock1Ptr/2Ptr; gMapHeader)
+		// gSaveBlock1/2 themselves, the others' gSaveBlock1Ptr/2Ptr)
 		const GameProfile GAMES[] = {
-			{ "AXVE", "Pokémon Ruby", 0, RUBY_SAPPHIRE, 0x03004350, 0x03004360, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045c0, true, 0x02025734, 0x02024ea4, 0x0202e828, SAVE_RS, {} },
-			{ "AXPE", "Pokémon Sapphire", 0, RUBY_SAPPHIRE, 0x03004350, 0x03004360, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045c0, true, 0x02025734, 0x02024ea4, 0x0202e828, SAVE_RS, {} },
-			{ "BPEE", "Pokémon Emerald", 0, EMERALD, 0x020244e9, 0x020244ec, 0x02024084, 0x02022fec, 0x030022c0 + 0x439, 0x02024744, false, 0x03005d8c, 0x03005d90, 0x02037318, SAVE_E, {} },
-			{ "BPRE", "Pokémon FireRed", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x030030f0 + 0x439, 0x0202402c, false, 0x03005008, 0x0300500c, 0x02036dfc, SAVE_FR, {} },
-			{ "BPGE", "Pokémon LeafGreen", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x030030f0 + 0x439, 0x0202402c, false, 0x03005008, 0x0300500c, 0x02036dfc, SAVE_FR, {} },
+			{ "AXVE", "Pokémon Ruby", 0, RUBY_SAPPHIRE, 0x03004350, 0x03004360, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045c0, true, 0x02025734, 0x02024ea4, SAVE_RS, {} },
+			{ "AXPE", "Pokémon Sapphire", 0, RUBY_SAPPHIRE, 0x03004350, 0x03004360, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045c0, true, 0x02025734, 0x02024ea4, SAVE_RS, {} },
+			{ "BPEE", "Pokémon Emerald", 0, EMERALD, 0x020244e9, 0x020244ec, 0x02024084, 0x02022fec, 0x030022c0 + 0x439, 0x02024744, false, 0x03005d8c, 0x03005d90, SAVE_E, {} },
+			{ "BPRE", "Pokémon FireRed", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x030030f0 + 0x439, 0x0202402c, false, 0x03005008, 0x0300500c, SAVE_FR, {} },
+			{ "BPGE", "Pokémon LeafGreen", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x030030f0 + 0x439, 0x0202402c, false, 0x03005008, 0x0300500c, SAVE_FR, {} },
 			// the Spanish releases: the same code with the English one's literal pools matched against it (Emerald: the same
 			// addresses; Ruby and Sapphire: the party 0x10 on; FireRed and LeafGreen: gMain and the save pointers 0xb0 back)
-			{ "AXVS", "Pokémon Rubí", 0, RUBY_SAPPHIRE, 0x03004360, 0x03004370, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045d0, true, 0x02025734, 0x02024ea4, 0x0202e828, SAVE_RS, {} },
-			{ "AXPS", "Pokémon Zafiro", 0, RUBY_SAPPHIRE, 0x03004360, 0x03004370, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045d0, true, 0x02025734, 0x02024ea4, 0x0202e828, SAVE_RS, {} },
-			{ "BPES", "Pokémon Esmeralda", 0, EMERALD, 0x020244e9, 0x020244ec, 0x02024084, 0x02022fec, 0x030022c0 + 0x439, 0x02024744, false, 0x03005d8c, 0x03005d90, 0x02037318, SAVE_E, {} },
-			{ "BPRS", "Pokémon Rojo Fuego", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x03003040 + 0x439, 0x0202402c, false, 0x03004f58, 0x03004f5c, 0x02036dfc, SAVE_FR, {} },
-			{ "BPGS", "Pokémon Verde Hoja", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x03003040 + 0x439, 0x0202402c, false, 0x03004f58, 0x03004f5c, 0x02036dfc, SAVE_FR, {} },
+			{ "AXVS", "Pokémon Rubí", 0, RUBY_SAPPHIRE, 0x03004360, 0x03004370, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045d0, true, 0x02025734, 0x02024ea4, SAVE_RS, {} },
+			{ "AXPS", "Pokémon Zafiro", 0, RUBY_SAPPHIRE, 0x03004360, 0x03004370, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045d0, true, 0x02025734, 0x02024ea4, SAVE_RS, {} },
+			{ "BPES", "Pokémon Esmeralda", 0, EMERALD, 0x020244e9, 0x020244ec, 0x02024084, 0x02022fec, 0x030022c0 + 0x439, 0x02024744, false, 0x03005d8c, 0x03005d90, SAVE_E, {} },
+			{ "BPRS", "Pokémon Rojo Fuego", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x03003040 + 0x439, 0x0202402c, false, 0x03004f58, 0x03004f5c, SAVE_FR, {} },
+			{ "BPGS", "Pokémon Verde Hoja", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x03003040 + 0x439, 0x0202402c, false, 0x03004f58, 0x03004f5c, SAVE_FR, {} },
 		};
 		const uint32_t DEX_LEN = 0x68;	// SaveBlock2's Pokédex: owned[52], then seen[52]
 
@@ -175,19 +129,6 @@ namespace banana::pkmn
 			return -1;
 		}
 	}
-
-	const char* typeName(int t) { return t >= 0 && t < NUM_TYPES ? TYPE_NAMES[t] : ""; }
-	uint32_t typeColor(int t) { return t >= 0 && t < NUM_TYPES ? TYPE_COLORS[t] : 0x808080; }
-
-	int effect(int atk, int t1, int t2, bool modern)
-	{
-		if (atk < 0 || atk >= NUM_TYPES || t1 >= NUM_TYPES) return 4;
-		int m = one(atk, t1, modern);	// in halves
-		if (t2 != t1 && t2 < NUM_TYPES) return m * one(atk, t2, modern);	// halves x halves = quarters
-		return m * 2;
-	}
-
-	bool typeInGame(int t, bool modern) { return (t >= 0 && t <= DARK && t != MYSTERY) || (modern && t == FAIRY); }
 
 	const GameProfile* detectGameIn(const GameProfile* list, size_t count, const uint8_t* h, size_t n, uint32_t crc)
 	{
@@ -341,36 +282,12 @@ namespace banana::pkmn
 		return true;
 	}
 
-	const char* statusName(uint32_t s)
-	{
-		if (s & 7) return "SLP";
-		if (s & 0x80) return "PSN";		// (badly)
-		if (s & 0x08) return "PSN";
-		if (s & 0x10) return "BRN";
-		if (s & 0x20) return "FRZ";
-		if (s & 0x40) return "PAR";
-		return "";
-	}
-
 	const char* natureName(int n)
 	{
 		static const char* const NATURES[25] = { "Hardy", "Lonely", "Brave", "Adamant", "Naughty", "Bold", "Docile", "Relaxed", "Impish",
 			"Lax", "Timid", "Hasty", "Serious", "Jolly", "Naive", "Modest", "Mild", "Quiet", "Bashful", "Rash", "Calm", "Gentle", "Sassy",
 			"Careful", "Quirky" };
 		return n >= 0 && n < 25 ? NATURES[n] : "";
-	}
-
-	int maxPP(int base, uint8_t bonuses, int slot) { return base + base * ((bonuses >> (2 * slot)) & 3) / 5; }
-
-	std::string RomTables::speciesName(uint16_t i) const
-	{
-		if (i < species.size()) return species[i];
-		return "#" + std::to_string(i);
-	}
-	std::string RomTables::moveName(uint16_t i) const
-	{
-		if (i < moves.size()) return moves[i];
-		return "#" + std::to_string(i);
 	}
 
 	void findExtras(RomTables& t, const uint8_t* rom, size_t n, const GameProfile* g);
@@ -396,107 +313,7 @@ namespace banana::pkmn
 				const uint8_t* e = rom + at + i * 28;
 				t.speciesTypes.push_back({ e[6], e[7] });
 				t.genderRatio.push_back(e[0x10]);
-				t.growth.push_back(e[0x13]);
-				t.speciesAbilities.push_back({ e[0x16], e[0x17] });
 			}
-		// moves: 12 bytes each (effect, power, type, accuracy, PP, ...); found by Pound's, Karate Chop's and Double Slap's
-		// power, type, accuracy and PP
-		at = findRecords(rom, n, { { 40, NORMAL, 100, 35 }, { 50, FIGHTING, 100, 25 }, { 15, NORMAL, 85, 10 } }, 12, 1, 1, 355);
-		if (at >= 0)
-			for (int i = 0; i < 355; i++)
-			{
-				const uint8_t* e = rom + at + i * 12;
-				t.moveInfo.push_back({ e[1], e[2], e[3], e[4] });
-			}
-		// the experience tables: six growth rates of 101 levels (u32), Medium Fast's first: 0, 1, 8, 27, 64, 125, ...
-		static const uint8_t cubes[32] = { 0, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0, 27, 0, 0, 0, 64, 0, 0, 0, 125, 0, 0, 0, 216, 0, 0, 0, 87, 1, 0, 0 };
-		for (const uint8_t* p = rom; n >= 6 * 404 && (p = (const uint8_t*)memmem(p, n - (p - rom), cubes, sizeof cubes)); p++)
-		{
-			size_t a = p - rom;
-			if (a % 4 || a + 6 * 404 > n) continue;
-			std::vector<std::array<uint32_t, 101>> x(6);
-			bool ok = true;
-			for (int g = 0; g < 6 && ok; g++)
-				for (int l = 0; l <= 100 && ok; l++)
-				{
-					x[g][l] = le32(p + (g * 101 + l) * 4);
-					ok = l == 0 ? x[g][l] == 0 : x[g][l] > x[g][l - 1] && x[g][l] <= 2000000;	// (rising, none past 1,640,000)
-				}
-			if (ok) { t.expTable = x; break; }
-		}
-		// the menu icons: a table of ROM pointers by species, its first two the same (none and Bulbasaur share one) and
-		// the 25 placeholders after Celebi (252-276) one question mark; each 1 KB of tiles (two 32x32 frames)
-		auto ptr = [&](size_t a, size_t len) -> long
-		{
-			if (a + 4 > n) return -1;
-			uint32_t v = le32(rom + a);
-			if (v < 0x08000000u || v - 0x08000000u + len > n) return -1;
-			return (long)(v - 0x08000000u);
-		};
-		const int ICONS = 413;	// (the egg's at 412)
-		for (size_t a = 0; a + ICONS * 4 <= n; a += 4)
-		{
-			if (le32(rom + a) != le32(rom + a + 4) || ptr(a, 1024) < 0) continue;
-			uint32_t qm = le32(rom + a + 252 * 4);
-			bool ok = qm != le32(rom + a) && le32(rom + a + 8) != le32(rom + a);
-			for (int i = 253; i <= 276 && ok; i++) ok = le32(rom + a + i * 4) == qm;
-			for (int i = 0; i < ICONS && ok; i++) ok = ptr(a + i * 4, 1024) >= 0;
-			if (!ok) continue;
-			// their palette numbers: a byte each, just after (the same source file in all three games); 0-2,
-			// Bulbasaur's 1, the placeholders' all one. Required: Emerald's footprint table, before it, has the same
-			// shape, its pictures as far apart (each just after an icon), and no palette numbers after it
-			auto pals = [&](size_t b)
-			{
-				if (b + ICONS > n || rom[b + 1] != 1) return false;
-				int c[3] = {};
-				for (int i = 0; i < ICONS; i++) { if (rom[b + i] > 2) return false; c[rom[b + i]]++; }
-				for (int i = 253; i <= 276; i++) if (rom[b + i] != rom[b + 252]) return false;
-				return c[0] > 40 && c[1] > 40 && c[2] > 40;
-			};
-			long pb = -1;
-			for (size_t b = a + ICONS * 4; b < a + ICONS * 4 + 256 && pb < 0; b++) if (pals(b)) pb = (long)b;
-			if (pb < 0) continue;
-			t.iconPal.assign(rom + pb, rom + pb + ICONS);
-			for (int i = 0; i < ICONS; i++)
-			{
-				// frame 1's 16 tiles of 8x8 (32 bytes each, two pixels a byte, the left one in the low half), four a row
-				const uint8_t* g = rom + ptr(a + i * 4, 1024);
-				std::vector<uint8_t> px(32 * 32);
-				for (int tile = 0; tile < 16; tile++)
-					for (int y = 0; y < 8; y++)
-						for (int x = 0; x < 8; x++)
-						{
-							uint8_t b = g[tile * 32 + y * 4 + x / 2];
-							px[((tile / 4) * 8 + y) * 32 + (tile % 4) * 8 + x] = x & 1 ? b >> 4 : b & 15;
-						}
-				t.icons.push_back(px);
-			}
-			break;
-		}
-		// the three icon palettes: sprite palettes { pointer, tag 56000 + i, 0 }, six of them (the last three unused)
-		static const uint8_t tag0[4] = { 0xc0, 0xda, 0, 0 };
-		for (const uint8_t* p = rom; n > 48 && (p = (const uint8_t*)memmem(p, n - (p - rom), tag0, 4)); p++)
-		{
-			size_t a = p - rom;
-			if (a < 4 || (a - 4) % 4 || a + 44 > n) continue;
-			bool ok = true;
-			for (int i = 0; i < 3 && ok; i++)
-				ok = le16(rom + a + i * 8) == 0xdac0 + i && le16(rom + a + i * 8 + 2) == 0 && ptr(a - 4 + i * 8, 32) >= 0;
-			if (!ok) continue;
-			for (int i = 0; i < 3; i++)
-			{
-				const uint8_t* c = rom + ptr(a - 4 + i * 8, 32);
-				std::array<uint32_t, 16> pal;
-				for (int k = 0; k < 16; k++)
-				{
-					uint16_t v = le16(c + k * 2);
-					auto f = [](int x) { return (uint32_t)((x << 3) | (x >> 2)); };
-					pal[k] = (k ? 0xff000000u : 0) | f(v & 31) | f((v >> 5) & 31) << 8 | f((v >> 10) & 31) << 16;	// (RGBA in memory)
-				}
-				t.palettes.push_back(pal);
-			}
-			break;
-		}
 		findExtras(t, rom, n, game ? game : detectGame(rom, n));
 		// CFRU's "Decryption" byte replacements (FireRed 1.0): GetSubstruct's order always the first (movs r0, #0) and
 		// the XOR in EncryptBoxMon / DecryptBoxMon gone (nops): the party is kept as it is, which the games' own
@@ -516,13 +333,11 @@ namespace banana::pkmn
 			if (a >> 24 == 2 && (a & 0xffffff) + 2 * 0x7d <= 0x40000 && le32(rom + 0x549d0) == a) { t.has.dexRam = a; t.has.dexBytes = 0x7d; }
 		}
 		// CFRU's "Expanded Bag": GetBagItemQuantity reads the count as it is (ldrh r0, [r0, #4] at 0x99dfc), the
-		// pockets in RAM of their own that gBagPockets (0x0203988c: pointer and size, five of them) points to (a CFRU hack
-		// without it: its bag may not be the save's either)
+		// pockets in RAM of their own that gBagPockets (0x0203988c: pointer and size, five of them) points to
 		if (n > 0x9a000 && memcmp(rom + 0xac, "BPRE", 4) == 0 && rom[0x99dfc] == 0x80 && rom[0x99dfd] == 0x88 &&
 			memcmp(rom + 0x98984, NOP, 2) == 0)
 		{
 			t.has.bagPockets = 0x0203988c;
-			t.has.bagUnsure = false;
 		}
 		return t;
 	}
@@ -612,14 +427,13 @@ namespace banana::pkmn
 	namespace
 	{
 		// a CFRU hack, told by its tables (the Fairy type, more than 412 species): what it has beyond FireRed's
-		// (its bag perhaps not the save's: until its own is found, below)
-		void cfru(RomTables& t) { t.has.modernTypes = t.has.ownDex = t.has.bagUnsure = true; t.has.fairyType = FAIRY; }
+		void cfru(RomTables& t) { t.has.modernTypes = t.has.ownDex = true; t.has.fairyType = FAIRY; }
 
 		void fromHeader(RomTables& t, const uint8_t* rom, size_t n)
 		{
-			// the header (pokeemerald / pokefirered rom_header_gf.c): 0x138 icons, 0x13c their palette numbers, 0x140
-			// the icon palettes, 0x144 species names, 0x148 move names, 0x1bc base stats, 0x1c0 ability names, 0x1c8
-			// items, 0x1cc moves. Each checked by its first entries; one that isn't kept as the shape search found it
+			// the header (pokeemerald / pokefirered rom_header_gf.c): 0x144 species names, 0x148 move names, 0x1bc base
+			// stats, 0x1c0 ability names, 0x1c8 items. Each checked by its first entries; one that isn't kept as the shape
+			// search found it
 			if (n < 0x200) return;
 			long sp = romPtr(rom, n, 0x144, 11 * 2);
 			if (sp < 0 || nameAt(rom + sp + 11, 11) <= 0) return;
@@ -636,25 +450,16 @@ namespace banana::pkmn
 				int nm = countNames(rom, n, mv, 13, 2000);
 				t.moves.clear();
 				for (int i = 0; i < nm; i++) t.moves.push_back(decodeText(rom + mv + i * 13, 13));
-				long mi = romPtr(rom, n, 0x1cc, 12 * (size_t)nm);
-				// (Pound: power 40, Normal, accuracy 100, 35 PP; the table may sit at any byte: all its fields are bytes)
-				if (mi >= 0 && rom[mi + 13] == 40 && rom[mi + 14] == NORMAL && rom[mi + 15] == 100 && rom[mi + 16] == 35)
-				{
-					t.moveInfo.clear();
-					for (int i = 0; i < nm; i++) { const uint8_t* e = rom + mi + i * 12; t.moveInfo.push_back({ e[1], e[2], e[3], e[4] }); }
-				}
 			}
 			long bs = romPtr(rom, n, 0x1bc, 28 * (size_t)ns);
 			if (bs >= 0 && rom[bs + 28] == 45 && rom[bs + 28 + 6] == GRASS && rom[bs + 28 + 7] == POISON)
 			{
-				t.speciesTypes.clear(); t.genderRatio.clear(); t.growth.clear(); t.speciesAbilities.clear();
+				t.speciesTypes.clear(); t.genderRatio.clear();
 				for (int i = 0; i < ns; i++)
 				{
 					const uint8_t* e = rom + bs + i * 28;
 					t.speciesTypes.push_back({ e[6], e[7] });
 					t.genderRatio.push_back(e[0x10]);
-					t.growth.push_back(e[0x13]);
-					t.speciesAbilities.push_back({ e[0x16], e[0x17] });
 					if (e[6] == FAIRY || e[7] == FAIRY) cfru(t);
 				}
 			}
@@ -681,50 +486,6 @@ namespace banana::pkmn
 					if (nameAt(e, 14) < 0 && le16(e + 14) != i) break;
 					t.items.push_back({ decodeText(e, 14), e[0x1a] });
 				}
-			// icons: a pointer a species, a palette number a species, the palettes (sprite palettes: pointer, tag 56000 + i)
-			long ic = romPtr(rom, n, 0x138, 4 * (size_t)(ns + 1)), ip = romPtr(rom, n, 0x13c, ns + 1), pl = romPtr(rom, n, 0x140, 8 * 3);
-			if (ic >= 0 && ip >= 0 && pl >= 0 && le16(rom + pl + 4) == 0xdac0)
-			{
-				std::vector<std::array<uint32_t, 16>> pals;
-				for (int i = 0; i < 16; i++)
-				{
-					long c = romPtr(rom, n, pl + i * 8, 32);
-					if (c < 0 || le16(rom + pl + i * 8 + 4) != 0xdac0 + i) break;
-					std::array<uint32_t, 16> pal;
-					for (int k = 0; k < 16; k++)
-					{
-						uint16_t v = le16(rom + c + k * 2);
-						auto f = [](int x) { return (uint32_t)((x << 3) | (x >> 2)); };
-						pal[k] = (k ? 0xff000000u : 0) | f(v & 31) | f((v >> 5) & 31) << 8 | f((v >> 10) & 31) << 16;
-					}
-					pals.push_back(pal);
-				}
-				std::vector<std::vector<uint8_t>> icons;
-				int count = std::max(ns, 413);
-				for (int i = 0; i < count; i++)
-				{
-					long g = romPtr(rom, n, ic + i * 4, 1024);
-					std::vector<uint8_t> px;
-					if (g >= 0 && rom[ip + i] < pals.size())
-					{
-						px.resize(32 * 32);
-						for (int tile = 0; tile < 16; tile++)
-							for (int y = 0; y < 8; y++)
-								for (int x = 0; x < 8; x++)
-								{
-									uint8_t b = rom[g + tile * 32 + y * 4 + x / 2];
-									px[((tile / 4) * 8 + y) * 32 + (tile % 4) * 8 + x] = x & 1 ? b >> 4 : b & 15;
-								}
-					}
-					icons.push_back(px);
-				}
-				if (!pals.empty())
-				{
-					t.icons = icons;
-					t.iconPal.assign(rom + ip, rom + ip + count);
-					t.palettes = pals;
-				}
-			}
 		}
 
 		// the region maps and their names
@@ -1004,20 +765,6 @@ namespace banana::pkmn
 		findLearnsets(t, rom, n);
 	}
 
-	std::string RomTables::itemName(uint16_t i) const
-	{
-		if (i < items.size()) return items[i].name;
-		return "#" + std::to_string(i);
-	}
-
-	std::string RomTables::abilityName(const Mon& m) const
-	{
-		if (m.species >= speciesAbilities.size()) return "";
-		const auto& a = speciesAbilities[m.species];
-		int id = m.abilitySlot && a[1] ? a[1] : a[0];
-		return id > 0 && id < (int)abilities.size() ? abilities[id] : "";
-	}
-
 	std::string RomTables::mapName(int mapsec) const
 	{
 		return mapsec >= 0 && mapsec < (int)mapNames.size() ? mapNames[mapsec] : "";
@@ -1073,26 +820,6 @@ namespace banana::pkmn
 		if (r == 254) return 1;
 		if (r == 0) return 0;
 		return (pid & 0xff) < r ? 1 : 0;
-	}
-
-	long long RomTables::expFor(uint16_t species, int level) const
-	{
-		if (species >= growth.size() || growth[species] >= expTable.size() || level < 0 || level > 100) return -1;
-		return expTable[growth[species]][level];
-	}
-
-	bool RomTables::iconRGBA(uint16_t species, bool egg, std::vector<uint8_t>& rgba) const
-	{
-		if (egg) species = 412;
-		if (species >= icons.size() || species >= iconPal.size() || iconPal[species] >= palettes.size()) return false;
-		const auto& pal = palettes[iconPal[species]];
-		rgba.resize(32 * 32 * 4);
-		for (int i = 0; i < 32 * 32; i++)
-		{
-			uint32_t c = pal[icons[species][i]];
-			rgba[i * 4] = (uint8_t)c; rgba[i * 4 + 1] = (uint8_t)(c >> 8); rgba[i * 4 + 2] = (uint8_t)(c >> 16); rgba[i * 4 + 3] = (uint8_t)(c >> 24);
-		}
-		return true;
 	}
 
 	// the two save block pointers in one read: from the lower one to the end of the higher (the games keep SaveBlock2's
@@ -1206,10 +933,8 @@ namespace banana::pkmn
 			t->crc = romCrc;
 			size_t bytes = all.size();
 			t->rom = std::make_shared<const std::vector<uint8_t>>(std::move(all));
-			fprintf(stderr, "pokemon: %zu species, %zu moves, %zu species types, %zu move records, %zu icons (%zu palette numbers, %zu palettes), "
-				"%zu growth rates from the ROM (%zu bytes); %s, %zu abilities, %zu items, %zu map names, %zu region maps, %zu dex numbers, "
-				"dex entries %s, wild table %s, %zu map groups, level-up lists %s\n", t->species.size(), t->moves.size(), t->speciesTypes.size(), t->moveInfo.size(),
-				t->icons.size(), t->iconPal.size(), t->palettes.size(), t->expTable.size(), bytes, t->has.modernTypes ? "modern types" : "the games' types",
+			fprintf(stderr, "pokemon: %zu species, %zu moves, %zu species types from the ROM (%zu bytes); %s, %zu abilities, %zu items, %zu map names, %zu region maps, %zu dex numbers, "
+				"dex entries %s, wild table %s, %zu map groups, level-up lists %s\n", t->species.size(), t->moves.size(), t->speciesTypes.size(), bytes, t->has.modernTypes ? "modern types" : "the games' types",
 				t->abilities.size(), t->items.size(), t->mapNames.size(), t->grids.size(), t->natDex.size(), t->dexEntries >= 0 ? "found" : "none",
 				t->wildHeaders >= 0 ? "found" : "none", t->mapsecs.size(), t->learnsets >= 0 ? "found" : "none");
 			std::lock_guard<std::mutex> l(s->mu);
@@ -1271,7 +996,7 @@ namespace banana::pkmn
 		if (now < nextAt || (waiting > 0 && now - heardAt < 1500)) return "";
 		count.clear(); party.clear(); flags.clear(); mainB.clear(); battle.clear(); enemy.clear();
 		bagPtrB.clear(); for (auto& b : pocketB) b.clear();
-		sbp.clear(); sb1h.clear(); mh.clear(); bagB.clear(); moneyB.clear(); keyB.clear(); dexB.clear(); flagB.clear(); nameB.clear(); trainB.clear();
+		sbp.clear(); sb1h.clear(); bagB.clear(); moneyB.clear(); keyB.clear(); dexB.clear(); flagB.clear(); nameB.clear(); trainB.clear();
 		next = Snapshot();
 		wantBattle = snap.inBattle;
 		wants.clear();
@@ -1298,7 +1023,6 @@ namespace banana::pkmn
 			if (!fixed) wants.push_back({ sbPtrs(*info).base, sbPtrs(*info).len, &sbp, false });
 			uint32_t s1 = fixed ? info->sb1 : sbSeen[0], s2 = fixed ? info->sb2 : sbSeen[1];
 			sbUsed[0] = s1; sbUsed[1] = s2;
-			if (info->mapHeader) wants.push_back({ info->mapHeader, 0x1c, &mh, false });
 			if (s1 >> 24 == 2 && s2 >> 24 == 2)
 			{
 				const SaveLayout& L = info->save;
@@ -1362,8 +1086,8 @@ namespace banana::pkmn
 	{
 		// (kept from the last set when this one didn't read them, or read them where the save no longer is)
 		auto keep = [&] { s.ext = snap.ext; s.player = snap.player; s.tid = snap.tid; s.sid = snap.sid; s.playSeconds = snap.playSeconds; s.group = snap.group; s.num = snap.num; s.x = snap.x; s.y = snap.y;
-			s.mapsec = snap.mapsec; s.layout = snap.layout; s.money = snap.money; for (int i = 0; i < 5; i++) s.pockets[i] = snap.pockets[i];
-			s.bag = snap.bag; s.dexOwned = snap.dexOwned; s.dexSeen = snap.dexSeen; s.badges = snap.badges; s.champion = snap.champion; s.trainersBeaten = snap.trainersBeaten; };
+			s.money = snap.money; for (int i = 0; i < 5; i++) s.pockets[i] = snap.pockets[i];
+			s.bag = snap.bag; s.dexOwned = snap.dexOwned; s.dexSeen = snap.dexSeen; s.badges = snap.badges; s.trainersBeaten = snap.trainersBeaten; };
 		if (!wantSave) { keep(); return; }
 		if (!info->fixedSave && sbp.size() >= (size_t)sbPtrs(*info).len)
 		{
@@ -1375,8 +1099,6 @@ namespace banana::pkmn
 		}
 		const SaveLayout& L = info->save;
 		s.ext = true;
-		if (mh.size() >= 0x1c && mh[3] == 0x08) { s.mapsec = mh[0x14]; s.layout = le32(mh.data()); }	// (its first word a ROM pointer: it is a map header)
-		else s.mapsec = -1;
 		if (sb1h.size() >= 12) { s.group = sb1h[4]; s.num = sb1h[5]; s.x = (int16_t)le16(sb1h.data()); s.y = (int16_t)le16(sb1h.data() + 2); }
 		if (nameB.size() >= 8) s.player = decodeText(nameB.data(), 8);
 		if (nameB.size() >= 0x12)
@@ -1444,7 +1166,6 @@ namespace banana::pkmn
 			auto flag = [&](int f) { int o = f / 8 - 0x100; return o >= 0 && o < 16 && (flagB[o] >> (f % 8) & 1); };
 			s.badges = 0;
 			for (int i = 0; i < 8; i++) if (flag(L.badge0 + i)) s.badges |= 1 << i;
-			s.champion = flag(L.clear);
 		}
 		if (trainB.size() >= (size_t)TRAINER_FLAG_BYTES) s.trainersBeaten = trainB;
 		else s.trainersBeaten = snap.trainersBeaten;	// (a read that failed this round: the last ones, not none)
@@ -1526,7 +1247,7 @@ namespace banana::pkmn
 			k += "/";
 			for (auto& m : x.foeParty) k += std::to_string(m.species) + "," + std::to_string(m.hp) + ";";
 			k += "/" + std::to_string(x.ext) + x.player + "," + std::to_string(x.group) + "," + std::to_string(x.num) + "," + std::to_string(x.x) + "," +
-				std::to_string(x.y) + "," + std::to_string(x.mapsec) + "," + std::to_string(x.money) + "," + std::to_string(x.badges) + std::to_string(x.champion);
+				std::to_string(x.y) + "," + std::to_string(x.money) + "," + std::to_string(x.badges);
 			for (auto& p : x.pockets) { k += "|"; for (auto& e : p) k += std::to_string(e.item) + "x" + std::to_string(e.count) + ","; }
 			k.append(x.dexOwned.begin(), x.dexOwned.end()); k.append(x.dexSeen.begin(), x.dexSeen.end());
 			k += "/"; k.append(x.trainersBeaten.begin(), x.trainersBeaten.end());
@@ -1534,65 +1255,6 @@ namespace banana::pkmn
 		};
 		if (key(s) != key(snap)) { changed = true; serialNo++; }	// (the play time alone isn't a change)
 		snap = s;
-	}
-}
-
-namespace banana::pkmn
-{
-	namespace
-	{
-		// a move's expected damage factor against the foe (power x effect x STAB x accuracy), 0 for none/status
-		double moveScore(const Mon& m, int slot, const Mon& foe, const RomTables& t, bool modern)
-		{
-			uint16_t mv = m.moves[slot];
-			if (!mv || mv >= t.moveInfo.size() || m.pp[slot] == 0) return 0;
-			const MoveInfo& mi = t.moveInfo[mv];
-			if (!mi.power) return 0;
-			double s = mi.power * effect(mi.type, foe.types[0], foe.types[1], modern) / 4.0;
-			if (mi.type == m.types[0] || mi.type == m.types[1]) s *= 1.5;
-			if (mi.accuracy) s *= mi.accuracy / 100.0;
-			return s;
-		}
-		int bestMove(const Mon& m, const Mon& foe, const RomTables& t, bool modern, double& score)
-		{
-			int best = -1;
-			score = 0;
-			for (int i = 0; i < 4; i++)
-			{
-				double s = moveScore(m, i, foe, t, modern);
-				if (s > score) { score = s; best = i; }
-			}
-			return best;
-		}
-		// how hard the foe's own types hit this one (quarters, 4 = normal): the worse of its two
-		int takes(const Mon& m, const Mon& foe, bool modern)
-		{
-			int w = 0;
-			for (int k = 0; k < 2; k++)
-				if (foe.types[k] != 255 && (k == 0 || foe.types[1] != foe.types[0]))
-					w = std::max(w, effect(foe.types[k], m.types[0], m.types[1], modern));
-			return w ? w : 4;
-		}
-	}
-
-	BattleAdvice adviseBattle(const Mon& lead, const std::vector<Mon>& party, const Mon& foe, const RomTables& t, bool modern)
-	{
-		BattleAdvice a;
-		double leadScore;
-		a.move = bestMove(lead, foe, t, modern, leadScore);
-		// a member's worth: its best move's damage over what it takes from the foe's types
-		double leadWorth = leadScore * 4 / takes(lead, foe, modern), best = leadWorth * 1.5;
-		for (size_t i = 0; i < party.size(); i++)
-		{
-			const Mon& m = party[i];
-			if (m.egg || m.hp == 0 || !m.species || (m.pid == lead.pid && m.species == lead.species)) continue;
-			double s;
-			int mv = bestMove(m, foe, t, modern, s);
-			if (mv < 0) continue;
-			double worth = s * 4 / takes(m, foe, modern);
-			if (worth > best) { best = worth; a.switchTo = (int)i; a.switchMove = mv; }
-		}
-		return a;
 	}
 }
 

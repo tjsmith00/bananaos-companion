@@ -37,13 +37,6 @@ namespace banana::pkmn
 {
 	enum { NORMAL, FIGHTING, FLYING, POISON, GROUND, ROCK, BUG, GHOST, STEEL, MYSTERY, FIRE, WATER, GRASS, ELECTRIC,
 		PSYCHIC, ICE, DRAGON, DARK, FAIRY = 23, NUM_TYPES };	// (CFRU: Fairy at 23, 18-22 unused)
-	const char* typeName(int t);		// English ("" for none / out of range)
-	uint32_t typeColor(int t);			// 0xRRGGBB for the type's chip
-	// one attacking type against a defender's one or two types (t2 == t1 or 255: one), in quarters: 0 no effect,
-	// 1 a quarter, 2 half, 4 normal, 8 double, 16 four times. modern: the chart since Generation VI (Fairy; Steel no
-	// longer resists Ghost and Dark), which CFRU games use
-	int effect(int atk, int t1, int t2, bool modern = false);
-	bool typeInGame(int t, bool modern);	// a type a move or a Pokémon can have in that game
 
 	// how a game keeps a Pokémon in RAM. A party slot: 100 bytes, encrypted with the personality and trainer ID, its
 	// four parts in one of 24 orders (the games'), or plain (CFRU's byte replacements take the encryption and the
@@ -75,7 +68,7 @@ namespace banana::pkmn
 	// XORed with and the Pokédex (SaveBlock2; Ruby and Sapphire have no key)
 	struct SaveLayout
 	{
-		uint32_t flags; int badge0, clear; uint32_t money, key;
+		uint32_t flags; int badge0; uint32_t money, key;
 		uint32_t pocket[5]; int count[5];		// Items, Key Items, Poké Balls, TMs & HMs, Berries
 		uint32_t dexOwned = 0x28;				// owned[52], then seen[52]
 		// (pokeemerald-expansion builds) the player's position in SaveBlock1 (then the map's group and number at + 4), and
@@ -94,7 +87,6 @@ namespace banana::pkmn
 		uint32_t partyCount, party, battleMons, battleFlags, mainFlags, enemyParty;	// RAM addresses
 		bool fixedSave;			// the save blocks at sb1, sb2 (Ruby, Sapphire); else sb1 and sb2 hold pointers to them
 		uint32_t sb1, sb2;
-		uint32_t mapHeader;		// gMapHeader (its region map section at 0x14)
 		SaveLayout save;
 		MonLayout mon;
 	};
@@ -110,7 +102,6 @@ namespace banana::pkmn
 	const GameProfile* detectGameIn(const GameProfile* list, size_t count, const uint8_t* rom, size_t n, uint32_t crc);
 	// whether a profile for the ROM's code is told by its CRC-32 (else not worth reading the whole ROM for)
 	bool crcMatters(const uint8_t* rom, size_t n);
-	// the ROM's tables; game: its profile (null: by the header's code)
 
 	std::string decodeText(const uint8_t* p, size_t max);			// the games' Western character set, to UTF-8
 
@@ -145,24 +136,14 @@ namespace banana::pkmn
 	// Soul's money plain (3000 read as 3,579,103,101) - both on the RG DS Plus 2026-11-04. The bag's counts use it too.
 	uint32_t saveKey(const std::vector<uint8_t>& money, const std::vector<uint8_t>& keys);
 	bool decodeBattler(const uint8_t* p, Mon& m, int maxSpecies = 450, const BattlerLayout& layout = BattlerLayout());
-	const char* statusName(uint32_t status);	// "SLP", "PSN", ... or "" (none)
 	const char* natureName(int nature);		// English, by personality % 25 ("" out of range)
-	int maxPP(int basePP, uint8_t ppBonuses, int slot);
 
-	struct MoveInfo { uint8_t power = 0, type = 0, accuracy = 0, pp = 0; };
 	struct RomTables
 	{
 		std::vector<std::string> species;	// by the games' species index (0: none)
 		std::vector<std::string> moves;
 		std::vector<std::array<uint8_t, 2>> speciesTypes;
-		std::vector<MoveInfo> moveInfo;
-		std::vector<uint8_t> genderRatio, growth;		// by species, from the base stats (0x10, 0x13)
-		std::vector<std::array<uint32_t, 101>> expTable;	// the six growth rates' experience at each level
-		// the party menu icons: 32x32, 4 bits a pixel (the first of their two frames, as palette indices, 0 clear), by
-		// species (412 the egg); their palette (0-2) and the three palettes (RGBA, colour 0 clear)
-		std::vector<std::vector<uint8_t>> icons;
-		std::vector<uint8_t> iconPal;
-		std::vector<std::array<uint32_t, 16>> palettes;
+		std::vector<uint8_t> genderRatio;	// by species, from the base stats (0x10)
 		// what the game has beyond its base game's, which the pages and the reads follow (found in the ROM: a CFRU hack's
 		// tables and patches)
 		struct Features
@@ -174,14 +155,12 @@ namespace banana::pkmn
 			int dexBytes = 0;					// each that many bytes
 			uint32_t bagPockets = 0;			// the bag where gBagPockets (here) points, its counts not XORed (CFRU's
 												// "Expanded Bag"; 0 the save's own)
-			bool bagUnsure = false;				// the bag perhaps not the save's own, and not found elsewhere either
 			int fairyType = -1;					// the Fairy type's id (CFRU: 23; a hack that renamed ??? to FAIRY: 9); -1 none
 		};
 		Features has;
 		// what the other pages need (empty: not found)
 		int numSpecies = 412;				// the species table's length (with none at 0)
 		std::vector<std::string> abilities;
-		std::vector<std::array<uint8_t, 2>> speciesAbilities;	// by species, from the base stats (0x16, 0x17)
 		struct Item { std::string name; uint8_t pocket = 0; };
 		std::vector<Item> items;
 		std::vector<std::string> mapNames;	// by region map section (MAPSEC); "" none
@@ -197,19 +176,10 @@ namespace banana::pkmn
 		std::vector<uint16_t> dexSpecies;	// national number -> species
 		std::shared_ptr<const std::vector<uint8_t>> rom;	// the whole ROM, for the look-ups below
 		uint32_t crc = 0;					// the whole ROM's CRC-32 (Companion::open works it out once; 0 not known)
-		long dexEntries = -1, wildHeaders = -1, trainers = -1;
-		int dexStride = 32, numTrainers = 0;
-		std::string speciesName(uint16_t i) const;
-		std::string moveName(uint16_t i) const;
+		long dexEntries = -1, wildHeaders = -1;
+		int dexStride = 32;
 		// 0 male, 1 female, 2 neither (or not known)
 		int gender(uint16_t species, uint32_t pid) const;
-		// the experience a level needs (-1: not known)
-		long long expFor(uint16_t species, int level) const;
-		// a species' icon as 32x32 RGBA (false: none in the ROM's tables); egg: the egg's
-		bool iconRGBA(uint16_t species, bool egg, std::vector<uint8_t>& rgba) const;
-		std::string itemName(uint16_t i) const;
-		// a party member's ability ("" not known): the species' second when slot is 1 and it has one, else its first
-		std::string abilityName(const Mon& m) const;
 		std::string mapName(int mapsec) const;
 		// the wild Pokémon of a map, by how they are met (0 grass, 1 water, 2 rock smash, 3 the old rod, 4 the good rod,
 		// 5 the super rod): species, levels
@@ -228,6 +198,7 @@ namespace banana::pkmn
 	// gLevelUpLearnsets: numSpecies pointers to lists of (move | level << 9), 0xffff at the end (Ruby, Sapphire,
 	// Emerald, FireRed, LeafGreen and hacks that keep the format), found by their shape: t.learnsets
 	void findLearnsets(RomTables& t, const uint8_t* rom, size_t n);
+	// the ROM's tables; game: its profile (null: by the header's code)
 	RomTables findTables(const uint8_t* rom, size_t n, const GameProfile* game = nullptr);
 
 	// Emerald's own code points at its tables from literal pools, and a ROM hack patched from the English Emerald (the
@@ -247,14 +218,7 @@ namespace banana::pkmn
 	// one line of RetroArch's stdout: true for a READ_CORE_MEMORY reply with data (an error reply: true, bytes empty)
 	bool parseReply(const std::string& line, uint32_t& addr, std::vector<uint8_t>& bytes);
 
-	// what the panel draws (the last complete set of replies)
-	// what to do in a battle (the PokeDaisy idea, our own scoring): the lead's best damaging move against the foe -
-	// power x type effect x STAB (1.5) x accuracy, only moves with PP left - and a party member worth switching to: one
-	// standing, not an egg, not the lead, whose best move does much more (x1.5) or which takes much less from the foe's
-	// types. -1: none.
-	struct BattleAdvice { int move = -1; int switchTo = -1, switchMove = -1; };
-	BattleAdvice adviseBattle(const Mon& lead, const std::vector<Mon>& party, const Mon& foe, const struct RomTables& t, bool modern);
-
+	// what the memory said (the last complete set of replies)
 	struct Snapshot
 	{
 		bool seen = false;			// a reply with data has come
@@ -270,8 +234,7 @@ namespace banana::pkmn
 		std::string player;
 		int tid = -1, sid = -1;			// the player's trainer id and secret id (SaveBlock2 0x0A; -1 not read)
 		long playSeconds = -1;			// play time (SaveBlock2 0x0E: hours u16, minutes, seconds)
-		int group = -1, num = -1, x = 0, y = 0, mapsec = -1;	// where the player is
-		uint32_t layout = 0;		// the map's layout (its size, for the place on the region map)
+		int group = -1, num = -1, x = 0, y = 0;	// where the player is
 		long money = -1;
 		struct Slot { uint16_t item, count; };
 		std::vector<Slot> pockets[5];	// Items, Key Items, Poké Balls, TMs & HMs, Berries
@@ -281,7 +244,6 @@ namespace banana::pkmn
 		// the trainers beaten: the save's trainer flags (TRAINER_FLAGS_START 0x500 + the trainer's id, the battle's
 		// opponent id), bit n of byte n / 8 for trainer n (empty: not read)
 		std::vector<uint8_t> trainersBeaten;
-		bool champion = false;
 	};
 
 	class Companion
@@ -309,7 +271,7 @@ namespace banana::pkmn
 		void setTables(RomTables t);
 		void openWith(const GameProfile* g) { close(); info = g; }
 		// the save's data (the place, the bag, the Pokédex, the badges) read with each set too (off: the party and the
-		// battle alone; gba::Panel turns it on)
+		// battle alone)
 		void wantExt(bool on) { ext = on; }
 	private:
 		const GameProfile* info = nullptr;
@@ -334,7 +296,7 @@ namespace banana::pkmn
 		std::vector<uint8_t> bagPtrB, pocketB[5];
 		int dexOwn = 0;				// the set's Pokédex read: the game's own flags in RAM, each that many bytes (0 the save's)
 		uint32_t sbUsed[2] = {}, sbSeen[2] = {};	// the save blocks' addresses the set's reads used, and the latest read
-		std::vector<uint8_t> sbp, sb1h, mh, bagB, moneyB, keyB, dexB, flagB, nameB, trainB;
+		std::vector<uint8_t> sbp, sb1h, bagB, moneyB, keyB, dexB, flagB, nameB, trainB;
 		struct Want { uint32_t addr; int len; std::vector<uint8_t>* into; bool done; };
 		std::vector<Want> wants;
 		bool changed = false;

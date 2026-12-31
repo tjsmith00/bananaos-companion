@@ -90,110 +90,10 @@ static std::vector<uint8_t> battler(uint16_t species, const std::string& nick, u
 	return b;
 }
 
-// the rest a made-up ROM needs for icons, genders and experience, at base: a menu icon for every species (our own
-// drawing: a round creature, its colour and eyes by species), their palette numbers just after the pointer table,
-// the three palettes behind sprite-palette records (tags 56000-56005), the six experience tables; and in the base
-// stats at st (28 bytes a species) a gender ratio and growth rate
-static uint8_t iconPixel(int species, int x, int y)
+// a gender ratio for each species in a made-up ROM's base stats at st (28 bytes a species)
+static void addGenders(std::vector<uint8_t>& rom, size_t st)
 {
-	if (species == 412)	// the egg: an oval with spots
-	{
-		float dx = (x - 15.5f) / 10, dy = (y - 17.5f) / 13, d = dx * dx + dy * dy;
-		return d > 1.15f ? 0 : d > 0.85f ? 1 : ((x / 4 + y / 5) % 3 == 0 ? 5 : 15);
-	}
-	int r = 9 + species % 4;
-	float dx = (x - 15.5f) / r, dy = (y - 18.5f) / (r - 1), d = dx * dx + dy * dy;
-	if (d > 1.2f) return (y < 9 && (x == 9 + species % 3 || x == 22 - species % 3) && y > 3) ? 1 : 0;	// ears
-	if (d > 0.88f) return 1;
-	if ((x == 12 || x == 19) && (y == 16 || y == 17)) return 1;	// eyes
-	if (x == 11 && y == 15) return 15;
-	if (y > 22 && d < 0.5f) return 14;							// a lighter belly
-	return (uint8_t)(2 + species % 6);
-}
-static void addExtras(std::vector<uint8_t>& rom, size_t st, size_t base)
-{
-	const int N = 413;
-	size_t table = base, pals = base + N * 4 + 3, recs = base + 0xa00, palData = recs + 0x40, exp = base + 0x1000, tiles = base + 0x2000;
-	// a look-alike before it, as in Emerald: the footprint table, the same shape (pointers by species, the same ones
-	// shared) and its pictures as far apart, each just after an icon (the first finder took it: noise for every
-	// icon on the device). Each icon here 2 KB apart, its "footprint" in the second KB
-	for (int sp = 0; sp < N; sp++)
-	{
-		int src = sp == 0 ? 1 : (sp >= 252 && sp <= 276) ? 252 : sp;
-		put32(&rom[base - 0x800 + sp * 4], 0x08000000u + (uint32_t)(tiles + src * 2048 + 1024));
-		for (int k = 0; k < 32; k++) rom[tiles + src * 2048 + 1024 + k] = (uint8_t)(0x9a + k * 7);
-	}
-	for (int sp = 0; sp < N; sp++)
-	{
-		// none and Bulbasaur share an icon, the 25 placeholders after Celebi one question mark (their own made-up one)
-		int src = sp == 0 ? 1 : (sp >= 252 && sp <= 276) ? 252 : sp;
-		put32(&rom[table + sp * 4], 0x08000000u + (uint32_t)(tiles + src * 2048));
-		rom[pals + sp] = (uint8_t)(sp == 1 ? 1 : (sp >= 252 && sp <= 276) ? 0 : sp % 3);
-	}
-	for (int sp = 1; sp < N; sp++)
-	{
-		uint8_t* g = &rom[tiles + sp * 2048];
-		for (int y = 0; y < 32; y++)
-			for (int x = 0; x < 32; x++)
-			{
-				uint8_t v = iconPixel(sp, x, y);
-				uint8_t& b = g[((y / 8) * 4 + x / 8) * 32 + (y % 8) * 4 + (x % 8) / 2];
-				b = x & 1 ? (uint8_t)((b & 15) | v << 4) : (uint8_t)((b & 0xf0) | v);
-			}
-	}
-	static const uint16_t base3[3][6] = { { 0x7e94, 0x1f3f, 0x03df, 0x2a5f, 0x5ef7, 0x6318 }, { 0x26f3, 0x4b8b, 0x7f0e, 0x3e9f, 0x2bff, 0x575f },
-		{ 0x5d9f, 0x7a2e, 0x4ed3, 0x1e7d, 0x6b5a, 0x3ad6 } };
-	for (int i = 0; i < 6; i++)
-	{
-		put32(&rom[recs + i * 8], 0x08000000u + (uint32_t)(palData + (i % 3) * 32));
-		put16(&rom[recs + i * 8 + 4], (uint16_t)(56000 + i));
-		put16(&rom[recs + i * 8 + 6], 0);
-	}
-	for (int i = 0; i < 3; i++)
-		for (int k = 0; k < 16; k++)
-			put16(&rom[palData + i * 32 + k * 2], k == 0 ? 0x7c1f : k == 1 ? 0x0c63 : k == 14 ? 0x6f7b : k == 15 ? 0x7fff : base3[i][(k - 2) % 6]);
-	// Medium Fast n^3 (with level 1: 1), and five more rising curves
-	for (int g = 0; g < 6; g++)
-		for (int l = 0; l <= 100; l++)
-		{
-			uint32_t v = l == 0 ? 0 : l == 1 ? 1 : g == 0 ? (uint32_t)(l * l * l) : (uint32_t)(l * l * l * (4 + g) / 5);
-			put32(&rom[exp + (g * 101 + l) * 4], v);
-		}
-	for (int sp = 0; sp < 412; sp++) { rom[st + sp * 28 + 0x10] = (uint8_t)(sp % 4 == 0 ? 255 : sp % 4 == 1 ? 31 : sp % 4 == 2 ? 127 : 254); rom[st + sp * 28 + 0x13] = (uint8_t)(sp % 6); }
-}
-
-// icons side by side, 4x, on a grey ground, to a PNG for a look
-static bool iconsPng(const RomTables& t, const std::vector<std::pair<int, bool>>& mons, const std::string& path)
-{
-	const int K = 4, W = (int)mons.size() * 36 * K, H = 36 * K;
-	std::vector<uint8_t> img((size_t)W * H * 3, 0x60);
-	for (size_t m = 0; m < mons.size(); m++)
-	{
-		std::vector<uint8_t> rgba;
-		if (!t.iconRGBA((uint16_t)mons[m].first, mons[m].second, rgba)) return false;
-		for (int y = 0; y < 32 * K; y++)
-			for (int x = 0; x < 32 * K; x++)
-			{
-				const uint8_t* c = &rgba[((y / K) * 32 + x / K) * 4];
-				if (!c[3]) continue;
-				uint8_t* d = &img[((size_t)(y + 2 * K) * W + m * 36 * K + 2 * K + x) * 3];
-				d[0] = c[0]; d[1] = c[1]; d[2] = c[2];
-			}
-	}
-	return stbi_write_png(path.c_str(), W, H, 3, img.data(), W * 3) != 0;
-}
-
-// a 32x32 icon decoded here on its own from 1 KB of GBA tiles (4 bits a pixel, 8x8 tiles of 32 bytes, 4x4 of them)
-static std::vector<uint8_t> tilesToPixels(const uint8_t* g)
-{
-	std::vector<uint8_t> px(32 * 32);
-	for (int y = 0; y < 32; y++)
-		for (int x = 0; x < 32; x++)
-		{
-			int tile = (y / 8) * 4 + x / 8, off = tile * 32 + (y % 8) * 4 + (x % 8) / 2;
-			px[y * 32 + x] = (x % 2) ? g[off] >> 4 : g[off] & 15;
-		}
-	return px;
+	for (int sp = 0; sp < 412; sp++) rom[st + sp * 28 + 0x10] = (uint8_t)(sp % 4 == 0 ? 255 : sp % 4 == 1 ? 31 : sp % 4 == 2 ? 127 : 254);
 }
 
 static std::string reply(uint32_t addr, const std::vector<uint8_t>& v)
@@ -228,7 +128,6 @@ static void testLetters()
 int main(int argc, char** argv)
 {
 	testLetters();
-	// ---- the type chart (Generation III: no Fairy; Steel resists Ghost and Dark)
 	// the moves a species learns by level (the ROM's level-up tables, found by their shape): the next one after a level
 	{
 		std::vector<uint8_t> rom(0x8000, 0);
@@ -275,66 +174,6 @@ int main(int argc, char** argv)
 		EQ(t.mapsecs.size() > 0 && t.mapsecs[0].size() > 1 ? t.mapsecs[0][1] : -1, 0x11);
 		EQ(t.mapsecs.size() > 2 && !t.mapsecs[2].empty() ? t.mapsecs[2][0] : -1, 0x13);
 	}
-	// the battle advice: the lead's best move (power x type x STAB x accuracy, PP left), and a party member to switch to
-	{
-		RomTables t;
-		t.moveInfo.resize(10);
-		t.moveInfo[1] = { 40, NORMAL, 100, 35 };	// Tackle
-		t.moveInfo[2] = { 40, FIRE, 100, 25 };		// Ember
-		t.moveInfo[3] = { 0, NORMAL, 100, 30 };		// Growl (status)
-		t.moveInfo[4] = { 90, WATER, 100, 15 };		// Surf
-		t.moveInfo[5] = { 120, GRASS, 85, 10 };		// (a strong grass move, missing sometimes)
-		Mon lead; lead.species = 1; lead.types[0] = FIRE; lead.types[1] = FIRE; lead.hp = 30; lead.maxHp = 30; lead.pid = 11;
-		lead.moves[0] = 1; lead.moves[1] = 2; lead.moves[2] = 3; lead.pp[0] = 10; lead.pp[1] = 10; lead.pp[2] = 10;
-		Mon foe; foe.species = 2; foe.types[0] = GRASS; foe.types[1] = GRASS; foe.hp = 20;
-		BattleAdvice a = adviseBattle(lead, { lead }, foe, t, false);
-		EQ(a.move, 1);								// Ember: 40 x2 x1.5 beats Tackle and Growl
-		EQ(a.switchTo, -1);							// nobody else
-		lead.pp[1] = 0;
-		EQ(adviseBattle(lead, { lead }, foe, t, false).move, 0);	// no PP left for Ember: Tackle
-		lead.pp[1] = 10;
-		// a water foe: the fire lead is weak to it and resisted; the water member hits it neutrally... the grass one
-		// hits it twice as hard and resists water: switch to the grass member (party slot 2)
-		Mon wfoe; wfoe.types[0] = WATER; wfoe.types[1] = WATER; wfoe.hp = 20;
-		Mon w; w.species = 3; w.types[0] = WATER; w.types[1] = WATER; w.hp = 20; w.pid = 12; w.moves[0] = 4; w.pp[0] = 5;
-		Mon g; g.species = 4; g.types[0] = GRASS; g.types[1] = GRASS; g.hp = 20; g.pid = 13; g.moves[0] = 5; g.pp[0] = 5;
-		Mon fainted = g; fainted.hp = 0; fainted.pid = 14;
-		a = adviseBattle(lead, { lead, w, g, fainted }, wfoe, t, false);
-		EQ(a.switchTo, 2);
-		EQ(a.switchMove, 0);
-		// an egg or a fainted member is never suggested: then the water one (resists water, hits for 67 against the
-		// lead's 40 that takes double)
-		g.egg = true;
-		EQ(adviseBattle(lead, { lead, w, g, fainted }, wfoe, t, false).switchTo, 1);
-		w.hp = 0;
-		EQ(adviseBattle(lead, { lead, w, g, fainted }, wfoe, t, false).switchTo, -1);
-	}
-	EQ(effect(FIRE, GRASS, STEEL), 16);
-	EQ(effect(FIRE, GRASS, GRASS), 8);
-	EQ(effect(FIRE, GRASS, 255), 8);
-	EQ(effect(ELECTRIC, GROUND, FLYING), 0);
-	EQ(effect(WATER, WATER, DRAGON), 1);
-	EQ(effect(NORMAL, NORMAL, 255), 4);
-	EQ(effect(GHOST, NORMAL, 255), 0);
-	EQ(effect(GHOST, STEEL, 255), 2);
-	EQ(effect(DARK, STEEL, 255), 2);
-	EQ(effect(ICE, DRAGON, FLYING), 16);
-	EQ(effect(GROUND, FLYING, ROCK), 0);
-	EQ(effect(FIGHTING, NORMAL, ROCK), 16);
-	EQ(effect(BUG, PSYCHIC, DARK), 16);
-	EQ(effect(POISON, STEEL, 255), 0);
-	EQ(effect(PSYCHIC, DARK, 255), 0);
-	EQ(effect(GRASS, WATER, GROUND), 16);
-	EQ(effect(ROCK, FIRE, FLYING), 16);
-	// the modern chart (CFRU hacks): Fairy, and Steel no longer resisting Ghost and Dark; the old one unchanged
-	EQ(effect(FAIRY, DRAGON, 255, true), 8);
-	EQ(effect(DRAGON, FAIRY, 255, true), 0);
-	EQ(effect(POISON, FAIRY, GRASS, true), 16);
-	EQ(effect(GHOST, STEEL, 255, true), 4);
-	EQ(effect(GHOST, STEEL, 255), 2);
-	CHECK(typeInGame(FAIRY, true) && !typeInGame(FAIRY, false) && !typeInGame(MYSTERY, true) && !typeInGame(20, true));
-	EQ(std::string(typeName(DARK)), std::string("Dark"));
-
 	// ---- the game from the header's code
 	{
 		std::vector<uint8_t> h(0xc0, 0);
@@ -382,7 +221,7 @@ int main(int argc, char** argv)
 		EQ(d.moves[0], (uint16_t)84); EQ(d.moves[3], (uint16_t)98);
 		EQ(d.pp[1], (uint8_t)28);
 		EQ(d.ppBonuses, (uint8_t)0x1b);
-		EQ(std::string(statusName(d.status)), std::string("PAR"));
+		EQ(d.status, 0x40u);
 		CHECK(!d.egg);
 		EQ(d.friendship, (uint8_t)70);
 		EQ(d.stats[0], (uint16_t)47); EQ(d.stats[2], (uint16_t)49); EQ(d.stats[4], (uint16_t)51);
@@ -438,12 +277,6 @@ int main(int argc, char** argv)
 		CHECK(!decodeParty(lv.data(), d, MonCoding::ENCRYPTED));
 		CHECK(decodeParty(lv.data(), d, MonCoding::EITHER) && d.species == 246);
 	}
-	EQ(maxPP(35, 0, 0), 35);
-	EQ(maxPP(35, 0x0c, 1), 56);	// three PP Ups on the second move: 35 + 21
-	EQ(maxPP(5, 0x03, 0), 8);
-	EQ(std::string(statusName(3)), std::string("SLP"));
-	EQ(std::string(statusName(0x80)), std::string("PSN"));
-	EQ(std::string(statusName(0)), std::string(""));
 
 	// ---- the save's key: as kept, plain, or moved (SoulGold's +0xB4)
 	{
@@ -594,61 +427,32 @@ int main(int argc, char** argv)
 		memcpy(&rom[3000], bulba, 8);	// (a decoy: no Ivysaur after it)
 		for (int i = 0; i < 412; i++) { rom[st + i * 28 + 6] = (uint8_t)(i % 18); rom[st + i * 28 + 7] = (uint8_t)((i + 1) % 18); }
 		memcpy(&rom[st + 28], bulba, 8); memcpy(&rom[st + 56], ivy, 8);
-		size_t mv = 0x280004;
-		for (int i = 0; i < 355; i++) { uint8_t* e = &rom[mv + i * 12]; e[1] = (uint8_t)(i % 150); e[2] = (uint8_t)(i % 18); e[3] = 100; e[4] = (uint8_t)(5 + i % 35); }
-		uint8_t pound[5] = { 0, 40, NORMAL, 100, 35 }, chop[5] = { 43, 50, FIGHTING, 100, 25 }, slap[5] = { 29, 15, NORMAL, 85, 10 };
-		memcpy(&rom[mv + 12], pound, 5); memcpy(&rom[mv + 24], chop, 5); memcpy(&rom[mv + 36], slap, 5);
-		addExtras(rom, st, 0x300000);
+		addGenders(rom, st);
 		RomTables t = findTables(rom.data(), rom.size());
 		EQ(t.species.size(), (size_t)412);
-		EQ(t.speciesName(0), std::string("??????????"));
-		EQ(t.speciesName(25), std::string("MON25"));
-		EQ(t.speciesName(411), std::string("MON411"));
-		EQ(t.speciesName(500), std::string("#500"));
+		if (t.species.size() == 412)
+		{
+			EQ(t.species[0], std::string("??????????"));
+			EQ(t.species[25], std::string("MON25"));
+			EQ(t.species[411], std::string("MON411"));
+		}
 		EQ(t.moves.size(), (size_t)355);
-		EQ(t.moveName(0), std::string("-"));
-		EQ(t.moveName(354), std::string("MOVE354"));
+		if (t.moves.size() == 355)
+		{
+			EQ(t.moves[0], std::string("-"));
+			EQ(t.moves[354], std::string("MOVE354"));
+		}
 		EQ(t.speciesTypes.size(), (size_t)412);
 		EQ((int)t.speciesTypes[1][0], (int)GRASS); EQ((int)t.speciesTypes[1][1], (int)POISON);
 		EQ((int)t.speciesTypes[100][0], 100 % 18);
-		EQ(t.moveInfo.size(), (size_t)355);
-		EQ((int)t.moveInfo[1].power, 40); EQ((int)t.moveInfo[2].type, (int)FIGHTING); EQ((int)t.moveInfo[3].pp, 10);
-		EQ((int)t.moveInfo[200].pp, 5 + 200 % 35);
-		// icons, their palettes, genders, experience
-		EQ(t.icons.size(), (size_t)413);
-		EQ(t.iconPal.size(), (size_t)413);
-		EQ(t.palettes.size(), (size_t)3);
-		if (t.icons.size() == 413)
-		{
-			EQ((int)t.icons[25][0], 0);						// a corner: clear
-			EQ((int)t.icons[25][18 * 32 + 15], 2 + 25 % 6);	// the body
-			EQ((int)t.icons[25][16 * 32 + 12], 1);			// an eye
-			EQ((int)t.icons[412][17 * 32 + 15] != 0, true);	// the egg
-			CHECK(t.icons[0] == t.icons[1]);
-		}
-		std::vector<uint8_t> rgba;
-		CHECK(t.iconRGBA(25, false, rgba) && rgba.size() == 32 * 32 * 4);
-		if (rgba.size() == 4096)
-		{
-			EQ((int)rgba[3], 0);										// colour 0 clear
-			int i = (16 * 32 + 12) * 4;								// colour 1: 0x0c63 -> 3, 3, 3 (5 bits) -> 24
-			EQ((int)rgba[i], 24); EQ((int)rgba[i + 1], 24); EQ((int)rgba[i + 2], 24); EQ((int)rgba[i + 3], 255);
-		}
-		CHECK(t.iconRGBA(7, true, rgba));		// the egg's
-		CHECK(!t.iconRGBA(500, false, rgba));
 		EQ(t.gender(4, 0), 2);					// ratio 255: neither
 		EQ(t.gender(5, 30), 1); EQ(t.gender(5, 31), 0);		// 31: female below 31
 		EQ(t.gender(7, 0x12345600), 1);			// 254: always female
 		EQ(t.gender(500, 0), 2);
-		EQ(t.expFor(6, 10), 1000LL);			// growth 0: n^3
-		EQ(t.expFor(7, 10), 1000LL * 5 / 5);	// growth 1: n^3 (4+1)/5
-		EQ(t.expFor(8, 10), 1000LL * 6 / 5);
-		EQ(t.expFor(8, 1), 1LL);
-		EQ(t.expFor(500, 10), -1LL);
 		// nothing like them: nothing found (and no crash on a short ROM)
 		std::vector<uint8_t> none(1 << 16, 0x11);
 		RomTables n = findTables(none.data(), none.size());
-		CHECK(n.species.empty() && n.moves.empty() && n.speciesTypes.empty() && n.moveInfo.empty());
+		CHECK(n.species.empty() && n.moves.empty() && n.speciesTypes.empty());
 		RomTables tiny = findTables(rom.data() + 0x100003, 64);
 		CHECK(tiny.species.empty());
 	}
@@ -694,7 +498,7 @@ int main(int argc, char** argv)
 		if (s.party.size() == 2)
 		{
 			EQ(s.party[0].nick, std::string("MUDKIP")); EQ(s.party[0].level, (uint8_t)12); EQ((int)s.party[0].types[0], (int)WATER);
-			EQ(s.party[1].hp, (uint16_t)0); EQ(std::string(statusName(s.party[1].status)), std::string("PSN"));
+			EQ(s.party[1].hp, (uint16_t)0); EQ(s.party[1].status, 0x08u);
 		}
 		EQ(c.requests(200), std::string(""));				// (the next set at 250 ms)
 		// a battle starts: the next set reads it as well
@@ -800,7 +604,7 @@ int main(int argc, char** argv)
 			memcpy(e, n.data(), n.size()); e[n.size()] = 0xff;
 			put16(e + 14, (uint16_t)i);
 		}
-		addExtras(rom, st, 0x50000);
+		addGenders(rom, st);
 		Plain a{ 0x11111111, 0x22222222, "MUDKIP", 283, 13, { 33, 45, 55, 189 }, { 35, 40, 21, 10 }, 0x30, 0, 14, 38, 41, false };
 		Plain b{ 0x33333335, 0x22222222, "Ziggy", 288, 0, { 33, 45, 0, 0 }, { 35, 40, 0, 0 }, 0, 0x08, 9, 11, 30, false };
 		Plain c2{ 0x55555557, 0x22222222, "WINGULL", 309, 0, { 45, 55, 98, 0 }, { 40, 25, 30, 0 }, 0, 0, 11, 0, 29, false };
@@ -843,23 +647,16 @@ int main(int argc, char** argv)
 		CHECK(tt != nullptr);
 		if (tt)
 		{
-			EQ(tt->speciesName(283), std::string("MUDKIP"));
-			EQ(tt->moveName(55), std::string("WATER GUN"));
-			EQ((int)tt->speciesTypes[309][1], (int)FLYING);
-			EQ((int)tt->moveInfo[189].type, (int)GROUND);
-			EQ(tt->icons.size(), (size_t)413);
-			EQ(tt->palettes.size(), (size_t)3);
+			EQ(tt->species.size(), (size_t)412);
+			EQ(tt->moves.size(), (size_t)355);
 			EQ(tt->abilities.size(), (size_t)78);
-			EQ(tt->itemName(13), std::string("POTION"));
-			Mon mk; mk.species = 283; mk.abilitySlot = 1;
-			EQ(tt->abilityName(mk), std::string("TORRENT"));	// (one ability: the second slot is the first)
-			mk.species = 309;
-			EQ(tt->abilityName(mk), std::string("RAIN DISH"));
-			mk.abilitySlot = 0;
-			EQ(tt->abilityName(mk), std::string("KEEN EYE"));
-			mk.species = 411;
-			EQ(tt->abilityName(mk), std::string(""));			// (none in the table)
-			if (!dir.empty()) CHECK(iconsPng(*tt, { { 283, false }, { 288, false }, { 309, false }, { 280, false }, { 286, false }, { 0, true } }, dir + "/poke-icons.png"));
+			EQ(tt->items.size() > 13 ? tt->items[13].name : "", std::string("POTION"));
+			if (tt->species.size() == 412 && tt->moves.size() == 355)
+			{
+				EQ(tt->species[283], std::string("MUDKIP"));
+				EQ(tt->moves[55], std::string("WATER GUN"));
+				EQ((int)tt->speciesTypes[309][1], (int)FLYING);
+			}
 		}
 		// another game's header: nothing to do
 		rom[0xac] = 'X';
@@ -969,7 +766,7 @@ int main(int argc, char** argv)
 		std::shared_ptr<const RomTables> tt;
 		for (int i = 0; i < 3000 && !(tt = cc.tables()); i++) usleep(10000);
 		CHECK(tt && tt->has.modernTypes && tt->has.ownDex && tt->has.plainMons && tt->has.dexRam == 0x0202583c &&
-			tt->has.dexBytes == 0x7d && tt->has.bagPockets == 0x0203988c && !tt->has.bagUnsure);
+			tt->has.dexBytes == 0x7d && tt->has.bagPockets == 0x0203988c);
 	}
 
 	// ---- the region map pictures (pokemap.cpp): the LZ77 decoder, then made-up Hoenn and Kanto maps found and drawn
@@ -1131,49 +928,6 @@ int main(int argc, char** argv)
 			printf("  grid %zu %dx%d -> picture %d: %s\n", g, t.grids[g].w, t.grids[g].h, t.gridImage[g], secs.c_str());
 		}
 	}
-
-	// ---- the player's own Emerald, when POKE_ROM names it (a .gba or a .zip; never in the repository): Torchic's icon
-	// as the game keeps it (pret's pokeemerald.sym: gMonIcon_Torchic at 0x08ce0028, gMonIconPaletteIndices at
-	// 0x0857c388), and the icons of a made-up party to a PNG to look at
-	if (const char* rp = getenv("POKE_ROM"))
-	{
-		Companion cc;
-		CHECK(cc.open(rp) && std::string(cc.game()->code) == "BPEE");
-		std::shared_ptr<const RomTables> tt;
-		for (int i = 0; i < 1000 && !(tt = cc.tables()); i++) usleep(10000);
-		CHECK(tt != nullptr);
-		if (tt)
-		{
-			EQ(tt->speciesName(280), std::string("TORCHIC"));
-			EQ(tt->icons.size(), (size_t)413);
-			CHECK(tt->palettes.size() >= 3);	// (the header's table: six, the last three unused)
-			FILE* f = fopen(rp, "rb");
-			std::vector<uint8_t> rom;
-			if (f && std::string(rp).find(".zip") == std::string::npos)
-			{
-				rom.resize(16u << 20);
-				rom.resize(fread(rom.data(), 1, rom.size(), f));
-			}
-			if (f) fclose(f);
-			if (rom.size() > 0xce0028 + 1024 && tt->icons.size() == 413)
-			{
-				CHECK(tt->icons[280] == tilesToPixels(&rom[0xce0028]));
-				EQ((int)tt->iconPal[280], (int)rom[0x57c388 + 280]);
-			}
-			if (tt->icons.size() == 413)
-			{
-				// a real icon: a shape (some of it clear, a good part not), colours 1-15 on it
-				int opaque = 0;
-				for (uint8_t v : tt->icons[280]) opaque += v != 0;
-				CHECK(opaque > 150 && opaque < 800);
-			}
-			std::string out = (argc > 1 ? std::string(argv[1]) : std::string("/tmp")) + "/poke-icons-real.png";
-			// Treecko, Torchic, Mudkip, Pikachu, Zigzagoon, an egg
-			CHECK(iconsPng(*tt, { { 277, false }, { 280, false }, { 283, false }, { 25, false }, { 288, false }, { 0, true } }, out));
-			printf("pokemon-test: the real ROM's party icons in %s\n", out.c_str());
-		}
-	}
-	else printf("pokemon-test: no POKE_ROM, the real ROM's checks skipped\n");
 
 	printf("pokemon-test: %d checks, %d failed\n", checks, fails);
 	return fails ? 1 : 0;
