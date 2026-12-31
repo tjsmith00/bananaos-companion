@@ -172,6 +172,46 @@ static void renderAll(const Ctx& c, int w, int h, const std::string& look, bool 
 	}
 }
 
+// what new data makes the pages ready again for
+static void warmTests(const Ctx& c)
+{
+	// new data: a second played or a step taken warms only the page that shows it, anything else all of them
+	SoftBackend be(640, 480);
+	Pages pg(&be, 1, 640, 480, c.assets, false);
+	PageData d = ndsfx::platinum().data();
+	pg.setData(d);
+	while (pg.warmNext()) {}
+	auto with = [&](const char* what, int pages, const std::function<void(Live&)>& change)
+	{
+		auto l = std::make_shared<Live>(*d.live);
+		change(*l);
+		d.live = l;
+		pg.setData(d);
+		int n = 0;
+		while (pg.warmNext()) n++;
+		CHECK(n == pages, "%s: %d pages warmed again, not %d", what, n, pages);
+	};
+	with("(from here)", (int)Page::COUNT, [](Live& l) { l.money = 1; });
+	with("nothing new", 0, [](Live&) {});
+	with("a second played", 1, [](Live& l) { l.playSeconds++; });
+	with("a step", 1, [](Live& l) { l.mapX++; });
+	with("a step in the next second", 2, [](Live& l) { l.playSeconds++; l.mapY++; });
+	with("HP lost", (int)Page::COUNT, [](Live& l) { l.party[0].hp--; });
+	with("a move used", (int)Page::COUNT, [](Live& l) { l.party[0].pp[1]--; });
+	with("another place", (int)Page::COUNT, [](Live& l) { l.zone++; });
+	with("a Ball used", (int)Page::COUNT, [](Live& l) { l.bag[POCKET_BALLS].push_back({ 4, 1 }); });
+	with("a battle", (int)Page::COUNT, [](Live& l) { l.battle.kind = l.battle.kind == BattleKind::NONE ? BattleKind::WILD : BattleKind::NONE; });
+	with("the foe's stat down", (int)Page::COUNT, [](Live& l) { l.battle.foes[0].stages[1]--; });
+	auto j = std::make_shared<Journey>(d.journey ? *d.journey : Journey());
+	j->log.push_back(LogEntry());
+	d.journey = j;
+	with("an entry in the journey", (int)Page::COUNT, [](Live&) {});
+	d.journey = std::make_shared<Journey>(*j);
+	with("a copy of the same journey", 0, [](Live&) {});
+	d.seenNotices.push_back("x:new");
+	with("a notice seen", (int)Page::COUNT, [](Live&) {});
+}
+
 static void touchTests(const Ctx& c, int w, int h)
 {
 	SoftBackend be(w, h);
@@ -543,6 +583,7 @@ int main(int argc, char** argv)
 	CHECK(expForLevel(3, 1) == 0 && expForLevel(3, 2) == 9, "medium slow's start (%u)", expForLevel(3, 2));
 
 	applyTheme("dark", "yellow");
+	warmTests(c);
 	touchTests(c, 640, 480);
 	touchTests(c, 1024, 768);
 	renderAll(c, 640, 480, "dark", false, true);

@@ -1122,6 +1122,28 @@ namespace banana::nds
 			void endScreen() override {}
 		};
 		bool warmed[(int)Page::COUNT] = {};
+		// the pages new data (dt still the last) gives new texts to make ready. The play time and the player's steps come
+		// with nearly every reading, and warming all of the pages for them was about a third of what the companion did
+		// while closed: only the page that shows them then. (Too few here would only make a page's first drawing slower,
+		// never wrong)
+		void warmFor(const PageData& n)
+		{
+			const PageData& w = dt;
+			auto journey = [](const Journey* a, const Journey* b)	// (it only grows; a route's outcome can change)
+			{
+				return a == b || (a && b && a->challenge == b->challenge && a->log.size() == b->log.size() && a->lost.size() == b->lost.size() &&
+					std::equal(a->routes.begin(), a->routes.end(), b->routes.begin(), b->routes.end(),
+						[](const RouteRecord& x, const RouteRecord& y) { return x.zone == y.zone && x.species == y.species && x.outcome == y.outcome; }));
+			};
+			if (n.live && w.live && n.rom == w.rom && n.guide == w.guide && n.reading == w.reading && n.seenNotices == w.seenNotices &&
+				journey(n.journey.get(), w.journey.get()) && sameButClockAndPlace(*n.live, *w.live))
+			{
+				if (n.live->playSeconds != w.live->playSeconds) warmed[(int)Page::LOG] = false;
+				if (n.live->mapX != w.live->mapX || n.live->mapY != w.live->mapY) warmed[(int)Page::MAP] = false;
+				return;
+			}
+			std::fill(std::begin(warmed), std::end(warmed), false);
+		}
 		void warm(Page pg)
 		{
 			const Page was = o.cur;
@@ -2835,8 +2857,8 @@ namespace banana::nds
 
 	void Pages::setData(const PageData& data)
 	{
+		d->warmFor(data);
 		d->dt = data;
-		std::fill(std::begin(d->warmed), std::end(d->warmed), false);	// (new texts to make ready)
 		if (data.rom && dexSel > data.rom->game.dexSize) dexSel = 1;
 		d->askAhead();
 	}

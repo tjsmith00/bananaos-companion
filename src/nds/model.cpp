@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <iterator>
 #include <cstring>
+#include <tuple>
 
 namespace banana::nds
 {
@@ -40,6 +41,39 @@ namespace banana::nds
 				return g;
 			}
 		return g;
+	}
+
+	template <class T, size_t N> static bool same(const T (&a)[N], const T (&b)[N]) { return std::equal(a, a + N, b); }
+	template <class T, class F> static bool same(const std::vector<T>& a, const std::vector<T>& b, F eq) { return std::equal(a.begin(), a.end(), b.begin(), b.end(), eq); }
+
+	static bool sameMon(const Mon& a, const Mon& b)
+	{
+		auto t = [](const Mon& m)
+		{
+			return std::tie(m.pid, m.species, m.item, m.ability, m.form, m.level, m.friendship, m.pokerus, m.nick, m.otName, m.otId, m.otSecret, m.exp,
+				m.hp, m.maxHp, m.status, m.metLocation, m.metLevel, m.ball, m.egg, m.female, m.nature);
+		};
+		return t(a) == t(b) && same(a.stats, b.stats) && same(a.ivs, b.ivs) && same(a.evs, b.evs) && same(a.moves, b.moves) && same(a.pp, b.pp) && same(a.ppUps, b.ppUps);
+	}
+
+	static bool sameBattle(const Battle& a, const Battle& b)
+	{
+		auto one = [](const Battler& x, const Battler& y) { return x.present == y.present && same(x.types, y.types) && same(x.stages, y.stages) && sameMon(x.mon, y.mon); };
+		return a.kind == b.kind && a.trainerId == b.trainerId && a.turn == b.turn && one(a.ours[0], b.ours[0]) && one(a.ours[1], b.ours[1]) &&
+			one(a.foes[0], b.foes[0]) && one(a.foes[1], b.foes[1]) && same(a.foeParty, b.foeParty, sameMon);
+	}
+
+	bool sameButClockAndPlace(const Live& a, const Live& b)
+	{
+		auto t = [](const Live& l)
+		{
+			return std::tie(l.valid, l.trainerName, l.tid, l.sid, l.trainerKnown, l.zone, l.money, l.badges, l.dexSeen, l.dexCaught, l.eggSteps, l.timeOfDay,
+				l.season, l.weekday, l.repelSteps, l.flags, l.trainersBeaten);
+		};
+		auto item = [](const BagItem& x, const BagItem& y) { return x.item == y.item && x.count == y.count; };
+		auto roamer = [](const Roamer& x, const Roamer& y) { return std::tie(x.species, x.zone, x.level, x.hp, x.active) == std::tie(y.species, y.zone, y.level, y.hp, y.active); };
+		return t(a) == t(b) && same(a.party, b.party, sameMon) && same(a.daycare, b.daycare, sameMon) && same(a.roamers, b.roamers, roamer) && sameBattle(a.battle, b.battle) &&
+			std::equal(a.bag.begin(), a.bag.end(), b.bag.begin(), b.bag.end(), [&](const auto& x, const auto& y) { return x.first == y.first && same(x.second, y.second, item); });
 	}
 
 	bool maybeRomHack(const uint8_t* h, size_t n)

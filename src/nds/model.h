@@ -198,6 +198,9 @@ namespace banana::nds
 		// is that milestone done (the GBA games' save keeps one flag a trainer)
 		std::vector<uint8_t> trainersBeaten;
 	};
+	// the same but for the play time and where on its map the player stands: what every second and every step changes, and
+	// only the Log and the Map page show (Pages::setData)
+	bool sameButClockAndPlace(const Live& a, const Live& b);
 
 	// ---- guide data (ours, per game: /usr/share/banana/companions/nds-pokemon/<game>.json) ----------------------
 	enum class Quality : uint8_t { LIVE_VERIFIED, REFERENCE_ONLY };
