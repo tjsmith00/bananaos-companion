@@ -1,8 +1,8 @@
 // banana-ui: the game companion's definitions, matching and reading (gamecomp.h). The companion idea is PokeDaisy's
 // (Lidor Itzhari).
 #include "gamecomp.h"
+#include "gbafile.h"
 #include "lang.h"
-#include "zip.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -221,11 +221,6 @@ namespace banana::gcomp
 		}
 
 		std::string lower(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
-		bool endsWithI(const std::string& s, const char* suf)
-		{
-			size_t n = strlen(suf);
-			return s.size() >= n && lower(s.substr(s.size() - n)) == suf;
-		}
 		std::string trimTitle(const uint8_t* p, size_t n)
 		{
 			std::string s((const char*)p, n);
@@ -239,31 +234,6 @@ namespace banana::gcomp
 			std::istringstream in(s);
 			while (std::getline(in, cur, c)) if (!cur.empty()) r.push_back(cur);
 			return r;
-		}
-
-		// the whole ROM (a .gba, or the .gba in a .zip), up to 32 MB
-		std::vector<uint8_t> readRom(const std::string& path, size_t limit)
-		{
-			std::vector<uint8_t> out;
-			if (endsWithI(path, ".zip") || endsWithI(path, ".7z"))
-			{
-				readZip(path, [](const std::vector<rnds::ZipMember>& ms)
-				{
-					for (size_t i = 0; i < ms.size(); i++) if (endsWithI(ms[i].name, ".gba")) return (int)i;
-					return ms.empty() ? -1 : 0;
-				}, [&](const uint8_t* p, size_t n)
-				{
-					out.insert(out.end(), p, p + std::min(n, limit - out.size()));
-					return out.size() < limit;
-				});
-				return out;
-			}
-			FILE* f = fopen(path.c_str(), "rb");
-			if (!f) return out;
-			out.resize(limit);
-			out.resize(fread(out.data(), 1, limit, f));
-			fclose(f);
-			return out;
 		}
 	}
 
@@ -457,13 +427,11 @@ namespace banana::gcomp
 		id.base = path.substr(slash == std::string::npos ? 0 : slash + 1);
 		size_t dot = id.base.find_last_of('.');
 		if (dot != std::string::npos) id.base.erase(dot);
-		if (endsWithI(path, ".zip") || endsWithI(path, ".7z"))
+		if (isArchive(path))
 		{
 			readZip(path, [&](const std::vector<rnds::ZipMember>& ms)
 			{
-				int k = -1;
-				for (size_t i = 0; i < ms.size(); i++) if (endsWithI(ms[i].name, ".gba")) { k = (int)i; break; }
-				if (k < 0 && !ms.empty()) k = 0;
+				const int k = gbaMember(ms);
 				if (k >= 0) { id.crc = ms[k].crc; id.crcKnown = true; }
 				return k;
 			}, [&](const uint8_t* p, size_t n)
@@ -930,7 +898,7 @@ namespace banana::gcomp
 		std::thread([s, path]
 		{
 			setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);	// (beside the game starting)
-			auto r = std::make_shared<const std::vector<uint8_t>>(readRom(path, 32u << 20));
+			auto r = std::make_shared<const std::vector<uint8_t>>(readGba(path, 32u << 20));
 			std::lock_guard<std::mutex> l(s->mu);
 			s->rom = r;
 		}).detach();

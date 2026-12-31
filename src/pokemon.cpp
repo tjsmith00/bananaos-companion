@@ -1,7 +1,7 @@
 // banana-ui: the Pokémon companion's reading of the games (pokemon.h)
 #include "pokemon.h"
 #include "gba/gbarom.h"
-#include "zip.h"
+#include "gbafile.h"
 #include <algorithm>
 #include <cstdio>
 #include <map>
@@ -853,55 +853,16 @@ namespace banana::pkmn
 		return true;
 	}
 
-	namespace
-	{
-		bool endsWithI(const std::string& s, const char* suf)
-		{
-			size_t n = strlen(suf);
-			if (s.size() < n) return false;
-			for (size_t i = 0; i < n; i++) if (tolower((unsigned char)s[s.size() - n + i]) != suf[i]) return false;
-			return true;
-		}
-		// the ROM's bytes (limit: the first that many, enough for the header), from the file or the .gba in a .zip
-		std::vector<uint8_t> readRom(const std::string& path, size_t limit)
-		{
-			std::vector<uint8_t> out;
-			if (endsWithI(path, ".zip") || endsWithI(path, ".7z"))
-			{
-				readZip(path, [](const std::vector<rnds::ZipMember>& ms)
-				{
-					for (size_t i = 0; i < ms.size(); i++) if (endsWithI(ms[i].name, ".gba")) return (int)i;
-					return ms.empty() ? -1 : 0;
-				}, [&](const uint8_t* p, size_t n)
-				{
-					out.insert(out.end(), p, p + std::min(n, limit - out.size()));
-					return out.size() < limit;
-				});
-				return out;
-			}
-			FILE* f = fopen(path.c_str(), "rb");
-			if (!f) return out;
-			if (fseeko(f, 0, SEEK_END) == 0)
-			{
-				long long n = ftello(f);
-				if (n > 0) out.resize((size_t)std::min<long long>(n, (long long)limit));
-			}
-			if (fseeko(f, 0, SEEK_SET) != 0 || fread(out.data(), 1, out.size(), f) != out.size()) out.clear();
-			fclose(f);
-			return out;
-		}
-	}
-
 	bool Companion::knows(const std::string& rom)
 	{
-		std::vector<uint8_t> h = readRom(rom, 0x400);
+		std::vector<uint8_t> h = readGba(rom, 0x400);
 		return detectGame(h.data(), h.size()) || (crcMatters(h.data(), h.size()) && anyWithCode(h.data(), h.size()));
 	}
 
 	bool Companion::open(const std::string& rom)
 	{
 		close();
-		std::vector<uint8_t> h = readRom(rom, 0x400);
+		std::vector<uint8_t> h = readGba(rom, 0x400);
 		info = detectGame(h.data(), h.size());
 		// (a code with releases told by their CRC-32: which one it is once the whole ROM is read, nothing read till then;
 		// a guess meanwhile, which may turn out none of them)
@@ -916,7 +877,7 @@ namespace banana::pkmn
 		std::thread([s, rom, h, crc, own]
 		{
 			setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);	// (this thread only: beside the game starting)
-			std::vector<uint8_t> all = readRom(rom, 32u << 20);
+			std::vector<uint8_t> all = readGba(rom, 32u << 20);
 			// the whole ROM's CRC-32, once: for a profile told by it, and kept in the tables (the DS companion's pages tell
 			// the ROM hacks they know by it: gba/hacks.h)
 			const uint32_t romCrc = (uint32_t)crc32(0L, all.data(), (uInt)all.size());
