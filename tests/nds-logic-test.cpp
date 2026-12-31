@@ -5,6 +5,7 @@
 #include "nds/session.h"
 #include <algorithm>
 #include <cstring>
+#include <fstream>
 #include <unistd.h>
 #include <cmath>
 #include <sstream>
@@ -570,6 +571,41 @@ static void testBattleTypes(const char* tmp)
 	CHECK(b.foes[1].types[0] == WATER && b.foes[1].types[1] == WATER);
 }
 
+// two playthroughs in one run (a new game, or another save's state): each has its own file, journey and seen notices. The
+// second went on in the first one's
+static std::string slurp(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
+static void testTwoPlaythroughs(const char* tmp)
+{
+	auto r = std::make_shared<FakeRom>(rom(Gen::III));
+	r->game.code = "BPEE";
+	auto mk = [](uint16_t tid, uint16_t badges, uint32_t played)
+	{
+		auto l = std::make_shared<Live>();
+		l->valid = true; l->tid = tid; l->sid = tid ? 7 : 0; l->zone = 0x0010; l->playSeconds = played; l->badges = badges;
+		return std::shared_ptr<const Live>(l);
+	};
+	const std::string a = std::string(tmp) + "/BPEE-00100-00007.tsv", b = std::string(tmp) + "/BPEE-00200-00007.tsv";
+	double t = 0;
+	auto feed = [&](Session& s, std::shared_ptr<const Live> l) { s.feed(l, t += 300, 1762000000); };
+	{
+		Session s(r, std::make_shared<GuideData>(), tmp);
+		feed(s, mk(100, 1, 5000)); feed(s, mk(100, 3, 5010));	// (the second badge)
+		s.markSeen({ "x:first" });
+		CHECK(s.stateFile() == a && s.journey()->log.size() == 1);
+		feed(s, mk(0, 0, 0));									// the game starts over: no save in memory yet
+		CHECK(s.stateFile() == a && s.journey()->log.size() == 1);
+		feed(s, mk(200, 0, 60)); feed(s, mk(200, 1, 90));		// the other trainer's first
+		CHECK(s.stateFile() == b && s.journey()->log.size() == 1 && s.journey()->log[0].text == "Badge 1");
+		CHECK(s.seenList().empty());
+		feed(s, mk(100, 3, 5020));								// and back
+		CHECK(s.stateFile() == a && s.journey()->log.size() == 1 && s.journey()->log[0].text == "Badge 2");
+		CHECK(s.seenList().size() == 1);
+	}
+	CHECK(slurp(a).find("Badge 2") != std::string::npos && slurp(a).find("Badge 1") == std::string::npos);
+	CHECK(slurp(b).find("Badge 1") != std::string::npos && slurp(b).find("x:first") == std::string::npos);
+	CHECK(access((std::string(tmp) + "/BPEE-00000-00000.tsv").c_str(), F_OK) != 0);
+}
+
 int main()
 {
 	testAreas();
@@ -587,6 +623,8 @@ int main()
 		if (mkdtemp(tmp3)) { testHackAbilities(tmp3); std::system((std::string("rm -rf ") + tmp3).c_str()); }
 		char tmp4[] = "/tmp/nds-logic-test-XXXXXX";
 		if (mkdtemp(tmp4)) { testBattleTypes(tmp4); std::system((std::string("rm -rf ") + tmp4).c_str()); }
+		char tmp5[] = "/tmp/nds-logic-test-XXXXXX";
+		if (mkdtemp(tmp5)) { testTwoPlaythroughs(tmp5); std::system((std::string("rm -rf ") + tmp5).c_str()); }
 	}
 	if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
 	fprintf(stderr, "nds-logic-test: all passed\n");

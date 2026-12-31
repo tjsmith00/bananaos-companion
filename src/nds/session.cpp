@@ -141,16 +141,32 @@ namespace banana::nds
 		}
 		cur = l;
 		// (the playthrough named by its trainer: not before the trainer id is read)
-		if (file.empty() && l->valid && l->trainerKnown)
+		bool ours = l->trainerKnown;
+		if (l->valid && l->trainerKnown)
 		{
 			char b[96];
 			snprintf(b, sizeof b, "/%s-%05u-%05u.tsv", rom->game.code.c_str(), l->tid, l->sid);
-			file = dir + b;
-			load();
-			// the Settings row wins over what the card kept for this playthrough (load() read the card's value)
-			if (challengeWanted >= 0 && jr->challenge != (challengeWanted == 1)) { jr->challenge = challengeWanted == 1; dirty = true; }
+			// (another trainer's save in the same run - a new game, a state - went on in the first one's file. No trainer id
+			// at all is the game starting over, its save not in memory yet: not a playthrough)
+			if (dir + b != file && (file.empty() || l->tid || l->sid))
+			{
+				if (!file.empty())
+				{
+					if (dirty) save();
+					dirty = false;
+					*jr = Journey();
+					st.seen.clear();
+					prev = nullptr;
+					lastWild = -1000;
+				}
+				file = dir + b;
+				load();
+				// the Settings row wins over what the card kept for this playthrough (load() read the card's value)
+				if (challengeWanted >= 0 && jr->challenge != (challengeWanted == 1)) { jr->challenge = challengeWanted == 1; dirty = true; }
+			}
+			ours = dir + b == file;
 		}
-		if (l->trainerKnown) track(*l, wall);
+		if (ours) track(*l, wall);
 		else prev = cur;	// (nothing compared against a reading with no trainer: the next is a baseline)
 		adv = std::make_shared<const Advice>(computeAdvice(*rom, *l, guide.get(), st));
 		if (dirty && now - savedAt > 5000) { save(); savedAt = now; }
