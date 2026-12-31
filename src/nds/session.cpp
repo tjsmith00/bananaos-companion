@@ -6,6 +6,7 @@
 #include <set>
 #include <sstream>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <chrono>
 #include <ctime>
 
@@ -74,8 +75,9 @@ namespace banana::nds
 					if (!f.empty())
 					{
 						mkdir(dir.c_str(), 0755);
-						{ std::ofstream o(f + ".tmp"); o << "# where the DS Pokémon companion found this game's data in RAM\n" << rr.anchors(); }
-						rename((f + ".tmp").c_str(), f.c_str());
+						bool ok;
+						{ std::ofstream o(f + ".tmp"); o << "# where the DS Pokémon companion found this game's data in RAM\n" << rr.anchors(); ok = (bool)o.flush(); }
+						if (ok) rename((f + ".tmp").c_str(), f.c_str()); else unlink((f + ".tmp").c_str());
 					}
 					fprintf(stderr, "banana-ui: nds companion: RAM: the save at %08x (pointer %08x), battle copies %+d: kept for the next start\n",
 						rr.saveBase(), rr.savePointer(), (int)rr.battleOffset());
@@ -322,7 +324,8 @@ namespace banana::nds
 			for (auto& e : jr->log) f << "log\t" << (int)e.kind << "\t" << e.playSeconds << "\t" << e.when << "\t" << e.species << "\t" << e.zone << "\t" << clean(e.text) << "\n";
 			for (auto& r : jr->routes) f << "route\t" << r.zone << "\t" << r.species << "\t" << (int)r.outcome << "\n";
 			for (auto& m : jr->lost) f << "lost\t" << m.pid << "\t" << m.species << "\t" << (int)m.level << "\t" << clean(m.nick) << "\n";
-			if (!f) return;
+			f.flush();	// (a full card shows only when it is written: the part that fitted took the good file's place)
+			if (!f) { unlink(tmp.c_str()); return; }
 		}
 		if (rename(tmp.c_str(), file.c_str()) == 0) dirty = false;
 	}

@@ -4,8 +4,10 @@
 #include "nds/logic.h"
 #include "nds/session.h"
 #include <algorithm>
+#include <csignal>
 #include <cstring>
 #include <fstream>
+#include <sys/resource.h>
 #include <unistd.h>
 #include <cmath>
 #include <sstream>
@@ -606,6 +608,40 @@ static void testTwoPlaythroughs(const char* tmp)
 	CHECK(access((std::string(tmp) + "/BPEE-00000-00000.tsv").c_str(), F_OK) != 0);
 }
 
+// a full card (a file size limit stands in for it): the journey kept before stays whole, and the next save that fits has
+// it all. What fitted of the new one took its place
+static void testFullCard(const char* tmp)
+{
+	auto r = std::make_shared<FakeRom>(rom(Gen::III));
+	r->game.code = "BPEE";
+	Session s(r, std::make_shared<GuideData>(), tmp);
+	auto mk = [](uint16_t badges)
+	{
+		auto l = std::make_shared<Live>();
+		l->valid = true; l->tid = 100; l->sid = 7; l->zone = 0x0010; l->playSeconds = 5000 + badges; l->badges = badges;
+		return std::shared_ptr<const Live>(l);
+	};
+	s.feed(mk(0), 1000, 1762000000);
+	std::vector<std::string> ids;
+	for (int i = 0; i < 40; i++) ids.push_back("x:" + std::to_string(i));
+	s.markSeen(ids);
+	s.feed(mk(1), 10000, 1762000000);
+	const std::string good = slurp(s.stateFile());
+	CHECK(good.find("x:39") != std::string::npos && good.find("Badge 1") != std::string::npos);
+	rlimit was {}, full {};
+	getrlimit(RLIMIT_FSIZE, &was);
+	full = was; full.rlim_cur = 100;
+	auto sig = signal(SIGXFSZ, SIG_IGN);
+	setrlimit(RLIMIT_FSIZE, &full);
+	s.feed(mk(3), 20000, 1762000000);
+	setrlimit(RLIMIT_FSIZE, &was);
+	signal(SIGXFSZ, sig);
+	CHECK(slurp(s.stateFile()) == good);
+	CHECK(access((s.stateFile() + ".tmp").c_str(), F_OK) != 0);
+	s.feed(mk(3), 30000, 1762000000);
+	CHECK(slurp(s.stateFile()).find("Badge 2") != std::string::npos);
+}
+
 int main()
 {
 	testAreas();
@@ -625,6 +661,8 @@ int main()
 		if (mkdtemp(tmp4)) { testBattleTypes(tmp4); std::system((std::string("rm -rf ") + tmp4).c_str()); }
 		char tmp5[] = "/tmp/nds-logic-test-XXXXXX";
 		if (mkdtemp(tmp5)) { testTwoPlaythroughs(tmp5); std::system((std::string("rm -rf ") + tmp5).c_str()); }
+		char tmp6[] = "/tmp/nds-logic-test-XXXXXX";
+		if (mkdtemp(tmp6)) { testFullCard(tmp6); std::system((std::string("rm -rf ") + tmp6).c_str()); }
 	}
 	if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
 	fprintf(stderr, "nds-logic-test: all passed\n");
