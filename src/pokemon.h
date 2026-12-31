@@ -2,7 +2,7 @@
 // banana-ui: the Pokémon companion's reader (Settings > Other systems > Second screen > Pokémon companion). While a Game
 // Boy Advance Pokémon game plays in RetroArch on one panel, this reads it: the game and its tables from the ROM, the
 // party, the battle and the save's data from its memory. The other panel shows them in the DS companion's pages
-// (gba/host.h turns them into the pages' data, gba/panel.h shows the pages).
+// (gba/host.h turns them into the pages' data).
 //
 // The idea is PokeDaisy's (https://github.com/lidor30/pokedaisy, by Lidor Itzhari): a live companion for the Pokémon
 // games on a handheld's second screen. None of its code is here (it is GPL-3.0, Banana MIT): the layouts below are

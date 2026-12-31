@@ -16,7 +16,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <sys/types.h>
 
 namespace banana::nds
 {
@@ -45,18 +44,12 @@ namespace banana::nds
 	{
 	public:
 		~Overlay() { close(); }
-		// before the game starts: the file for a w x h panel (the game's environment then names it: env()). false: none
-		bool create(int w, int h, const std::string& path = BOVL_DEFAULT_PATH);
-		// the file BananaOS made for the companion app (its docs/COMPANION-APPS.md): painted into as one made here, left in
-		// place by close()
+		// the file BananaOS made for the companion app (its docs/COMPANION-APPS.md), left in place by close(). false: none
 		bool attach(const std::string& path);
-		void close();		// after the game: unmapped and removed (attach's: only unmapped)
-		bool valid() const { return shm != nullptr; }
-		const std::string& file() const { return path; }
+		void close();
 		int width() const { return W; }
 		int height() const { return H; }
 		float scale() const { return H / 480.0f; }	// CSS px -> panel px (as Settings')
-		bovl_shm* raw() const { return shm; }
 
 		// BananaDS attached and can show the picture
 		bool presenter() const;
@@ -68,7 +61,7 @@ namespace banana::nds
 
 		// the icon over the game: drawn here in BananaOS's look (the accent plate with a cream lip, a page glyph, the red
 		// badge with the count when badge > 0), half see-through, in ICON_CORNER
-		void setIcon(bool on, int badge);
+		void setIcon(int badge);
 		// how far around the icon's picture a tap still counts (panel px; BananaDS takes it while closed)
 		int iconSlop() const;
 		// where the icon is, in picture pixels (BananaDS placed it): Back to game goes there. Before BananaDS placed it,
@@ -78,34 +71,28 @@ namespace banana::nds
 		// the off-screen render target and the frame around a page's drawing
 		rnds::Backend& backend() { return *be; }
 		void begin();
-		// what changed since the last frame sent: false when no slot was free (BananaDS copying the last one): call
-		// send() again shortly, the picture is kept
-		bool end();
-		void compose();		// end()'s first half: the screen composed, what changed marked to send
+		void compose();		// the frame's end: the screen composed, what changed marked to send
+		// what changed since the last frame sent: false when no slot was free (BananaDS copying the last one): call it
+		// again shortly, the picture is kept
 		bool send();
 		bovl_rect dirtyRect() const { return dirty; }
 		bool pending() const { return dirtyPending || seqPending; }
-		const uint32_t* pixels() const { return be->pixels(1); }	// (tests)
 
 		// the next touch from BananaDS: false when none
 		bool pollTouch(Touch& t);
-		uint64_t framesSent = 0, bytesSent = 0;
+		uint64_t framesSent = 0;
 
 	private:
 		bovl_shm* shm = nullptr;
-		std::string path;
-		bool ours = false;		// (create made the file)
-		void begun(const std::string& p, int w, int h);
 		int W = 0, H = 0;
 		std::unique_ptr<SoftBackend> be;
 		bovl_rect dirty{ 0, 0, 0, 0 };
 		bool dirtyPending = false, seqPending = false;
 		uint32_t sentSeq = 0, touchTail = 0;
 		int iconW = 0, iconH = 0, iconBadge = -1;
-		bool iconOn = false;
 	};
 
-	// what the companion shows: the companion's pages (pages.*), or the overlay's test page
+	// what the companion shows (pages_page.h: the companion's pages)
 	class OverlayPage
 	{
 	public:
@@ -118,26 +105,16 @@ namespace banana::nds
 		virtual void touch(const Touch& t) = 0;
 		virtual bool wantsClose() { return false; }		// a page's own close (a wider Back to game button)
 		virtual int badge() const { return 0; }
-		virtual bool iconOn() const { return true; }
 		// a piece of work for a quiet moment (no touch for a while, nothing to draw): true when one was done
 		virtual bool warm() { return false; }
 	};
 
-	// the theme's folder (the menu's --assets: the Pixelify fonts in <dir>/fonts) for the icon's badge and the test page
+	// the theme's folder (the Pixelify fonts in <dir>/fonts) for the icon's badge
 	void setAssets(const std::string& dir);
-	// the companion's icon (the accent plate with a cream lip, a page glyph, the red badge with the count when badge > 0)
-	// at scale k (CSS px -> device px), for a corner (BOVL_CORNER_*: the badge over the plate's inner corner): straight
-	// RGBA. The DS overlay's, and the GBA game panel's button that opens the companion (settings_gamepanel.cpp)
-	rnds::Bitmap iconPicture(float k, int badge, uint32_t corner = ICON_CORNER);
-	// the overlay's test page (settings.conf nds_companion = test, any DS game): what the loop does and costs, a dot
-	// that follows the finger, a little animation the size of a Dex sprite, Back to game
-	std::unique_ptr<OverlayPage> makeTestPage(Overlay& ov);
 
-	// the companion's loop while a DS game runs (instead of a plain waitpid): touches to the page, the page drawn and
-	// sent while open (at most 60 times a second), the icon's badge. Returns when the game
-	// ends, status as waitpid's. idle: called each turn (the memory reads' pump: CompLink), may be empty
-	void runWhileGame(Overlay& ov, OverlayPage& page, pid_t pid, int& status, const std::function<void(double)>& idle = {});
-	// the same until done says so (the companion app: BananaOS tells it when the game is over). With no presenter there it
-	// only looks for one now and then (DraStic never shows a companion)
+	// the companion's loop until done says so (BananaOS tells the app when the game is over): touches to the page, the page
+	// drawn and sent while open (at most 60 times a second), the icon's badge. idle: called each turn (the memory reads'
+	// pump: CompLink), may be empty. With no presenter there it only looks for one now and then (DraStic never shows a
+	// companion)
 	void runUntil(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, const std::function<void(double)>& idle = {});
 }

@@ -3,8 +3,8 @@
 // worked out again when the game changed (logic.h), the journey log, and what the player has seen - kept on the card
 // per game + trainer (the game code, trainer ID and secret ID: two playthroughs of one game keep their own).
 //
-// Wiring (main.cpp's runWhileGame idle hook, beside the ROM's background read):
-//   nds::Session s(romData, guide, o.data + "/cache/nds-companion");
+// Wiring (app/main.cpp's runNds, beside the ROM's background read):
+//   nds::Session s(romData, guide, data + "/cache/nds-companion");
 //   s.send = [&](const std::string& l) { return compLink.send(l); };  s.receive = [&] { return compLink.receive(); };
 //   ... each tick: if (s.tick(now, time(nullptr))) { d.live = s.live(); d.advice = s.advice(); d.journey = s.journey();
 //                  d.seenNotices = s.seenList(); pages->setData(d); }   and  s.markSeen(pages->takeSeen());

@@ -156,7 +156,7 @@ static void leaveReading(Run& r)
 
 static bool over() { return gameOver != 0; }
 
-// a GBA game: the pages on a screen of their own, as BananaOS's game panel had them built in (its gba/panel.cpp)
+// a GBA game: the pages on a screen of their own, as BananaOS's game panel had them built in
 static int runGba(Run& r)
 {
 	const std::string state = r.data + "/cache/gba-companion";	// (the built-in companion's: the journey goes on in either)
