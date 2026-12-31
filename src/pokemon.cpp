@@ -1225,7 +1225,8 @@ namespace banana::pkmn
 		byCrc = false;
 		sh.reset();
 		tablesSeen = false;
-		nextAt = sentAt = 0;
+		nextAt = sentAt = heardAt = 0;
+		heard = false;
 		errorSince = -1;
 		waiting = 0;
 		part.clear();
@@ -1261,7 +1262,10 @@ namespace banana::pkmn
 			}
 		}
 		if (byCrc) return "";
-		if (now < nextAt || (waiting > 0 && now - sentAt < 10000)) return "";
+		// (a set nobody answers - the emulator paused or busy - is given up by the link after a second: asked again soon
+		// after. It was after 10 s, and the pages stood still for them)
+		if (heard) { heard = false; heardAt = now; }
+		if (now < nextAt || (waiting > 0 && now - heardAt < 1500)) return "";
 		count.clear(); party.clear(); flags.clear(); mainB.clear(); battle.clear(); enemy.clear();
 		bagPtrB.clear(); for (auto& b : pocketB) b.clear();
 		sbp.clear(); sb1h.clear(); mh.clear(); bagB.clear(); moneyB.clear(); keyB.clear(); dexB.clear(); flagB.clear(); nameB.clear(); trainB.clear();
@@ -1321,7 +1325,7 @@ namespace banana::pkmn
 		char b[64];
 		for (auto& w : wants) { snprintf(b, sizeof b, "READ_CORE_MEMORY %x %d\n", w.addr, w.len); out += b; }
 		waiting = (int)wants.size();
-		sentAt = now;
+		sentAt = heardAt = now;
 		nextAt = now + 250;
 		return out;
 	}
@@ -1345,7 +1349,7 @@ namespace banana::pkmn
 			auto w = std::find_if(wants.begin(), wants.end(), [&](const Want& x) { return x.addr == a && x.into && x.into->empty() && !x.done; });
 			if (w == wants.end()) continue;
 			*w->into = v;
-			w->done = true;
+			w->done = heard = true;
 			if (waiting > 0 && --waiting == 0) finish();
 		}
 		if (part.size() > 65536) part.clear();	// (a line with no end: not ours)

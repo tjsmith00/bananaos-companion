@@ -321,6 +321,8 @@ namespace banana::pkmn
 		std::shared_ptr<Shared> sh;
 		bool tablesSeen = false;
 		double nextAt = 0, sentAt = 0, errorSince = -1;
+		double heardAt = 0;			// when the set waited for last had an answer (or was sent)
+		bool heard = false;			// (feed's, which has no clock: an answer since the last requests)
 		int waiting = 0;			// replies still to come for the set sent
 		bool wantBattle = false;	// the battle read in this set
 		std::string part;

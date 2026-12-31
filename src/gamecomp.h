@@ -185,7 +185,9 @@ namespace banana::gcomp
 		struct RomShared { std::mutex mu; std::shared_ptr<const std::vector<uint8_t>> rom; bool started = false; };
 		std::shared_ptr<RomShared> rs;
 		int wantPage = P_STATUS, wantList = -1;
-		double nextAt = 0, sentAt = 0;
+		double nextAt = 0;
+		double heardAt = 0;		// when the set waited for last had an answer (or was sent)
+		bool heard = false;		// (feed's, which has no clock: an answer since the last requests)
 		int waiting = 0, lastReads = 0;
 		std::string part;
 		Snapshot snap;

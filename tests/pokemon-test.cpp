@@ -713,11 +713,18 @@ int main(int argc, char** argv)
 		CHECK(!c.snapshot().seen && c.snapshot().error.empty());	// (not said at once: RetroArch may still be loading the game)
 		for (double t = 1400; t <= 6200; t += 300) { c.requests(t); c.feed(out.data(), out.size()); }
 		CHECK(!c.snapshot().seen && c.snapshot().error == "no memory map defined");	// (5 s of them)
-		// no answer at all (RetroArch busy): nothing more asked until 10 s have gone
+		// no answer at all (the emulator paused): asked again once the link has given the set up, not after 10 s
 		CHECK(!c.requests(7000).empty());
 		EQ(c.requests(7300), std::string(""));
-		EQ(c.requests(16900), std::string(""));
-		CHECK(!c.requests(17100).empty());
+		EQ(c.requests(8400), std::string(""));
+		CHECK(!c.requests(8600).empty());
+		// one whose answers are still coming is waited for
+		EQ(c.requests(9900), std::string(""));
+		out = reply(0x30026f9, { 0x02 });
+		c.feed(out.data(), out.size());
+		EQ(c.requests(10000), std::string(""));
+		EQ(c.requests(11400), std::string(""));
+		CHECK(!c.requests(11600).empty());
 	}
 
 	// ---- a made-up Emerald for the panel's headless test (tests/run.sh): a ROM with the header and the four tables

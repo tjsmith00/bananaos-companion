@@ -162,6 +162,12 @@ int main(int argc, char** argv)
 	std::string pending = e.requests(now + 400);
 	CHECK(!pending.empty() && e.requests(now + 800).empty(), "no second set while one is unanswered");
 	e.feed(g.answer(pending).data(), g.answer(pending).size());
+	// one nobody answers (the emulator paused) is asked again once the link has given it up, not after 10 s
+	now += 700;
+	CHECK(!e.requests(now).empty() && e.requests(now + 1400).empty(), "a set nobody answers is waited for a little");
+	pending = e.requests(now += 1600);
+	CHECK(!pending.empty(), "then asked again");
+	e.feed(g.answer(pending).data(), g.answer(pending).size());
 	// the Bag page: its list (the items with a count)
 	e.want(P_BAG);
 	oneSet(e, g, now);
