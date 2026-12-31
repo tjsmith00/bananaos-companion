@@ -11,6 +11,7 @@
 //    region map code's literal pool names them (the palette, a top bar palette, the tiles, then the four tilemaps), which
 //    is how a hack that moved them is read too; the official ROMs also by their known places (checked like a find).
 #include "pokemon.h"
+#include "gba/gbarom.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -18,6 +19,10 @@
 
 namespace banana::pkmn
 {
+	using gba::le16;
+	using gba::le32;
+	using gba::ptrAt;
+
 	bool lz77(const uint8_t* rom, size_t n, size_t at, std::vector<uint8_t>& out, size_t maxOut, size_t* used)
 	{
 		out.clear();
@@ -54,8 +59,6 @@ namespace banana::pkmn
 
 	namespace
 	{
-		uint32_t le32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
-		uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
 		long lzSize(const uint8_t* rom, size_t n, size_t at)
 		{
 			if (at + 4 > n || rom[at] != 0x10) return -1;
@@ -152,7 +155,7 @@ namespace banana::pkmn
 		// first four of the pointers to tilemap-sized blobs after the tiles)
 		bool kantoPool(const uint8_t* rom, size_t n, size_t at, Kanto& k)
 		{
-			auto ptr = [&](size_t o) -> long { uint32_t v = le32(rom + o); return v >= 0x08000000u && v - 0x08000000u < n ? (long)(v - 0x08000000u) : -1; };
+			auto ptr = [&](size_t o) { return ptrAt(rom, n, o); };
 			long tiles = ptr(at);
 			if (tiles < 0 || !kantoTiles(rom, n, (size_t)tiles, k)) return false;
 			int seen = 0;

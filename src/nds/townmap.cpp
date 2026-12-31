@@ -34,12 +34,7 @@ namespace banana::nds::townmap
 			if (f.n < 0x28 || memcmp(f.p, "RLCN", 4) != 0 || memcmp(f.p + 16, "TTLP", 4) != 0) return false;
 			size_t at = 16 + 8 + f.u32(16 + 20), len = f.u32(16 + 16);
 			out.clear();
-			for (size_t k = 0; 2 * k + 2 <= len && at + 2 * k + 2 <= f.n; k++)
-			{
-				uint16_t c = f.u16(at + 2 * k);
-				uint32_t r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
-				out.push_back(0xff000000u | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2));
-			}
+			for (size_t k = 0; 2 * k + 2 <= len && at + 2 * k + 2 <= f.n; k++) out.push_back(0xff000000u | nitro::rgb555(f.u16(at + 2 * k)));
 			return !out.empty();
 		}
 

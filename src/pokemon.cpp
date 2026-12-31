@@ -1,5 +1,6 @@
 // banana-ui: the Pokémon companion's reading of the games (pokemon.h)
 #include "pokemon.h"
+#include "gba/gbarom.h"
 #include "zip.h"
 #include <algorithm>
 #include <cstdio>
@@ -14,11 +15,12 @@
 
 namespace banana::pkmn
 {
+	using gba::le16;
+	using gba::le32;
+	using gba::ptrAt;
+
 	namespace
 	{
-		uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
-		uint32_t le32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
-
 		// the saves' layouts (pokeruby / pokeemerald / pokefirered: SaveBlock1, SaveBlock2)
 		// the trainer flags: TRAINER_FLAGS_START in every Gen III game and the builds on them (pokeruby, pokeemerald,
 		// pokefirered, CFRU and pokeemerald-expansion: 0x500), up to 864 trainers (expansion's MAX_TRAINERS_COUNT;
@@ -346,13 +348,6 @@ namespace banana::pkmn
 	// what the Map, Bag, Dex and Guide pages read from the ROM
 	namespace
 	{
-		long romPtr(const uint8_t* rom, size_t n, size_t at, size_t len = 1)
-		{
-			if (at + 4 > n) return -1;
-			uint32_t v = le32(rom + at);
-			if (v < 0x08000000u || v - 0x08000000u + len > n) return -1;
-			return (long)(v - 0x08000000u);
-		}
 		// a name of no more than len bytes with an end: its length, -1 not one
 		int nameAt(const uint8_t* p, size_t len)
 		{
@@ -435,23 +430,23 @@ namespace banana::pkmn
 			// stats, 0x1c0 ability names, 0x1c8 items. Each checked by its first entries; one that isn't kept as the shape
 			// search found it
 			if (n < 0x200) return;
-			long sp = romPtr(rom, n, 0x144, 11 * 2);
+			long sp = ptrAt(rom, n, 0x144, 11 * 2);
 			if (sp < 0 || nameAt(rom + sp + 11, 11) <= 0) return;
 			int ns = countNames(rom, n, sp, 11, 2000);
-			long mvAt = romPtr(rom, n, 0x148, 26);
+			long mvAt = ptrAt(rom, n, 0x148, 26);
 			if (mvAt > sp && (mvAt - sp) / 11 < ns) ns = (int)((mvAt - sp) / 11);	// (Emerald's move names follow right after)
 			if (ns < 412) return;
 			t.numSpecies = ns;
 			t.species.clear();
 			for (int i = 0; i < ns; i++) t.species.push_back(decodeText(rom + sp + i * 11, 11));
-			long mv = romPtr(rom, n, 0x148, 13 * 2);
+			long mv = ptrAt(rom, n, 0x148, 13 * 2);
 			if (mv >= 0 && nameAt(rom + mv + 13, 13) > 0)
 			{
 				int nm = countNames(rom, n, mv, 13, 2000);
 				t.moves.clear();
 				for (int i = 0; i < nm; i++) t.moves.push_back(decodeText(rom + mv + i * 13, 13));
 			}
-			long bs = romPtr(rom, n, 0x1bc, 28 * (size_t)ns);
+			long bs = ptrAt(rom, n, 0x1bc, 28 * (size_t)ns);
 			if (bs >= 0 && rom[bs + 28] == 45 && rom[bs + 28 + 6] == GRASS && rom[bs + 28 + 7] == POISON)
 			{
 				t.speciesTypes.clear(); t.genderRatio.clear();
@@ -465,7 +460,7 @@ namespace banana::pkmn
 			}
 			if (ns > 412) cfru(t);
 			// abilities: their names' size from the gap between the first two ("-------", then Stench)
-			long ab = romPtr(rom, n, 0x1c0, 64);
+			long ab = ptrAt(rom, n, 0x1c0, 64);
 			if (ab >= 0 && nameAt(rom + ab, 32) > 0)
 			{
 				size_t k = nameAt(rom + ab, 32) + 1, e = k;
@@ -478,7 +473,7 @@ namespace banana::pkmn
 				}
 			}
 			// items: 44 bytes (name[14], its own index, price, hold effect, parameter, description, importance, ?, pocket...)
-			long it = romPtr(rom, n, 0x1c8, 44 * 2);
+			long it = ptrAt(rom, n, 0x1c8, 44 * 2);
 			if (it >= 0)
 				for (int i = 0; i < 2000 && it + (i + 1) * 44 <= (long)n; i++)
 				{
@@ -501,7 +496,7 @@ namespace banana::pkmn
 					int k = 0;
 					for (;; k++)
 					{
-						long p = romPtr(rom, n, a + k * 4, 22);	// (the 22 bytes nameAt may read: a name can't start in a ROM's last 21)
+						long p = ptrAt(rom, n, a + k * 4, 22);	// (the 22 bytes nameAt may read: a name can't start in a ROM's last 21)
 						int l = p < 0 ? -1 : nameAt(rom + p, 22);
 						if (l < 2) break;
 					}
@@ -511,7 +506,7 @@ namespace banana::pkmn
 				if (best >= 0)
 				{
 					t.mapNames.assign(0x58, "");
-					for (int i = 0; i < bestLen; i++) t.mapNames.push_back(decodeText(rom + romPtr(rom, n, best + i * 4), 22));
+					for (int i = 0; i < bestLen; i++) t.mapNames.push_back(decodeText(rom + ptrAt(rom, n, best + i * 4), 22));
 				}
 				// the region maps: 22 x 15 sections a layer (Kanto, the Sevii Islands; a map layer and a dungeon one)
 				t.mapsecNone = 0xc5;
@@ -556,7 +551,7 @@ namespace banana::pkmn
 					size_t r = a + k * 8;
 					if (r + 8 > n || rom[r + 2] == 0 || rom[r + 3] == 0 || rom[r + 2] > 28 || rom[r + 3] > 15) break;
 					if (!loose && !hidden(r) && (rom[r] >= 28 || rom[r + 1] >= 15)) break;
-					long p = romPtr(rom, n, r + 4, 22);
+					long p = ptrAt(rom, n, r + 4, 22);
 					if (p < 0 || (!k && sectionName(rom + p, 22) < 2)) break;	// (a few sections have no name)
 				}
 				return k;
@@ -576,7 +571,7 @@ namespace banana::pkmn
 			{
 				const uint8_t* r = rom + best + i * 8;
 				t.mapNames.resize(bestLen);
-				t.mapNames[i] = longText(rom, n, romPtr(rom, n, best + i * 8 + 4), 22);	// (Ruby/Sapphire's town names: "LITTLEROOT{FC 00} TOWN")
+				t.mapNames[i] = longText(rom, n, ptrAt(rom, n, best + i * 8 + 4), 22);	// (Ruby/Sapphire's town names: "LITTLEROOT{FC 00} TOWN")
 				if ((r[0] == 0 && r[1] == 0) || r[0] >= 28 || r[1] >= 15) continue;	// (sections that aren't on the map: the truck, the Battle Tower...)
 				for (int y = r[1]; y < r[1] + r[3] && y < 15; y++)
 					for (int x = r[0]; x < r[0] + r[2] && x < 28; x++) g.cells[y * 28 + x] = (uint8_t)i;
@@ -612,7 +607,7 @@ namespace banana::pkmn
 		long at = -1;
 		for (int i = 0; i < 4 && site[i]; i++)
 		{
-			long v = romPtr(rom, n, site[i], 4);
+			long v = ptrAt(rom, n, site[i], 4);
 			if (v < 0 || (at >= 0 && v != at)) return -1;
 			at = v;
 		}
@@ -706,7 +701,7 @@ namespace banana::pkmn
 		// (Emerald's: where its code points, when that is such a table)
 		{
 			long em = emeraldTable(rom, n, EmTable::DEX_ENTRIES);
-			if (em >= 0 && (size_t)em + 32 * 2 <= n && nameAt(rom + em, 12) > 0 && nameAt(rom + em + 32, 12) > 0 && romPtr(rom, n, (size_t)em + 32 + 16, 2) >= 0)
+			if (em >= 0 && (size_t)em + 32 * 2 <= n && nameAt(rom + em, 12) > 0 && nameAt(rom + em + 32, 12) > 0 && ptrAt(rom, n, (size_t)em + 32 + 16, 2) >= 0)
 			{ t.dexEntries = em; t.dexStride = 32; }
 		}
 		for (const char* pair : { "SEED", "Seed" })
@@ -717,7 +712,7 @@ namespace banana::pkmn
 			{
 				size_t a = p - rom;
 				for (int st : { 32, 36 })
-					if (a >= (size_t)st && !memcmp(rom + a - st, unk.data(), unk.size()) && romPtr(rom, n, a + 16, 2) >= 0)
+					if (a >= (size_t)st && !memcmp(rom + a - st, unk.data(), unk.size()) && ptrAt(rom, n, a + 16, 2) >= 0)
 					{ t.dexEntries = (long)(a - st); t.dexStride = st; break; }
 			}
 		}
@@ -739,7 +734,7 @@ namespace banana::pkmn
 					uint32_t v = le32(rom + r + 4 + i * 4);
 					if (!v) continue;
 					any = true;
-					if (romPtr(rom, n, r + 4 + i * 4, 8) < 0) bad = true;
+					if (ptrAt(rom, n, r + 4 + i * 4, 8) < 0) bad = true;
 				}
 				if (bad || (!any && (k == 0 || (rom[r] == 0 && rom[r + 1] == 0)))) break;
 				full += any;
@@ -781,10 +776,10 @@ namespace banana::pkmn
 		for (size_t a = wildHeaders; a + 20 <= n && r[a] != 0xff; a += 20)
 		{
 			if (r[a] != group || r[a + 1] != num) continue;
-			long info = romPtr(r, n, a + 4 + std::min(method, 3) * 4, 8);
+			long info = ptrAt(r, n, a + 4 + std::min(method, 3) * 4, 8);
 			if (info < 0) return out;
 			int slots = method == 0 ? 12 : method >= 3 ? 10 : 5;
-			long mons = romPtr(r, n, info + 4, 4 * (size_t)slots);
+			long mons = ptrAt(r, n, info + 4, 4 * (size_t)slots);
 			if (mons < 0) return out;
 			// (a rod: its own slots of the fishing table, its chances adding up to 100 as the game rolls them)
 			int from = method == 4 ? 2 : method == 5 ? 5 : 0, to = method == 3 ? 2 : method == 4 ? 5 : slots;
@@ -1267,7 +1262,7 @@ namespace banana::pkmn
 		{
 			if (off < 0 || (size_t)off + 0x1c > n || (off & 3)) return false;
 			// (a hack's map may have no events or no scripts: Gaia's)
-			for (int k = 0; k < 3; k++) if (romPtr(rom, n, (size_t)off + 4 * k) < 0 && (k == 0 || le32(rom + off + 4 * k) != 0)) return false;
+			for (int k = 0; k < 3; k++) if (ptrAt(rom, n, (size_t)off + 4 * k) < 0 && (k == 0 || le32(rom + off + 4 * k) != 0)) return false;
 			uint32_t c = le32(rom + off + 12);
 			return c == 0 || (c >= 0x08000000u && c - 0x08000000u < n);
 		}
@@ -1288,9 +1283,9 @@ namespace banana::pkmn
 		if (maps.empty()) return;
 		auto headerOf = [&](size_t table, int g, int num) -> long
 		{
-			long grp = romPtr(rom, n, table + 4 * (size_t)g);
+			long grp = ptrAt(rom, n, table + 4 * (size_t)g);
 			if (grp < 0) return -1;
-			long h = romPtr(rom, n, (size_t)grp + 4 * (size_t)num, 0x1c);
+			long h = ptrAt(rom, n, (size_t)grp + 4 * (size_t)num, 0x1c);
 			return h >= 0 && mapHeaderAt(rom, n, h) ? h : -1;
 		};
 		// (a hack's wild tables may name a map or two it took out: Gaia's. Then the table that misses fewest, and no
@@ -1304,7 +1299,7 @@ namespace banana::pkmn
 			static const uint8_t F[16] = { 0x03, 0x4b, 0x80, 0x00, 0xc2, 0x58, 0x03, 0x4b, 0x89, 0x00, 0x53, 0x40, 0xc8, 0x58, 0x70, 0x47 };
 			const uint32_t to = le32(rom + 0x5523c);
 			const size_t f = (size_t)(to & ~1u) - 0x08000000u;
-			const long groups = to >= 0x08000000u && f + 24 <= n && !memcmp(rom + f, F, 16) ? romPtr(rom, n, f + 16, 4) : -1;
+			const long groups = to >= 0x08000000u && f + 24 <= n && !memcmp(rom + f, F, 16) ? ptrAt(rom, n, f + 16, 4) : -1;
 			if (groups >= 0)
 			{
 				const uint32_t key = le32(rom + f + 20);
@@ -1317,7 +1312,7 @@ namespace banana::pkmn
 				auto mapAt = [&](int g, int num) -> long
 				{
 					long grp = groupAt(g);
-					long h = grp < 0 ? -1 : romPtr(rom, n, (size_t)grp + 4 * (size_t)num, 0x1c);
+					long h = grp < 0 ? -1 : ptrAt(rom, n, (size_t)grp + 4 * (size_t)num, 0x1c);
 					return h >= 0 && mapHeaderAt(rom, n, h) ? h : -1;
 				};
 				int missed = 0;
@@ -1351,7 +1346,7 @@ namespace banana::pkmn
 		{
 			// a run of group pointers at least as long as the wild tables need
 			int run = 0;
-			while (a + 4 * (size_t)run + 4 <= n && run < 256 && romPtr(rom, n, a + 4 * (size_t)run) >= 0) run++;
+			while (a + 4 * (size_t)run + 4 <= n && run < 256 && ptrAt(rom, n, a + 4 * (size_t)run) >= 0) run++;
 			if (run <= maxGroup) { a += 4 * (size_t)run; continue; }
 			// (group 0 has maps: a pointer just before the table, to something that isn't a group, would otherwise take
 			// the table one group off - FireRed's and LeafGreen's are found so, as every map the wild tables name is
@@ -1372,8 +1367,8 @@ namespace banana::pkmn
 			t.mapHeaders.assign((size_t)run, {});
 			for (int g = 0; g < run; g++)
 			{
-				long grp = romPtr(rom, n, a + 4 * (size_t)g);
-				long next = g + 1 < run ? romPtr(rom, n, a + 4 * (size_t)(g + 1)) : -1;
+				long grp = ptrAt(rom, n, a + 4 * (size_t)g);
+				long next = g + 1 < run ? ptrAt(rom, n, a + 4 * (size_t)(g + 1)) : -1;
 				for (int k = 0; k < 256; k++)
 				{
 					if (next > grp && (size_t)grp + 4 * (size_t)k >= (size_t)next) break;
@@ -1423,7 +1418,7 @@ namespace banana::pkmn
 		if (em >= 0 && (size_t)em + 4 * need <= n)
 		{
 			bool ok = true;
-			for (size_t i = 1; i < need && ok; i++) ok = learnsetAt(rom, n, romPtr(rom, n, (size_t)em + 4 * i, 4), numMoves, true);
+			for (size_t i = 1; i < need && ok; i++) ok = learnsetAt(rom, n, ptrAt(rom, n, (size_t)em + 4 * i, 4), numMoves, true);
 			if (ok) { t.learnsets = em; return; }
 		}
 		for (size_t a = 0; a + 4 * need <= n; a += 4)
@@ -1432,10 +1427,10 @@ namespace banana::pkmn
 			// keeps a table one entry off from matching)
 			bool ok = true;
 			for (size_t i = 0; i <= 40 && i < need && ok; i++)
-				ok = learnsetAt(rom, n, romPtr(rom, n, a + 4 * i, 4), numMoves);
+				ok = learnsetAt(rom, n, ptrAt(rom, n, a + 4 * i, 4), numMoves);
 			if (!ok) continue;
 			for (size_t i = 41; i < need && ok; i++)
-				ok = learnsetAt(rom, n, romPtr(rom, n, a + 4 * i, 4), numMoves);
+				ok = learnsetAt(rom, n, ptrAt(rom, n, a + 4 * i, 4), numMoves);
 			if (ok) { t.learnsets = (long)a; return; }
 		}
 		// a CFRU hack: species 0's list empty, and its species table longer than the lists' (the names of unused
@@ -1443,12 +1438,12 @@ namespace banana::pkmn
 		if (need <= 412) return;
 		for (size_t a = 0; a + 4 * 412 <= n; a += 4)
 		{
-			long z = romPtr(rom, n, a, 2);
+			long z = ptrAt(rom, n, a, 2);
 			if (z < 0 || le16(rom + z) != 0xffff) continue;
-			long b = romPtr(rom, n, a + 4, 2);
+			long b = ptrAt(rom, n, a + 4, 2);
 			if (b < 0 || (le16(rom + b) >> 9) != 1) continue;
 			bool ok = true;
-			for (size_t i = 1; i < 412 && ok; i++) ok = learnsetAt(rom, n, romPtr(rom, n, a + 4 * i, 4), numMoves, true);
+			for (size_t i = 1; i < 412 && ok; i++) ok = learnsetAt(rom, n, ptrAt(rom, n, a + 4 * i, 4), numMoves, true);
 			if (ok) { t.learnsets = (long)a; return; }
 		}
 	}

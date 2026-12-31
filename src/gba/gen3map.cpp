@@ -1,11 +1,10 @@
 // banana-ui: the GBA Pokémon games' region maps (gen3map.h).
 #include "gba/gen3map.h"
+#include "gba/gbarom.h"
 #include <algorithm>
 
 namespace banana::gba
 {
-	static uint32_t le32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
-
 	// a picture's name: Hoenn's one, or FireRed/LeafGreen's Kanto and the Sevii Islands' three
 	static std::string mapName(const nds::Game& g, int picture)
 	{
@@ -14,6 +13,17 @@ namespace banana::gba
 		if (!kanto) return "Hoenn";
 		static const char* const K[] = { "Kanto", "Sevii Islands 1-3", "Sevii Islands 4-5", "Sevii Islands 6-7" };
 		return picture >= 0 && picture < 4 ? K[picture] : "Sevii Islands";
+	}
+
+	void setPicture(nds::RegionMap& m, const pkmn::RomTables::MapImage& im)
+	{
+		m.w = im.w; m.h = im.h; m.cellX = im.cellX; m.cellY = im.cellY;
+		m.rgba.resize((size_t)im.w * im.h);
+		for (size_t i = 0; i < m.rgba.size(); i++)
+		{
+			const uint8_t* p = &im.rgba[i * 4];
+			m.rgba[i] = (uint32_t)p[3] << 24 | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+		}
 	}
 
 	void fillRegionMaps(const pkmn::RomTables& t, const nds::Game& g, nds::RomData& r)
@@ -31,17 +41,7 @@ namespace banana::gba
 			m.gridH = grid.h;
 			m.cells.resize(grid.cells.size());
 			for (size_t i = 0; i < grid.cells.size(); i++) m.cells[i] = grid.cells[i] == t.mapsecNone ? 0xFFFF : grid.cells[i];
-			if (pic >= 0 && pic < (int)t.mapImages.size() && !t.mapImages[pic].rgba.empty())
-			{
-				const auto& im = t.mapImages[pic];
-				m.w = im.w; m.h = im.h; m.cellX = im.cellX; m.cellY = im.cellY;
-				m.rgba.resize((size_t)im.w * im.h);
-				for (size_t i = 0; i < m.rgba.size(); i++)
-				{
-					const uint8_t* p = &im.rgba[i * 4];
-					m.rgba[i] = (uint32_t)p[3] << 24 | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
-				}
-			}
+			if (pic >= 0 && pic < (int)t.mapImages.size() && !t.mapImages[pic].rgba.empty()) setPicture(m, t.mapImages[pic]);
 			else { m.w = grid.w * CELL; m.h = grid.h * CELL; }	// (no picture: the page draws the squares)
 			r.regionMaps.push_back(std::move(m));
 		}

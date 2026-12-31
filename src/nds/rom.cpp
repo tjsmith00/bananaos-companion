@@ -918,12 +918,7 @@ namespace banana::nds
 		{
 			if (f.n < 0x28 || memcmp(f.p, "RLCN", 4) != 0 || memcmp(f.p + 16, "TTLP", 4) != 0) return false;
 			size_t at = 16 + 8 + f.u32(16 + 20), len = f.u32(16 + 16);
-			for (size_t k = 0; k < 16 && at + 2 * k + 2 <= f.n && 2 * k < len; k++)
-			{
-				uint16_t c = f.u16(at + 2 * k);
-				uint32_t r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
-				out[k] = (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
-			}
+			for (size_t k = 0; k < 16 && at + 2 * k + 2 <= f.n && 2 * k < len; k++) out[k] = nitro::rgb555(f.u16(at + 2 * k));
 			return true;
 		}
 

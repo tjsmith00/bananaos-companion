@@ -17,6 +17,7 @@
 // Emerald, FireRed and LeafGreen point at most of these from their ROM header (0x100 on); Ruby and Sapphire don't, so
 // every table is also found by its shape, and each one is checked by its first entries either way.
 #include "gba/gen3rom.h"
+#include "gba/gbarom.h"
 #include "gba/gen3map.h"
 #include "gba/expansion.h"
 #include "gba/hacks.h"
@@ -76,18 +77,6 @@ namespace banana::gba
 			int fairy = -1;				// the Fairy type's id
 		};
 
-		uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
-		uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-
-		// a ROM pointer at rom[at] to len bytes inside the ROM: its offset, -1 not one
-		long ptr(const uint8_t* rom, size_t n, size_t at, size_t len = 1)
-		{
-			if (at + 4 > n) return -1;
-			uint32_t v = le32(rom + at);
-			if (v < 0x08000000u || v - 0x08000000u + len > n) return -1;
-			return (long)(v - 0x08000000u);
-		}
-
 		// each place pattern is found (memmem), until f says true: its offset, -1 none
 		template <class F> long each(const uint8_t* rom, size_t n, const uint8_t* pat, size_t len, F f)
 		{
@@ -114,37 +103,6 @@ namespace banana::gba
 			return o;
 		}
 
-		// the game's text at rom[at] (no more than max bytes) as UTF-8: line breaks as spaces (one after a hyphen
-		// joined), control codes left out, the PK MN and POKéBLOCK ligatures spelled out
-		std::string text(const uint8_t* rom, size_t n, long at, size_t max)
-		{
-			std::string s;
-			if (at < 0) return s;
-			// (the arguments of the FC control codes: pokeemerald's EXT_CTRL_CODE_*)
-			static const uint8_t FC_ARGS[0x19] = { 0, 1, 1, 1, 3, 1, 1, 0, 1, 0, 0, 2, 1, 1, 1, 0, 2, 1, 1, 1, 1, 0, 0, 0, 0 };
-			for (size_t i = 0; (size_t)at + i < n && i < max; i++)
-			{
-				uint8_t b = rom[at + i];
-				if (b == 0xff) break;
-				if (b == 0xfe || b == 0xfa || b == 0xfb)
-				{
-					if (!s.empty() && s.back() != ' ' && s.back() != '-') s += ' ';
-					continue;
-				}
-				if (b == 0xfc)
-				{
-					uint8_t c = (size_t)at + i + 1 < n ? rom[at + i + 1] : 0;
-					i += 1 + (c < sizeof FC_ARGS ? FC_ARGS[c] : 0);
-					continue;
-				}
-				if (b == 0xfd) { i++; continue; }	// (a placeholder: the player's name, ...)
-				static const char* const LIG[7] = { "PK", "MN", "PO", "Ké", "BL", "OC", "K" };
-				if (b >= 0x53 && b <= 0x59) { s += LIG[b - 0x53]; continue; }
-				s += pkmn::decodeText(&b, 1);
-			}
-			while (!s.empty() && s.back() == ' ') s.pop_back();
-			return s;
-		}
 		std::string name(const uint8_t* rom, size_t n, long at, size_t len) { return text(rom, n, at, len); }
 
 		// a fixed-size name: an end within len bytes, and not empty unless allowed
@@ -164,7 +122,7 @@ namespace banana::gba
 			for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i));
 			return each(rom, n, p, 4, [&](size_t a) {
 				if (a % 4 || a + 4 * count > n) return false;
-				for (size_t i = 0; i < count; i++) if (ptr(rom, n, a + 4 * i, 2) < 0) return false;
+				for (size_t i = 0; i < count; i++) if (ptrAt(rom, n, a + 4 * i, 2) < 0) return false;
 				return true;
 			});
 		}
@@ -208,7 +166,7 @@ namespace banana::gba
 		{
 			if (a + 40 > n || rom[a] > 3 || rom[a + 32] < 1 || rom[a + 32] > 6) return false;
 			if (!nameAt(rom, n, a + 4, 12, true)) return false;
-			return ptr(rom, n, a + 36, (rom[a] & 1 ? 16 : 8) * (size_t)rom[a + 32]) >= 0;
+			return ptrAt(rom, n, a + 36, (rom[a] & 1 ? 16 : 8) * (size_t)rom[a + 32]) >= 0;
 		}
 
 		Tables find(const uint8_t* rom, size_t n, bool header, const Src& src = Src())
@@ -219,20 +177,20 @@ namespace banana::gba
 			// base stats: Bulbasaur (45 49 49 45 65 65, Grass/Poison) and Ivysaur after it
 			auto baseOk = [&](long a) { static const uint8_t B[8] = { 45, 49, 49, 45, 65, 65, 12, 3 }, I[6] = { 60, 62, 63, 60, 80, 80 };
 				return a >= 0 && (size_t)a + 28 * 412 <= n && !memcmp(rom + a + 28, B, 8) && !memcmp(rom + a + 56, I, 6); };
-			if (header && baseOk(ptr(rom, n, 0x1bc))) x.base = ptr(rom, n, 0x1bc);
+			if (header && baseOk(ptrAt(rom, n, 0x1bc))) x.base = ptrAt(rom, n, 0x1bc);
 			else { static const uint8_t B[8] = { 45, 49, 49, 45, 65, 65, 12, 3 }; long a = each(rom, n, B, 8, [&](size_t a) { return a >= 28 && baseOk((long)a - 28); }); if (a >= 0) x.base = a - 28; }
 			// moves: Pound (40, Normal, 100 %, 35 PP), Karate Chop (50, Fighting, 100, 25), Double Slap (15, Normal, 85, 10)
 			auto movesOk = [&](long a) { static const uint8_t M[3][4] = { { 40, 0, 100, 35 }, { 50, 1, 100, 25 }, { 15, 0, 85, 10 } };
 				if (a < 0 || (size_t)a + 12 * 355 > n) return false;
 				for (int i = 0; i < (src.hack ? 1 : 3); i++) if (memcmp(rom + a + 12 * (i + 1) + 1, M[i], 4)) return false;	// (a hack: Pound's alone)
 				return true; };
-			if (header && movesOk(ptr(rom, n, 0x1cc))) x.moves = ptr(rom, n, 0x1cc);
+			if (header && movesOk(ptrAt(rom, n, 0x1cc))) x.moves = ptrAt(rom, n, 0x1cc);
 			else { static const uint8_t P[5] = { 0, 40, 0, 100, 35 }; long a = each(rom, n, P, 5, [&](size_t a) { return a >= 12 && movesOk((long)a - 12); }); if (a >= 0) x.moves = a - 12; }
 			// items: "????????" first, each with its own index at 14
 			auto itemsOk = [&](long a) { if (a < 0 || (size_t)a + 44 * 3 > n) return false;
 				for (int i = 0; i < 3; i++) if (le16(rom + a + 44 * i + 14) != i) return false;
 				return true; };
-			if (header && itemsOk(ptr(rom, n, 0x1c8))) x.items = ptr(rom, n, 0x1c8);
+			if (header && itemsOk(ptrAt(rom, n, 0x1c8))) x.items = ptrAt(rom, n, 0x1c8);
 			else { static const uint8_t Q[9] = { 0xac, 0xac, 0xac, 0xac, 0xac, 0xac, 0xac, 0xac, 0xff }; x.items = each(rom, n, Q, 9, [&](size_t a) { return itemsOk((long)a); }); }
 			// evolutions: none for species 0, Bulbasaur's (level 16 into Ivysaur, 2), Ivysaur's (32, Venusaur)
 			{
@@ -287,12 +245,12 @@ namespace banana::gba
 			x.moveDesc = textTable(rom, n, { "Pounds the foe with", "A physical attack\ndelivered with a" }, 354);
 			{
 				long e = em(pkmn::EmTable::MOVE_DESC);
-				if (e >= 0 && ptr(rom, n, (size_t)e) >= 0) x.moveDesc = e;
+				if (e >= 0 && ptrAt(rom, n, (size_t)e) >= 0) x.moveDesc = e;
 				// (a hack with more moves keeps a longer table beside its base game's: of those pointing at Pound's, the
 				// longest run of pointers)
 				if (src.hack && x.moveDesc >= 0)
 				{
-					auto run = [&](size_t a) { size_t k = 0; while (ptr(rom, n, a + 4 * k) >= 0) k++; return k; };
+					auto run = [&](size_t a) { size_t k = 0; while (ptrAt(rom, n, a + 4 * k) >= 0) k++; return k; };
 					const uint32_t first = le32(rom + x.moveDesc);
 					uint8_t pat[4] = { (uint8_t)first, (uint8_t)(first >> 8), (uint8_t)(first >> 16), (uint8_t)(first >> 24) };
 					size_t best = run((size_t)x.moveDesc);
@@ -306,10 +264,10 @@ namespace banana::gba
 			if (src.cfru && n > 0x43c70 && rom[0xbc] == 0)
 			{
 				// level-up lists: Bulbasaur's begins with Tackle at 1; twenty species' lists end within 80 entries, levels 0-101
-				const long ls = ptr(rom, n, 0x3ea7c, 4 * 412);
+				const long ls = ptrAt(rom, n, 0x3ea7c, 4 * 412);
 				auto list3 = [&](long tab, int sp) -> bool
 				{
-					long a = ptr(rom, n, (size_t)tab + 4 * sp, 3);
+					long a = ptrAt(rom, n, (size_t)tab + 4 * sp, 3);
 					for (int k = 0; a >= 0 && k < 80 && (size_t)a + 3 * k + 3 <= n; k++)
 					{
 						const uint8_t lv = rom[a + 3 * k + 2];
@@ -320,10 +278,10 @@ namespace banana::gba
 				};
 				bool ok = ls >= 0;
 				for (int sp = 1; ok && sp <= 20; sp++) ok = list3(ls, sp);
-				if (ok) { const long b = ptr(rom, n, (size_t)ls + 4, 3); ok = b >= 0 && le16(rom + b) == 33 && rom[b + 2] == 1; }
+				if (ok) { const long b = ptrAt(rom, n, (size_t)ls + 4, 3); ok = b >= 0 && le16(rom + b) == 33 && rom[b + 2] == 1; }
 				if (ok) x.learn3 = ls;
 				// TM/HM bits: species 0 none, Mew all of the first 120
-				const long tc = ptr(rom, n, 0x43c68, 16 * 412);
+				const long tc = ptrAt(rom, n, 0x43c68, 16 * 412);
 				static const uint8_t Z16[16] = {};
 				bool all = tc >= 0 && !memcmp(rom + tc, Z16, 16);
 				for (int i = 0; all && i < 15; i++) all = rom[tc + 16 * 151 + i] == 0xff;
@@ -343,10 +301,10 @@ namespace banana::gba
 				}
 			}
 			x.abilityDesc = textTable(rom, n, { "No special ability." }, 78);
-			if (src.hack && header && ptr(rom, n, 0x1c4, 4 * 78) >= 0 && ptr(rom, n, (size_t)ptr(rom, n, 0x1c4)) >= 0) x.abilityDesc = ptr(rom, n, 0x1c4);
+			if (src.hack && header && ptrAt(rom, n, 0x1c4, 4 * 78) >= 0 && ptrAt(rom, n, (size_t)ptrAt(rom, n, 0x1c4)) >= 0) x.abilityDesc = ptrAt(rom, n, 0x1c4);
 			{
 				long e = em(pkmn::EmTable::NATURE_NAMES);	// (a patched Emerald's may be renamed: Golden Glazed's "HARDY(Neutral)")
-				if (e >= 0 && ptr(rom, n, (size_t)e + 4 * 24) >= 0) x.natures = e;
+				if (e >= 0 && ptrAt(rom, n, (size_t)e + 4 * 24) >= 0) x.natures = e;
 			}
 			for (const char* w : { "HARDY", "Hardy" })	// (a CFRU hack's in mixed case)
 			{
@@ -407,15 +365,15 @@ namespace banana::gba
 			}
 			// the front pictures and their palettes: entries {pointer, size, tag}
 			auto picsOk = [&](long a) { if (a < 0 || (size_t)a + 8 * 440 > n) return false;
-				for (int i = 1; i < 252; i++) if (le16(rom + a + 8 * i + 6) != i || le16(rom + a + 8 * i + 4) != 0x800 || ptr(rom, n, a + 8 * i) < 0) return false;
+				for (int i = 1; i < 252; i++) if (le16(rom + a + 8 * i + 6) != i || le16(rom + a + 8 * i + 4) != 0x800 || ptrAt(rom, n, a + 8 * i) < 0) return false;
 				return true; };
 			auto palsOk = [&](long a, int add) { if (a < 0 || (size_t)a + 8 * 440 > n) return false;
-				for (int i = 1; i < 252; i++) if (le16(rom + a + 8 * i + 4) != i + add || le16(rom + a + 8 * i + 6) != 0 || ptr(rom, n, a + 8 * i) < 0) return false;
+				for (int i = 1; i < 252; i++) if (le16(rom + a + 8 * i + 4) != i + add || le16(rom + a + 8 * i + 6) != 0 || ptrAt(rom, n, a + 8 * i) < 0) return false;
 				return true; };
 			// (a CFRU hack tags the shiny palettes species + 1024)
-			if (src.cfru && header && ptr(rom, n, 0x134, 16) >= 0) x.shinyTag = le16(rom + ptr(rom, n, 0x134) + 8 + 4) - 1;
-			if (header && picsOk(ptr(rom, n, 0x128)) && palsOk(ptr(rom, n, 0x130), 0) && palsOk(ptr(rom, n, 0x134), x.shinyTag))
-			{ x.front = ptr(rom, n, 0x128); x.pals = ptr(rom, n, 0x130); x.shiny = ptr(rom, n, 0x134); }
+			if (src.cfru && header && ptrAt(rom, n, 0x134, 16) >= 0) x.shinyTag = le16(rom + ptrAt(rom, n, 0x134) + 8 + 4) - 1;
+			if (header && picsOk(ptrAt(rom, n, 0x128)) && palsOk(ptrAt(rom, n, 0x130), 0) && palsOk(ptrAt(rom, n, 0x134), x.shinyTag))
+			{ x.front = ptrAt(rom, n, 0x128); x.pals = ptrAt(rom, n, 0x130); x.shiny = ptrAt(rom, n, 0x134); }
 			else
 			{
 				// (the first such table is the front pictures' - the back pictures' follows it - then the palettes)
@@ -447,15 +405,10 @@ namespace banana::gba
 			{
 				const uint8_t* r = rom->data();
 				size_t n = rom->size();
-				long p = ptr(r, n, (size_t)table + 8 * i, 4);
+				long p = ptrAt(r, n, (size_t)table + 8 * i, 4);
 				std::vector<uint8_t> c;
 				if (p < 0 || !pkmn::lz77(r, n, (size_t)p, c, 128) || c.size() < 32) return false;	// (Castform: four, one a form)
-				for (int k = 0; k < 16; k++)
-				{
-					uint16_t v = le16(c.data() + 2 * k);
-					auto f = [](int x) { return (uint32_t)(x << 3 | x >> 2); };
-					out[k] = f(v & 31) << 16 | f(v >> 5 & 31) << 8 | f(v >> 10 & 31);
-				}
+				for (int k = 0; k < 16; k++) out[k] = nitro::rgb555(le16(c.data() + 2 * k));
 				return true;
 			}
 
@@ -476,7 +429,7 @@ namespace banana::gba
 				if (it != sprites.end()) return it->second;
 				const uint8_t* r = rom->data();
 				size_t n = rom->size();
-				long p = ptr(r, n, (size_t)tab.front + 8 * pic, 4);
+				long p = ptrAt(r, n, (size_t)tab.front + 8 * pic, 4);
 				std::vector<uint8_t> px;
 				auto s = std::make_shared<Sprite>();
 				if (p < 0 || !pkmn::lz77(r, n, (size_t)p, px, 0x2000) || px.size() < 0x800) return nullptr;
@@ -484,16 +437,7 @@ namespace banana::gba
 				if (!palette(tab.pals, sp, s->normal) || !palette(tab.shiny, sp, s->shiny)) return nullptr;
 				if (px.size() > 0x800 && px.size() < 0x1000) px.resize(0x800);	// (a hack's picture with some bytes more)
 				s->w = s->h = 64;
-				for (size_t f = 0; f * 0x800 + 0x800 <= px.size(); f++)
-				{
-					std::vector<uint8_t> fr(64 * 64);
-					const uint8_t* d = px.data() + f * 0x800;
-					for (int t = 0; t < 64; t++)
-						for (int y = 0; y < 8; y++)
-							for (int x = 0; x < 8; x++)
-								fr[(size_t)((t / 8 * 8 + y) * 64 + t % 8 * 8 + x)] = (uint8_t)(d[t * 32 + y * 4 + x / 2] >> (4 * (x & 1)) & 15);
-					s->frames.push_back(std::move(fr));
-				}
+				s->frames = picFrames(px, 2);
 				// Deoxys: its normal form, then the one this game shows (FireRed Attack, LeafGreen Defense, Emerald Speed),
 				// which is the still. Else Emerald's two frames, played as the DS companion plays Gen IV's: the still a
 				// second, then a quick twitch
@@ -625,7 +569,7 @@ namespace banana::gba
 				for (auto& d : HACK_DEX) if (!strcmp(d.key, h->key)) g.dexSize = d.dexSize;
 				g.modern = h->engine == Engine::CFRU || h->engine == Engine::EXPANSION || (h->engine == Engine::BINARY && fairyAt9(rom, n));
 				// (a patched FireRed with the Fairy type at CFRU's 23 in its base stats: Gaia)
-				long bs = ptr(rom, n, 0x1bc, 28 * 412);
+				long bs = ptrAt(rom, n, 0x1bc, 28 * 412);
 				for (int i = 1; !g.modern && bs >= 0 && i < 412; i++) g.modern = rom[bs + 28 * i + 6] == 23 || rom[bs + 28 * i + 7] == 23;
 				hash();
 				return g;
@@ -637,7 +581,7 @@ namespace banana::gba
 		if (g.id != GameId::RUBY && g.id != GameId::SAPPHIRE)
 		{
 			int maj, min, pat;
-			long sp = ptr(rom, n, 0x144), mv = ptr(rom, n, 0x148), bs = ptr(rom, n, 0x1bc, 28 * 412);
+			long sp = ptrAt(rom, n, 0x144), mv = ptrAt(rom, n, 0x148), bs = ptrAt(rom, n, 0x1bc, 28 * 412);
 			bool hack = expansionVersion(rom, n, maj, min, pat) || sp < 0 || mv < 0 || bs < 0 || mv - sp != 412 * 11;
 			for (int i = 0; !hack && i < 412; i++) hack = rom[bs + 28 * i + 6] > 17 || rom[bs + 28 * i + 7] > 17;
 			if (hack) { g.id = GameId::NONE; return g; }
@@ -669,7 +613,7 @@ namespace banana::gba
 		// a hack's species name (the ROM's own bytes: a Glazed release writes its Mega Evolutions with the symbol 0x57)
 		std::string speciesName(const uint8_t* rom, size_t n, const pkmn::RomTables& t, uint16_t s)
 		{
-			long sp = ptr(rom, n, 0x144, 11 * ((size_t)s + 1));
+			long sp = ptrAt(rom, n, 0x144, 11 * ((size_t)s + 1));
 			if (sp >= 0 && rom[sp + 11 * s] == 0x57) return "Mega " + nameCase(name(rom, n, sp + 11 * (long)s + 1, 10));
 			return s < t.species.size() ? t.species[s] : "";
 		}
@@ -856,7 +800,7 @@ namespace banana::gba
 			if (src.hack && !it.name.empty()) continue;		// (two of a hack's items by one name: the first)
 			it.name = name(rom, n, (long)a, 14);
 			it.price = le16(rom + a + 16);
-			it.description = text(rom, n, ptr(rom, n, a + 20), 200);
+			it.description = text(rom, n, ptrAt(rom, n, a + 20), 200);
 			if (src.hack) it.pocket = itemPocket[i];
 			else if ((size_t)i < NUM_ITEMS3) it.pocket = ITEMS[i].pocket;
 			else it.pocket = pocketOf(rom[a + 26]);
@@ -887,17 +831,17 @@ namespace banana::gba
 			// (Gen III: the category by the type - Normal to Steel physical, Fire to Dark special; no damage: status)
 			if (split) d.cat = e[10] == 0 ? MoveCategory::PHYSICAL : e[10] == 1 ? MoveCategory::SPECIAL : MoveCategory::STATUS;
 			else d.cat = d.power == 0 ? MoveCategory::STATUS : e[2] < 9 ? MoveCategory::PHYSICAL : MoveCategory::SPECIAL;
-			if (x.moveDesc >= 0 && (size_t)m <= x.moveDescs) d.description = text(rom, n, ptr(rom, n, (size_t)x.moveDesc + 4 * (m - 1)), 200);
+			if (x.moveDesc >= 0 && (size_t)m <= x.moveDescs) d.description = text(rom, n, ptrAt(rom, n, (size_t)x.moveDesc + 4 * (m - 1)), 200);
 		}
 
 		// abilities, natures
 		out->abilities = t.abilities;
 		out->abilityText.resize(out->abilities.size());
 		for (size_t i = 0; x.abilityDesc >= 0 && i < out->abilities.size() && (src.hack || i < 78); i++)
-			out->abilityText[i] = text(rom, n, ptr(rom, n, (size_t)x.abilityDesc + 4 * i), 200);
+			out->abilityText[i] = text(rom, n, ptrAt(rom, n, (size_t)x.abilityDesc + 4 * i), 200);
 		for (int i = 0; x.natures >= 0 && i < 25; i++)
 		{
-			std::string nm = name(rom, n, ptr(rom, n, (size_t)x.natures + 4 * i), src.hack ? 32 : 16);
+			std::string nm = name(rom, n, ptrAt(rom, n, (size_t)x.natures + 4 * i), src.hack ? 32 : 16);
 			if (src.hack && nm.find('(') != std::string::npos) nm.erase(nm.find('('));	// (its stats after the name: left out)
 			out->natures.push_back(nm);
 		}
@@ -933,10 +877,10 @@ namespace banana::gba
 				{
 					sp.category = name(rom, n, (long)a, 12);
 					sp.height = le16(rom + a + 12); sp.weight = le16(rom + a + 14);
-					sp.dexText = text(rom, n, ptr(rom, n, a + 16), 400);
+					sp.dexText = text(rom, n, ptrAt(rom, n, a + 16), 400);
 					if (t.dexStride >= 36 && !src.hack)
 					{
-						std::string p2 = text(rom, n, ptr(rom, n, a + 20), 400);
+						std::string p2 = text(rom, n, ptrAt(rom, n, a + 20), 400);
 						if (!p2.empty()) sp.dexText += (sp.dexText.empty() ? "" : " ") + p2;
 					}
 				}
@@ -944,7 +888,7 @@ namespace banana::gba
 			// level-up moves: (move | level << 9), 0xffff at the end (a hack's: in any order - sorted here -, level 0 on
 			// evolving, a filler of no move at 101)
 			// (CFRU's expanded moves: 3-byte entries, move then level, level 0xff at the end)
-			const long l3 = x.learn3 < 0 ? -1 : ptr(rom, n, (size_t)x.learn3 + 4 * s, 3);
+			const long l3 = x.learn3 < 0 ? -1 : ptrAt(rom, n, (size_t)x.learn3 + 4 * s, 3);
 			for (int k = 0; l3 >= 0 && k < 80 && (size_t)l3 + 3 * k + 3 <= n; k++)
 			{
 				const uint16_t mv = le16(rom + l3 + 3 * k);
@@ -952,7 +896,7 @@ namespace banana::gba
 				if (lv == 0xff) break;
 				if (mv && lv <= 100) sp.learnset.push_back({ lv, mv });
 			}
-			long l = t.learnsets < 0 || x.learn3 >= 0 ? -1 : ptr(rom, n, (size_t)t.learnsets + 4 * s, 2);
+			long l = t.learnsets < 0 || x.learn3 >= 0 ? -1 : ptrAt(rom, n, (size_t)t.learnsets + 4 * s, 2);
 			for (int k = 0; l >= 0 && k < 64 && (size_t)l + 2 * k + 2 <= n; k++)
 			{
 				uint16_t e = le16(rom + l + 2 * k);
@@ -1077,7 +1021,7 @@ namespace banana::gba
 			tr.name = name(rom, n, (long)a + 4, 12);
 			tr.doubleBattle = le32(rom + a + 24) != 0;
 			const int size = rom[a + 32], stride = flags & 1 ? 16 : 8;
-			long p = ptr(rom, n, a + 36, (size_t)stride * size);
+			long p = ptrAt(rom, n, a + 36, (size_t)stride * size);
 			for (int k = 0; p >= 0 && k < size; k++)
 			{
 				const uint8_t* e = rom + p + stride * k;

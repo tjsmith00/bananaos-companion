@@ -1,5 +1,7 @@
 // banana-ui: GBA Pokémon ROM hacks built from pokeemerald-expansion (expansion.h).
 #include "gba/expansion.h"
+#include "gba/gbarom.h"
+#include "gba/gen3map.h"
 #include "gba/gen3rom.h"
 #include "nds/nitro.h"
 #include "nds/rom.h"
@@ -20,17 +22,6 @@ namespace banana::gba
 
 	namespace
 	{
-		uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
-		uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-
-		// a ROM pointer at rom[at] to len bytes inside the ROM: its offset, -1 not one
-		long ptrAt(const uint8_t* rom, size_t n, size_t at, size_t len = 1)
-		{
-			if (at + 4 > n) return -1;
-			uint32_t v = le32(rom + at);
-			if (v < 0x08000000u || (size_t)(v - 0x08000000u) + len > n) return -1;
-			return (long)(v - 0x08000000u);
-		}
 		// a table of records that is all in the ROM: one cut short, or a damaged one, may say it has more than the file does
 		bool holds(size_t n, long at, int stride, int count) { return at >= 0 && stride > 0 && count >= 0 && (size_t)at + (size_t)stride * (size_t)count <= n; }
 		uint32_t u32At(const uint8_t* rom, size_t n, size_t at) { return at + 4 <= n ? le32(rom + at) : 0; }
@@ -55,34 +46,6 @@ namespace banana::gba
 		}
 		bool isName(const uint8_t* rom, size_t n, long at, size_t max) { return isText(rom, n, at, max, false, 1); }
 
-		std::string text(const uint8_t* rom, size_t n, long at, size_t max)
-		{
-			std::string s;
-			if (at < 0) return s;
-			static const uint8_t FC_ARGS[0x19] = { 0, 1, 1, 1, 3, 1, 1, 0, 1, 0, 0, 2, 1, 1, 1, 0, 2, 1, 1, 1, 1, 0, 0, 0, 0 };
-			for (size_t i = 0; (size_t)at + i < n && i < max; i++)
-			{
-				uint8_t b = rom[at + i];
-				if (b == 0xff) break;
-				if (b == 0xfe || b == 0xfa || b == 0xfb)
-				{
-					if (!s.empty() && s.back() != ' ' && s.back() != '-') s += ' ';
-					continue;
-				}
-				if (b == 0xfc)
-				{
-					uint8_t c = (size_t)at + i + 1 < n ? rom[at + i + 1] : 0;
-					i += 1 + (c < sizeof FC_ARGS ? FC_ARGS[c] : 0);
-					continue;
-				}
-				if (b == 0xfd) { i++; continue; }
-				static const char* const LIG[7] = { "PK", "MN", "PO", "Ké", "BL", "OC", "K" };
-				if (b >= 0x53 && b <= 0x59) { s += LIG[b - 0x53]; continue; }
-				s += pkmn::decodeText(&b, 1);
-			}
-			while (!s.empty() && s.back() == ' ') s.pop_back();
-			return s;
-		}
 		// a name the ROM keeps in capitals ("BULBASAUR") as the DS games write it; one in mixed case as it is
 		std::string niceName(const std::string& s)
 		{
@@ -1413,12 +1376,7 @@ namespace banana::gba
 				const uint8_t* src = r + p;
 				if (r[p] == 0x10 && pkmn::lz77(r, n, (size_t)p, c, 512) && c.size() >= 32) src = c.data();
 				else if ((size_t)p + 32 > n) return false;
-				for (int k = 0; k < 16; k++)
-				{
-					uint16_t v = le16(src + 2 * k);
-					auto f = [](int x) { return (uint32_t)(x << 3 | x >> 2); };
-					out[k] = f(v & 31) << 16 | f(v >> 5 & 31) << 8 | f(v >> 10 & 31);
-				}
+				for (int k = 0; k < 16; k++) out[k] = nitro::rgb555(le16(src + 2 * k));
 				return true;
 			}
 			std::shared_ptr<const Sprite> sprite(uint16_t index, bool, uint8_t form) const override
@@ -1443,16 +1401,7 @@ namespace banana::gba
 					!palette(ptrAt(r, n, rec + L->spPal, 4), sp->normal) || !palette(ptrAt(r, n, rec + L->spShiny, 4), sp->shiny))
 				{ sprites[s] = nullptr; return nullptr; }
 				sp->w = sp->h = 64;
-				for (size_t f = 0; f < 2 && f * 0x800 + 0x800 <= px.size(); f++)
-				{
-					std::vector<uint8_t> fr(64 * 64);
-					const uint8_t* d = px.data() + f * 0x800;
-					for (int t = 0; t < 64; t++)
-						for (int y = 0; y < 8; y++)
-							for (int x = 0; x < 8; x++)
-								fr[(size_t)((t / 8 * 8 + y) * 64 + t % 8 * 8 + x)] = (uint8_t)(d[t * 32 + y * 4 + x / 2] >> (4 * (x & 1)) & 15);
-					sp->frames.push_back(std::move(fr));
-				}
+				sp->frames = picFrames(px, 2);
 				if (sp->frames.size() >= 2 && sp->frames[1] != sp->frames[0]) sp->anim = { { 0, 1000 }, { 1, 250 }, { 0, 250 }, { 1, 250 } };
 				else sp->frames.resize(1);
 				sprites[s] = sp;
@@ -1663,17 +1612,7 @@ namespace banana::gba
 					const uint8_t* e = entry(i);
 					for (int y = e[1]; y < e[1] + e[3]; y++) for (int x = e[0]; x < e[0] + e[2]; x++) m.cells[(size_t)y * m.gridW + x] = (uint16_t)i;
 				}
-			if (picture)
-			{
-				const auto& im = t.mapImages[0];
-				m.w = im.w; m.h = im.h; m.cellX = im.cellX; m.cellY = im.cellY;
-				m.rgba.resize((size_t)im.w * im.h);
-				for (size_t i = 0; i < m.rgba.size(); i++)
-				{
-					const uint8_t* p = &im.rgba[i * 4];
-					m.rgba[i] = (uint32_t)p[3] << 24 | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
-				}
-			}
+			if (picture) setPicture(m, t.mapImages[0]);
 			else
 			{
 				m.cellX = -x0 * m.cell; m.cellY = -y0 * m.cell;
