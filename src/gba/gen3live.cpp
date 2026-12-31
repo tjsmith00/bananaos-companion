@@ -103,7 +103,7 @@ namespace banana::gba
 			b.ours[0] = battler(s.lead, t, rom, item, species);
 			for (size_t i = 0; i < s.foes.size() && i < 2; i++) b.foes[i] = battler(s.foes[i], t, rom, item, species);
 			for (const auto& m : s.foeParty) b.foeParty.push_back(toMon(m, t, rom, item, true, species));
-			b.turn = 1;		// (not read: the logic's turn-counting balls take the first turn)
+			// (b.turn stays 0, not known: the GBA games' isn't read, and the page said "turn 1" all through a battle)
 		}
 		if (s.group >= 0 && s.num >= 0) l->zone = (uint16_t)(s.group << 8 | s.num);
 		l->mapX = (uint16_t)s.x;
