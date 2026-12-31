@@ -123,7 +123,10 @@ Kind kindOf(const std::string& system, const std::string& rom)
 	if (system == "nds")
 	{
 		uint8_t h[0x200] = {};
-		return nds::romHeader(rom, h) && (nds::detectGame(h, sizeof h).id != nds::GameId::NONE || nds::maybeRomHack(h, sizeof h)) ? Kind::POKEMON : Kind::NONE;
+		if (!nds::romHeader(rom, h)) return Kind::NONE;
+		// (HeartGold or SoulSilver in a language not checked, French say: only as an hg-engine hack. The game itself was
+		// taken too, then couldn't be read, so it had no pages at all instead of BananaOS's)
+		return nds::detectGame(h, sizeof h).id != nds::GameId::NONE || (nds::maybeRomHack(h, sizeof h) && nds::hgEngineRom(rom)) ? Kind::POKEMON : Kind::NONE;
 	}
 	if (system != "gba") return Kind::NONE;
 	if (pkmn::Companion::knows(rom)) return Kind::POKEMON;

@@ -1,11 +1,13 @@
 // banana-ui: one DS Pokémon game's companion while it runs (session.h).
 #include "nds/session.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <set>
 #include <sstream>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <chrono>
 #include <ctime>
 
@@ -74,8 +76,9 @@ namespace banana::nds
 					if (!f.empty())
 					{
 						mkdir(dir.c_str(), 0755);
-						{ std::ofstream o(f + ".tmp"); o << "# where the DS Pokémon companion found this game's data in RAM\n" << rr.anchors(); }
-						rename((f + ".tmp").c_str(), f.c_str());
+						bool ok;
+						{ std::ofstream o(f + ".tmp"); o << "# where the DS Pokémon companion found this game's data in RAM\n" << rr.anchors(); ok = (bool)o.flush(); }
+						if (ok) rename((f + ".tmp").c_str(), f.c_str()); else unlink((f + ".tmp").c_str());
 					}
 					fprintf(stderr, "banana-ui: nds companion: RAM: the save at %08x (pointer %08x), battle copies %+d: kept for the next start\n",
 						rr.saveBase(), rr.savePointer(), (int)rr.battleOffset());
@@ -128,18 +131,46 @@ namespace banana::nds
 			for (auto& m : c->battle.foeParty) fix(m);
 			l = c;
 		}
+		// (Gen V's battle keeps no types with its Pokémon, ram.cpp: their species' then. The advice filled them in for
+		// itself, but the Battle page draws these: it showed no types, and Matchups was empty)
+		auto untyped = [&](const Battler& b) { return b.present && b.types[0] == NO_TYPE && b.mon.species && b.mon.species < rom->species.size(); };
+		const Battle& bt = l->battle;
+		if (untyped(bt.ours[0]) || untyped(bt.ours[1]) || untyped(bt.foes[0]) || untyped(bt.foes[1]))
+		{
+			auto c = std::make_shared<Live>(*l);
+			for (Battler* b : { &c->battle.ours[0], &c->battle.ours[1], &c->battle.foes[0], &c->battle.foes[1] })
+				if (untyped(*b)) for (int k = 0; k < 2; k++) b->types[k] = rom->species[b->mon.species].types[k];
+			l = c;
+		}
 		cur = l;
 		// (the playthrough named by its trainer: not before the trainer id is read)
-		if (file.empty() && l->valid && l->trainerKnown)
+		bool ours = l->trainerKnown;
+		if (l->valid && l->trainerKnown)
 		{
 			char b[96];
 			snprintf(b, sizeof b, "/%s-%05u-%05u.tsv", rom->game.code.c_str(), l->tid, l->sid);
-			file = dir + b;
-			load();
-			// the Settings row wins over what the card kept for this playthrough (load() read the card's value)
-			if (challengeWanted >= 0 && jr->challenge != (challengeWanted == 1)) { jr->challenge = challengeWanted == 1; dirty = true; }
+			// (another trainer's save in the same run - a new game, a state - went on in the first one's file. No trainer id
+			// at all is the game starting over, its save not in memory yet: not a playthrough)
+			if (dir + b != file && (file.empty() || l->tid || l->sid))
+			{
+				if (!file.empty())
+				{
+					if (dirty) save();
+					dirty = false;
+					*jr = Journey();
+					st.seen.clear();
+					prev = nullptr;
+					lastWild = -1000;
+					missedRoute = -1;
+				}
+				file = dir + b;
+				load();
+				// the Settings row wins over what the card kept for this playthrough (load() read the card's value)
+				if (challengeWanted >= 0 && jr->challenge != (challengeWanted == 1)) { jr->challenge = challengeWanted == 1; dirty = true; }
+			}
+			ours = dir + b == file;
 		}
-		if (l->trainerKnown) track(*l, wall);
+		if (ours) track(*l, wall);
 		else prev = cur;	// (nothing compared against a reading with no trainer: the next is a baseline)
 		adv = std::make_shared<const Advice>(computeAdvice(*rom, *l, guide.get(), st));
 		if (dirty && now - savedAt > 5000) { save(); savedAt = now; }
@@ -208,6 +239,18 @@ namespace banana::nds
 		for (size_t i = 0; firstCatch && i < l.dexCaught.size() * 8; i++)
 			newCatches += bit(l.dexCaught, (int)i) && !bit(was->dexCaught, (int)i);
 		const bool loaded = newCatches >= 6 || newBadges >= 3;
+		// challenge mode: a catch of this species here is its route's - of one still open, or of the last battle's, taken
+		// for a miss before the catch showed (the Pokédex entry and the party can come after the battle's end)
+		auto caughtHere = [&](uint16_t s)
+		{
+			for (size_t i = 0; jr->challenge && i < jr->routes.size(); i++)
+			{
+				RouteRecord& r = jr->routes[i];
+				if (r.species != s || !(r.outcome == RouteRecord::OPEN || (int)i == missedRoute) || !sameArea(rom.get(), r.zone, l.zone)) continue;
+				r.outcome = RouteRecord::CAUGHT;
+				dirty = true;
+			}
+		};
 		for (int b = 0; b < 16 && !loaded; b++)
 			if ((l.badges >> b & 1) && !(was->badges >> b & 1)) add(LogKind::BADGE, 0, "Badge " + std::to_string(b + 1));
 		for (size_t i = 0; firstCatch && !loaded && i < l.dexCaught.size() * 8; i++)
@@ -217,9 +260,11 @@ namespace banana::nds
 				LogKind k;
 				if (!newEntryKind(*was, l, s, recentWild, k)) continue;
 				add(k, s, (k == LogKind::CATCH ? "Caught " : "Received ") + name(*rom, s));
-				if (jr->challenge && k == LogKind::CATCH)
-					for (auto& r : jr->routes) if (sameArea(rom.get(), r.zone, l.zone) && r.species == s && r.outcome == RouteRecord::OPEN) r.outcome = RouteRecord::CAUGHT;
+				if (k == LogKind::CATCH) caughtHere(s);
 			}
+		// (one of a species caught before brings no new entry: it is the party that shows it. Its route stayed open for good)
+		for (auto& m : l.party)
+			if (recentWild && !loaded && m.pid && !m.egg && std::none_of(was->party.begin(), was->party.end(), [&](const Mon& o) { return o.pid == m.pid; })) caughtHere(m.species);
 		for (auto& m : l.party)
 			for (auto& o : was->party)
 				if (m.pid == o.pid && m.pid)
@@ -239,13 +284,23 @@ namespace banana::nds
 		const bool wasWild = was->battle.kind == BattleKind::WILD || was->battle.kind == BattleKind::DOUBLE_WILD;
 		if (jr->challenge && wild && !wasWild && l.battle.foes[0].present && l.zone)
 		{
+			missedRoute = -1;
 			bool have = false;
 			for (auto& r : jr->routes) have |= sameArea(rom.get(), r.zone, l.zone);
 			if (!have) { jr->routes.push_back({ l.zone, l.battle.foes[0].mon.species, RouteRecord::OPEN }); dirty = true; }
 		}
 		if (jr->challenge && wasWild && !wild)
-			for (auto& r : jr->routes)
-				if (sameArea(rom.get(), r.zone, was->zone) && r.outcome == RouteRecord::OPEN && !bit(l.dexCaught, r.species - 1)) { r.outcome = RouteRecord::MISSED; dirty = true; }
+			for (size_t i = 0; i < jr->routes.size(); i++)
+			{
+				RouteRecord& r = jr->routes[i];
+				if (r.outcome != RouteRecord::OPEN || !sameArea(rom.get(), r.zone, was->zone)) continue;
+				// (a full party's catch goes to a box, which isn't read: of a species caught before nothing tells then, unless
+				// the wild one had fainted. Left open)
+				if (bit(l.dexCaught, r.species - 1) && was->party.size() >= 6 && was->battle.foes[0].mon.hp > 0) continue;
+				r.outcome = RouteRecord::MISSED;
+				missedRoute = (int)i;
+				dirty = true;
+			}
 	}
 
 	// ---- the card file: tab-separated lines ---------------------------------------------------------------------
@@ -295,7 +350,8 @@ namespace banana::nds
 			for (auto& e : jr->log) f << "log\t" << (int)e.kind << "\t" << e.playSeconds << "\t" << e.when << "\t" << e.species << "\t" << e.zone << "\t" << clean(e.text) << "\n";
 			for (auto& r : jr->routes) f << "route\t" << r.zone << "\t" << r.species << "\t" << (int)r.outcome << "\n";
 			for (auto& m : jr->lost) f << "lost\t" << m.pid << "\t" << m.species << "\t" << (int)m.level << "\t" << clean(m.nick) << "\n";
-			if (!f) return;
+			f.flush();	// (a full card shows only when it is written: the part that fitted took the good file's place)
+			if (!f) { unlink(tmp.c_str()); return; }
 		}
 		if (rename(tmp.c_str(), file.c_str()) == 0) dirty = false;
 	}

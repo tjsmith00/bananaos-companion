@@ -62,6 +62,7 @@ int main()
 	CHECK(l->battle.ours[0].present && l->battle.ours[0].types[0] == nds::GRASS && l->battle.ours[0].mon.species == 252);
 	CHECK(l->battle.foes[0].present && l->battle.foes[0].types[0] == nds::ELECTRIC && l->battle.foes[0].mon.ability == 9);
 	CHECK(!l->battle.foes[1].present);
+	CHECK(l->battle.turn == 0);		// (not read: the page says no turn then)
 	s.trainerBattle = true; s.doubles = true;
 	CHECK(gba::toLive(s, &t, &rom, item)->battle.kind == nds::BattleKind::DOUBLE_TRAINER);
 	if (fails) { fprintf(stderr, "gba-live: %d FAILED\n", fails); return 1; }

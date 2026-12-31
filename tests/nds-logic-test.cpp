@@ -4,7 +4,10 @@
 #include "nds/logic.h"
 #include "nds/session.h"
 #include <algorithm>
+#include <csignal>
 #include <cstring>
+#include <fstream>
+#include <sys/resource.h>
 #include <unistd.h>
 #include <cmath>
 #include <sstream>
@@ -547,6 +550,146 @@ static void testHackAbilities(const char* tmp)
 	}
 }
 
+// Gen V's battle has no types beside its Pokémon (ram.cpp leaves NO_TYPE): the Session hands on the species', which the
+// Battle page's cards and Matchups draw (both were empty in Black, White, Black 2 and White 2). Types the game gave stay
+static void testBattleTypes(const char* tmp)
+{
+	auto r = std::make_shared<FakeRom>(rom(Gen::V));
+	r->game.code = "IREO";
+	r->species[74].types[0] = ROCK; r->species[74].types[1] = GROUND;
+	r->species[25].types[0] = r->species[25].types[1] = ELECTRIC;
+	Session s(r, std::make_shared<GuideData>(), tmp);
+	auto l = std::make_shared<Live>();
+	l->valid = true; l->tid = 1; l->sid = 2; l->zone = 1;
+	l->battle.kind = BattleKind::WILD;
+	auto fighter = [](Battler& b, uint16_t species, Type t) { b.present = true; b.mon.species = species; b.mon.level = 5; b.types[0] = b.types[1] = t; };
+	fighter(l->battle.ours[0], 25, NO_TYPE);
+	fighter(l->battle.foes[0], 74, NO_TYPE);
+	fighter(l->battle.foes[1], 74, WATER);	// (Soak: the battle's own types)
+	s.feed(l, 1000, 1762000000);
+	const Battle& b = s.live()->battle;
+	CHECK(b.ours[0].types[0] == ELECTRIC && b.ours[0].types[1] == ELECTRIC);
+	CHECK(b.foes[0].types[0] == ROCK && b.foes[0].types[1] == GROUND);
+	CHECK(b.foes[1].types[0] == WATER && b.foes[1].types[1] == WATER);
+}
+
+// two playthroughs in one run (a new game, or another save's state): each has its own file, journey and seen notices. The
+// second went on in the first one's
+static std::string slurp(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
+static void testTwoPlaythroughs(const char* tmp)
+{
+	auto r = std::make_shared<FakeRom>(rom(Gen::III));
+	r->game.code = "BPEE";
+	auto mk = [](uint16_t tid, uint16_t badges, uint32_t played)
+	{
+		auto l = std::make_shared<Live>();
+		l->valid = true; l->tid = tid; l->sid = tid ? 7 : 0; l->zone = 0x0010; l->playSeconds = played; l->badges = badges;
+		return std::shared_ptr<const Live>(l);
+	};
+	const std::string a = std::string(tmp) + "/BPEE-00100-00007.tsv", b = std::string(tmp) + "/BPEE-00200-00007.tsv";
+	double t = 0;
+	auto feed = [&](Session& s, std::shared_ptr<const Live> l) { s.feed(l, t += 300, 1762000000); };
+	{
+		Session s(r, std::make_shared<GuideData>(), tmp);
+		feed(s, mk(100, 1, 5000)); feed(s, mk(100, 3, 5010));	// (the second badge)
+		s.markSeen({ "x:first" });
+		CHECK(s.stateFile() == a && s.journey()->log.size() == 1);
+		feed(s, mk(0, 0, 0));									// the game starts over: no save in memory yet
+		CHECK(s.stateFile() == a && s.journey()->log.size() == 1);
+		feed(s, mk(200, 0, 60)); feed(s, mk(200, 1, 90));		// the other trainer's first
+		CHECK(s.stateFile() == b && s.journey()->log.size() == 1 && s.journey()->log[0].text == "Badge 1");
+		CHECK(s.seenList().empty());
+		feed(s, mk(100, 3, 5020));								// and back
+		CHECK(s.stateFile() == a && s.journey()->log.size() == 1 && s.journey()->log[0].text == "Badge 2");
+		CHECK(s.seenList().size() == 1);
+	}
+	CHECK(slurp(a).find("Badge 2") != std::string::npos && slurp(a).find("Badge 1") == std::string::npos);
+	CHECK(slurp(b).find("Badge 1") != std::string::npos && slurp(b).find("x:first") == std::string::npos);
+	CHECK(access((std::string(tmp) + "/BPEE-00000-00000.tsv").c_str(), F_OK) != 0);
+}
+
+// a full card (a file size limit stands in for it): the journey kept before stays whole, and the next save that fits has
+// it all. What fitted of the new one took its place
+static void testFullCard(const char* tmp)
+{
+	auto r = std::make_shared<FakeRom>(rom(Gen::III));
+	r->game.code = "BPEE";
+	Session s(r, std::make_shared<GuideData>(), tmp);
+	auto mk = [](uint16_t badges)
+	{
+		auto l = std::make_shared<Live>();
+		l->valid = true; l->tid = 100; l->sid = 7; l->zone = 0x0010; l->playSeconds = 5000 + badges; l->badges = badges;
+		return std::shared_ptr<const Live>(l);
+	};
+	s.feed(mk(0), 1000, 1762000000);
+	std::vector<std::string> ids;
+	for (int i = 0; i < 40; i++) ids.push_back("x:" + std::to_string(i));
+	s.markSeen(ids);
+	s.feed(mk(1), 10000, 1762000000);
+	const std::string good = slurp(s.stateFile());
+	CHECK(good.find("x:39") != std::string::npos && good.find("Badge 1") != std::string::npos);
+	rlimit was {}, full {};
+	getrlimit(RLIMIT_FSIZE, &was);
+	full = was; full.rlim_cur = 100;
+	auto sig = signal(SIGXFSZ, SIG_IGN);
+	setrlimit(RLIMIT_FSIZE, &full);
+	s.feed(mk(3), 20000, 1762000000);
+	setrlimit(RLIMIT_FSIZE, &was);
+	signal(SIGXFSZ, sig);
+	CHECK(slurp(s.stateFile()) == good);
+	CHECK(access((s.stateFile() + ".tmp").c_str(), F_OK) != 0);
+	s.feed(mk(3), 30000, 1762000000);
+	CHECK(slurp(s.stateFile()).find("Badge 2") != std::string::npos);
+}
+
+// challenge mode's first encounter on a route, and what came of it: caught also when the Pokédex entry or the party shows
+// it only after the battle (it was a miss for good), or when the species was caught before, which brings no new entry (it
+// stayed "not caught yet" for good)
+static void testRoutes(const char* tmp)
+{
+	auto r = std::make_shared<FakeRom>(rom(Gen::III));
+	r->game.code = "BPEE";
+	const uint16_t WILD = 265;
+	int n = 0;
+	struct Step { bool battle; int hp; bool entry; bool joined; };
+	auto outcome = [&](size_t party, bool before, std::vector<Step> steps) -> int
+	{
+		Session s(r, std::make_shared<GuideData>(), std::string(tmp) + "/" + std::to_string(n++));
+		s.setChallenge(true);
+		double t = 0;
+		uint32_t played = 1000;
+		steps.insert(steps.begin(), Step{ false, 0, false, false });
+		for (const Step& x : steps)
+		{
+			auto l = std::make_shared<Live>();
+			l->valid = true; l->tid = 100; l->sid = 7; l->zone = 0x0010; l->playSeconds = played += 5;
+			for (size_t i = 0; i < party; i++) { Mon m; m.species = (uint16_t)(1 + i); m.pid = 50 + (uint32_t)i; m.hp = m.maxHp = 20; m.level = 9; l->party.push_back(m); }
+			if (x.joined) { Mon m; m.species = WILD; m.pid = 999; m.hp = m.maxHp = 12; m.level = 3; l->party.push_back(m); }
+			l->dexCaught.assign(52, 0);
+			if (before || x.entry) l->dexCaught[(WILD - 1) / 8] |= (uint8_t)(1 << ((WILD - 1) % 8));
+			if (x.battle) { Battler& f = l->battle.foes[0]; l->battle.kind = BattleKind::WILD; f.present = true; f.mon.species = WILD; f.mon.hp = (uint16_t)x.hp; f.mon.maxHp = 12; }
+			s.feed(l, t += 300, 1762000000);
+		}
+		auto j = s.journey();
+		return j->routes.size() == 1 ? (int)j->routes[0].outcome : -1;
+	};
+	const int OPEN = RouteRecord::OPEN, CAUGHT = RouteRecord::CAUGHT, MISSED = RouteRecord::MISSED;
+	const Step fight{ true, 12, false, false }, ko{ true, 0, false, false }, over{ false, 0, false, false };
+	// a species new to the player
+	CHECK(outcome(1, false, { fight }) == OPEN);
+	CHECK(outcome(1, false, { fight, ko, over, over }) == MISSED);
+	CHECK(outcome(1, false, { fight, { true, 3, true, false }, { false, 0, true, true } }) == CAUGHT);
+	CHECK(outcome(1, false, { fight, over, { false, 0, true, true } }) == CAUGHT);			// the entry after the battle
+	CHECK(outcome(6, false, { fight, over, { false, 0, true, false } }) == CAUGHT);			// (sent to a box)
+	CHECK(outcome(1, false, { fight, over, fight, { false, 0, true, true } }) == MISSED);	// the second one met there: no
+	// one caught before
+	CHECK(outcome(1, true, { fight, ko, over, over }) == MISSED);
+	CHECK(outcome(1, true, { fight, over, { false, 0, false, true } }) == CAUGHT);
+	CHECK(outcome(1, true, { fight, { false, 0, false, true } }) == CAUGHT);
+	CHECK(outcome(6, true, { fight, ko, over }) == MISSED);
+	CHECK(outcome(6, true, { fight, over }) == OPEN);										// (a box, or it fled: not known)
+}
+
 int main()
 {
 	testAreas();
@@ -562,6 +705,14 @@ int main()
 		if (mkdtemp(tmp2)) { testFedSession(tmp2); std::system((std::string("rm -rf ") + tmp2).c_str()); }
 		char tmp3[] = "/tmp/nds-logic-test-XXXXXX";
 		if (mkdtemp(tmp3)) { testHackAbilities(tmp3); std::system((std::string("rm -rf ") + tmp3).c_str()); }
+		char tmp4[] = "/tmp/nds-logic-test-XXXXXX";
+		if (mkdtemp(tmp4)) { testBattleTypes(tmp4); std::system((std::string("rm -rf ") + tmp4).c_str()); }
+		char tmp5[] = "/tmp/nds-logic-test-XXXXXX";
+		if (mkdtemp(tmp5)) { testTwoPlaythroughs(tmp5); std::system((std::string("rm -rf ") + tmp5).c_str()); }
+		char tmp6[] = "/tmp/nds-logic-test-XXXXXX";
+		if (mkdtemp(tmp6)) { testFullCard(tmp6); std::system((std::string("rm -rf ") + tmp6).c_str()); }
+		char tmp7[] = "/tmp/nds-logic-test-XXXXXX";
+		if (mkdtemp(tmp7)) { testRoutes(tmp7); std::system((std::string("rm -rf ") + tmp7).c_str()); }
 	}
 	if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
 	fprintf(stderr, "nds-logic-test: all passed\n");

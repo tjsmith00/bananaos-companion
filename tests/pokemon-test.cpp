@@ -2,10 +2,12 @@
 // "Pokémon data structure (Generation III)", "Character encoding (Generation III)"): no ROM or save in it.
 //   g++ -std=c++17 -I src tests/pokemon-test.cpp src/pokemon.cpp src/zip.cpp -lz -lpthread && ./a.out
 #include "pokemon.h"
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 #include <unistd.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -203,8 +205,29 @@ static std::string reply(uint32_t addr, const std::vector<uint8_t>& v)
 	return s + "\n";
 }
 
+// the games' letters, and read on two threads at once: each its own (they shared the place a letter was put in, so a
+// name could come out with another's letters)
+static void testLetters()
+{
+	std::vector<uint8_t> all;
+	std::string want;
+	for (int i = 0; i < 26; i++) { all.push_back((uint8_t)(0xbb + i)); want += (char)('A' + i); }
+	for (int i = 0; i < 26; i++) { all.push_back((uint8_t)(0xd5 + i)); want += (char)('a' + i); }
+	EQ(decodeText(all.data(), all.size()), want);
+	std::atomic<int> wrong{ 0 };
+	auto run = [&](uint8_t b, char c)
+	{
+		const std::vector<uint8_t> t(10, b);
+		for (int i = 0; i < 100000; i++) wrong += decodeText(t.data(), t.size()) != std::string(10, c);
+	};
+	std::thread x(run, 0xbb, 'A'), y(run, 0xbc, 'B');
+	x.join(); y.join();
+	EQ(wrong.load(), 0);
+}
+
 int main(int argc, char** argv)
 {
+	testLetters();
 	// ---- the type chart (Generation III: no Fairy; Steel resists Ghost and Dark)
 	// the moves a species learns by level (the ROM's level-up tables, found by their shape): the next one after a level
 	{
@@ -713,11 +736,18 @@ int main(int argc, char** argv)
 		CHECK(!c.snapshot().seen && c.snapshot().error.empty());	// (not said at once: RetroArch may still be loading the game)
 		for (double t = 1400; t <= 6200; t += 300) { c.requests(t); c.feed(out.data(), out.size()); }
 		CHECK(!c.snapshot().seen && c.snapshot().error == "no memory map defined");	// (5 s of them)
-		// no answer at all (RetroArch busy): nothing more asked until 10 s have gone
+		// no answer at all (the emulator paused): asked again once the link has given the set up, not after 10 s
 		CHECK(!c.requests(7000).empty());
 		EQ(c.requests(7300), std::string(""));
-		EQ(c.requests(16900), std::string(""));
-		CHECK(!c.requests(17100).empty());
+		EQ(c.requests(8400), std::string(""));
+		CHECK(!c.requests(8600).empty());
+		// one whose answers are still coming is waited for
+		EQ(c.requests(9900), std::string(""));
+		out = reply(0x30026f9, { 0x02 });
+		c.feed(out.data(), out.size());
+		EQ(c.requests(10000), std::string(""));
+		EQ(c.requests(11400), std::string(""));
+		CHECK(!c.requests(11600).empty());
 	}
 
 	// ---- a made-up Emerald for the panel's headless test (tests/run.sh): a ROM with the header and the four tables

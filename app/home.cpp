@@ -205,7 +205,7 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 
 	const float s = W / 640.0f;
 	Input input;
-	const std::string touch = env("BANANA_BOTTOM_TOUCH", "fe5e0000.i2c");
+	const std::string touch = env("BANANA_TOUCH", "fe5e0000.i2c");
 	input.open(touch, W, H);
 	int held = 0;			// up or down held: repeats
 	double heldAt = 0;

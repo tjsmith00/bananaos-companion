@@ -907,7 +907,8 @@ namespace banana::gcomp
 		rs.reset();
 		romPath.clear();
 		wantPage = P_STATUS; wantList = -1;
-		nextAt = sentAt = 0;
+		nextAt = heardAt = 0;
+		heard = false;
 		waiting = lastReads = 0;
 		part.clear(); err.clear();
 		snap = Snapshot();
@@ -978,7 +979,10 @@ namespace banana::gcomp
 	std::string Engine::requests(double now)
 	{
 		if (!def) return "";
-		if (now < nextAt || (waiting > 0 && now - sentAt < 10000)) return "";
+		// (a set nobody answers - the emulator paused or busy - is given up by the link after a second: asked again soon
+		// after. It was after 10 s, and the pages stood still for them)
+		if (heard) { heard = false; heardAt = now; }
+		if (now < nextAt || (waiting > 0 && now - heardAt < 1500)) return "";
 		std::vector<bool> need;
 		neededVars(need);
 		struct R { uint32_t a, e; };
@@ -1042,7 +1046,7 @@ namespace banana::gcomp
 			chunks.push_back({ r.a, (int)(r.e - r.a), {}, false });
 		}
 		lastReads = (int)chunks.size();
-		sentAt = now;
+		heardAt = now;
 		nextAt = now + 250;
 		if (chunks.empty())
 		{
@@ -1092,7 +1096,7 @@ namespace banana::gcomp
 			if (c == chunks.end()) continue;
 			if (error && err.empty()) { size_t at = ln.find("-1"); err = ln.substr(std::min(ln.size(), at + 3)); }
 			c->bytes = v;
-			c->done = true;
+			c->done = heard = true;
 			if (waiting > 0 && --waiting == 0) finish();
 		}
 		if (part.size() > 1 << 20) part.clear();	// (a line with no end: not ours)

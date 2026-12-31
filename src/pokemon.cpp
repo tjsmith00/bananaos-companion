@@ -102,11 +102,14 @@ namespace banana::pkmn
 			static const char* const punct[0x1a] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "!", "?", ".", "-", "·",
 				"…", "“", "”", "‘", "’", "♂", "♀", "¥", ",", "×", "/" };
 			static const char* const umlaut[6] = { "Ä", "Ö", "Ü", "ä", "ö", "ü" };
-			static char letter[2];
+			// (constants, not a buffer to put the letter in: the ROM is read on threads of their own while nicknames are read
+			// from memory, and they got each other's letters)
+			static const char upper[] = "A\0B\0C\0D\0E\0F\0G\0H\0I\0J\0K\0L\0M\0N\0O\0P\0Q\0R\0S\0T\0U\0V\0W\0X\0Y\0Z";
+			static const char lower[] = "a\0b\0c\0d\0e\0f\0g\0h\0i\0j\0k\0l\0m\0n\0o\0p\0q\0r\0s\0t\0u\0v\0w\0x\0y\0z";
 			if (b < 0x2f) return low[b];
 			if (b >= 0xa1 && b <= 0xba) return punct[b - 0xa1];
-			if (b >= 0xbb && b <= 0xd4) { letter[0] = (char)('A' + b - 0xbb); letter[1] = 0; return letter; }
-			if (b >= 0xd5 && b <= 0xee) { letter[0] = (char)('a' + b - 0xd5); letter[1] = 0; return letter; }
+			if (b >= 0xbb && b <= 0xd4) return upper + 2 * (b - 0xbb);
+			if (b >= 0xd5 && b <= 0xee) return lower + 2 * (b - 0xd5);
 			if (b >= 0xf1 && b <= 0xf6) return umlaut[b - 0xf1];
 			switch (b)
 			{
@@ -1225,7 +1228,8 @@ namespace banana::pkmn
 		byCrc = false;
 		sh.reset();
 		tablesSeen = false;
-		nextAt = sentAt = 0;
+		nextAt = sentAt = heardAt = 0;
+		heard = false;
 		errorSince = -1;
 		waiting = 0;
 		part.clear();
@@ -1261,7 +1265,10 @@ namespace banana::pkmn
 			}
 		}
 		if (byCrc) return "";
-		if (now < nextAt || (waiting > 0 && now - sentAt < 10000)) return "";
+		// (a set nobody answers - the emulator paused or busy - is given up by the link after a second: asked again soon
+		// after. It was after 10 s, and the pages stood still for them)
+		if (heard) { heard = false; heardAt = now; }
+		if (now < nextAt || (waiting > 0 && now - heardAt < 1500)) return "";
 		count.clear(); party.clear(); flags.clear(); mainB.clear(); battle.clear(); enemy.clear();
 		bagPtrB.clear(); for (auto& b : pocketB) b.clear();
 		sbp.clear(); sb1h.clear(); mh.clear(); bagB.clear(); moneyB.clear(); keyB.clear(); dexB.clear(); flagB.clear(); nameB.clear(); trainB.clear();
@@ -1321,7 +1328,7 @@ namespace banana::pkmn
 		char b[64];
 		for (auto& w : wants) { snprintf(b, sizeof b, "READ_CORE_MEMORY %x %d\n", w.addr, w.len); out += b; }
 		waiting = (int)wants.size();
-		sentAt = now;
+		sentAt = heardAt = now;
 		nextAt = now + 250;
 		return out;
 	}
@@ -1345,7 +1352,7 @@ namespace banana::pkmn
 			auto w = std::find_if(wants.begin(), wants.end(), [&](const Want& x) { return x.addr == a && x.into && x.into->empty() && !x.done; });
 			if (w == wants.end()) continue;
 			*w->into = v;
-			w->done = true;
+			w->done = heard = true;
 			if (waiting > 0 && --waiting == 0) finish();
 		}
 		if (part.size() > 65536) part.clear();	// (a line with no end: not ours)

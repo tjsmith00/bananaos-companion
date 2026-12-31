@@ -2,6 +2,7 @@
 // game not the first member), and the wait for run-bananads' unpacked copy (not there, being unpacked, older than the
 // zip, another game's, whole; given up when the game ends)
 #include "nds/romfile.h"
+#include "nds-romgen.h"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -97,6 +98,18 @@ int main()
 	CHECK(romHeader(zd, h) && !memcmp(h, hg.data(), 0x200));
 	CHECK(!romHeader(zn, h));
 
+	// an hg-engine build, by its file names, plain and zipped; the game itself in the same language isn't one
+	for (bool hge : { false, true })
+	{
+		const auto g = romgen::heartgold("IPKF", hge);
+		const std::string f = dir + (hge ? "/hge" : "/french");
+		writeFile(f + ".nds", g);
+		writeFile(f + "-s.zip", makeZip({ { "game.nds", g, false } }));
+		writeFile(f + "-d.zip", makeZip({ { "game.nds", g, true } }));
+		CHECK(hgEngineRom(f + ".nds") == hge && hgEngineRom(f + "-s.zip") == hge && hgEngineRom(f + "-d.zip") == hge);
+	}
+	CHECK(!hgEngineRom(dir + "/plain.nds") && !hgEngineRom(zs) && !hgEngineRom(zn) && !hgEngineRom(dir + "/none.nds"));
+
 	// the unpacked copy's name (run-bananads': the zip's name without its ending)
 	CHECK(unzippedPath(zs, unz) == unz + "/Pokemon - Platinum Version (USA) (Rev 1).nds");
 	CHECK(unzippedPath("/x/a.b.zip", "/u") == "/u/a.b.nds");
@@ -126,6 +139,26 @@ int main()
 	// the same second as the zip counts as not older (busybox's test -nt compares whole seconds)
 	setTime(copy, now - 100);
 	CHECK(waitUnzipped(zs, unz, pt.data(), stop, 0) == copy);
+	// a .7z's copy keeps the date the game has in the archive (7zz x), older than the archive: taken once it has stayed a
+	// while (it never was: no pages for a .7z game), not while it may still be last time's, about to be unpacked again
+	{
+		const std::string sz = dir + "/Platinum.7z", c7 = unzippedPath(sz, unz);
+		writeFile(sz, { '7', 'z' }); setTime(sz, now - 100);
+		writeFile(c7, pt); setTime(c7, now - 100000);
+		CHECK(waitUnzipped(sz, unz, pt.data(), stop, 1000) == "");
+		// last time's copy goes, the new one comes: 3 s from then
+		std::thread again([&]
+		{
+			usleep(500000); mkdir((unz + "/.unzip").c_str(), 0755); unlink(c7.c_str());
+			usleep(500000); writeFile(c7, pt); setTime(c7, now - 100000); rmdir((unz + "/.unzip").c_str());
+		});
+		t0 = std::chrono::steady_clock::now();
+		CHECK(waitUnzipped(sz, unz, pt.data(), stop, 10000) == c7);
+		CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(3500));
+		again.join();
+		writeFile(c7, hg); setTime(c7, now - 100000);
+		CHECK(waitUnzipped(sz, unz, pt.data(), stop, 3500) == "");	// (another game's under the name)
+	}
 	// the game ended (run-bananads failed: a full card): the wait stops at once instead of holding the menu
 	unlink(copy.c_str());
 	std::thread end([&] { usleep(200000); stop = true; });

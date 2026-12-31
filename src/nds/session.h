@@ -71,6 +71,7 @@ namespace banana::nds
 		bool dirty = false;
 		int challengeWanted = -1;	// setChallenge's (the Settings row), applied again over the card's when it is read
 		int64_t lastWild = -1000;
+		int missedRoute = -1;		// challenge mode: jr's route the last wild battle here was taken for a miss on (-1 none)
 		int seasonPick = -1;
 		bool redo = false;
 		bool searchChecked = false, wasScanning = false;	// (the RAM reader's test flag looked at; a search running)					// (a new season pick: Live and the advice again at the next tick)

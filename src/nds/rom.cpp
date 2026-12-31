@@ -80,8 +80,8 @@ namespace banana::nds
 		// all nine generations (the national Pokédex to 1025, the forms after it), moves in a Gen V-like record of their
 		// own (extra/new_move_data.narc), pictures 8 a species (data/pokepic_m.narc, _f the females), personal records of
 		// 52 bytes with three abilities, level-up lists of (level, move) words, 10 evolutions a species, Fairy at type 9.
-		// Text banks are where the base release keeps them (Origin: the Japanese one's, in English): found by what they say
-		bool hgEngine(const nitro::Rom& rom) { return rom.fileId("extra/new_move_data.narc") >= 0 && rom.fileId("data/pokepic_m.narc") >= 0; }
+		// Text banks are where the base release keeps them (Origin: the Japanese one's, in English): found by what they say.
+		// Told by hgEngine (below), for any language of the base
 		// the hg-engine hacks known by name (the header's checksum, 0x15E, and code): the rest are "HeartGold (hg-engine)"
 		struct KnownHack { uint16_t headerCrc; const char* code; const char* key; const char* title; };
 		const KnownHack NDS_HACKS[] = { { 0x177b, "IPKJ", "origin-heartgold", "Origin HeartGold" } };	// v4.0.3 EN rc8
@@ -1339,12 +1339,22 @@ namespace banana::nds
 		};
 		const char MAGIC[8] = { 'B', 'N', 'D', 'S', 'R', 'O', 'M', 0 };
 
-		Bytes save(const RomImpl& r)
+		// the ROM file as it was decoded: its size and date. Its hash is of the header and the ARM9 only (the whole ROM is
+		// too slow to read at each start), and a randomizer or an edit can change the Pokémon, the wild tables and the
+		// trainers without touching either: the pages went on showing the game as it was before
+		std::string fileStamp(const std::string& path)
+		{
+			struct stat st {};
+			return stat(path.c_str(), &st) == 0 ? std::to_string((long long)st.st_size) + " " + std::to_string((long long)st.st_mtime) : "";
+		}
+
+		Bytes save(const RomImpl& r, const std::string& stamp)
 		{
 			W w;
 			w.b.insert(w.b.end(), MAGIC, MAGIC + 8);
 			w.u32(ROM_CACHE_VERSION);
 			w.str(r.game.romHash);
+			w.str(stamp);
 			w.u32((uint32_t)r.species.size());
 			for (auto& s : r.species)
 			{
@@ -1399,12 +1409,12 @@ namespace banana::nds
 			return w.b;
 		}
 
-		bool load(RomImpl& r, const Bytes& b)
+		bool load(RomImpl& r, const Bytes& b, const std::string& stamp)
 		{
 			R in{ b.data(), b.size() };
 			if (b.size() < 12 || memcmp(b.data(), MAGIC, 8) != 0) return false;
 			in.at = 8;
-			if (in.u32() != ROM_CACHE_VERSION || in.str() != r.game.romHash) return false;
+			if (in.u32() != ROM_CACHE_VERSION || in.str() != r.game.romHash || in.str() != stamp) return false;
 			r.species.resize(in.count(43));
 			for (auto& s : r.species)
 			{
@@ -1491,6 +1501,8 @@ namespace banana::nds
 		}
 	}
 
+	bool hgEngine(const nitro::Rom& rom) { return rom.fileId("extra/new_move_data.narc") >= 0 && rom.fileId("data/pokepic_m.narc") >= 0; }
+
 	RamHints ramHints(const RomData& d)
 	{
 		RamHints h;
@@ -1567,11 +1579,13 @@ namespace banana::nds
 		auto r = std::make_shared<RomImpl>();
 		r->path = path;
 		r->game = detectGame(rom->header(), 0x200);
-		// an hg-engine build of HeartGold/SoulSilver, in any language of the base release (Origin HeartGold: the Japanese)
+		// an hg-engine build of HeartGold/SoulSilver, in any language of the base release (Origin HeartGold: the Japanese).
+		// The languages known by their code too: those were read as the game itself, which left their level-up lists,
+		// moves and memory places wrong - and hg-engine's own instructions start from the American HeartGold
 		auto asHgEngine = [&](RomImpl& x) -> bool
 		{
 			const std::string& c = x.game.code;
-			if (x.game.id != GameId::NONE || c.size() != 4 || (c.compare(0, 3, "IPK") && c.compare(0, 3, "IPG")) || !hgEngine(*rom)) return false;
+			if (c.size() != 4 || (c.compare(0, 3, "IPK") && c.compare(0, 3, "IPG")) || !hgEngine(*rom)) return false;
 			x.hgEngine = true;
 			x.game.id = c[2] == 'K' ? GameId::HEARTGOLD : GameId::SOULSILVER;
 			x.game.gen = Gen::IV;
@@ -1586,7 +1600,7 @@ namespace banana::nds
 			x.hackFiles.sprites = "data/pokepic_m.narc";
 			return hgEngineBanks(*rom, x.hackFiles);
 		};
-		if (r->game.id == GameId::NONE && hgEngine(*rom) && !asHgEngine(*r)) return fail("an hg-engine ROM whose texts weren't found");
+		if (hgEngine(*rom) && !asHgEngine(*r)) return fail("an hg-engine ROM whose texts weren't found");
 		const Files* files = r->files();
 		if (!files) return fail("not one of the DS Pokémon games the companion knows");
 		// the cache key: the header and the ARM9 (cheap; differs per release and revision)
@@ -1608,9 +1622,10 @@ namespace banana::nds
 			}
 		};
 		Bytes cached;
+		const std::string stamp = fileStamp(path);
 		if (!cacheFile.empty() && readFile(cacheFile, cached))
 		{
-			if (load(*r, cached)) { r->rom = std::move(rom); done(true, cached.size()); step(1); return r; }
+			if (load(*r, cached, stamp)) { r->rom = std::move(rom); done(true, cached.size()); step(1); return r; }
 			// a stale or broken cache: decode again
 			Game g = r->game;
 			const bool he = r->hgEngine;
@@ -1650,7 +1665,7 @@ namespace banana::nds
 		if (!cacheFile.empty())
 		{
 			mkdir(cacheDir.c_str(), 0755);
-			Bytes c = save(*r);
+			Bytes c = save(*r, stamp);
 			bytes = c.size();
 			writeFile(cacheFile, c);	// (no cache is not an error: the next start decodes again)
 		}
