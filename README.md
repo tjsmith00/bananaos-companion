@@ -10,7 +10,7 @@ It is an app for [BananaOS](https://github.com/Bananalinux/BananaLinux) (Anberni
 built-in parts, and it is updated on its own. BananaOS starts it with a game it knows. Its tile on the Apps shelf has the
 switches (Pokémon games, other games, and challenge mode: notes for a
 Nuzlocke-style run of a Pokémon game), says whether all it needs is on, and
-lists the games on the card it knows. Games switched off are left to BananaOS's built-in companions. Beside a GBA game its
+lists the games on the card it knows. Games switched off are played without its pages. Beside a GBA game its
 pages have the second screen; in a DS game (BananaDS) they open from an icon over the bottom screen. It needs a BananaOS
 with companion apps (`docs/COMPANION-APPS.md` there).
 
@@ -22,8 +22,7 @@ with companion apps (`docs/COMPANION-APPS.md` there).
 - Other GBA games: a file each in `games` (how they are written: `docs/GAMES.md`). One in `/data/banana/companions` on the
   card is used before ours, to try one out
 
-The game files and what reads them are BananaOS's too, and people mend them there: `tools/sync-games.sh <BananaLinux
-checkout>` takes its newest (`games/FROM` says which these are). Mend one there, or it is undone here the next time.
+The game files and what reads them came from BananaOS, whose own copy goes with its built-in companions: mend them here.
 
 ## Building
 
@@ -63,7 +62,7 @@ BananaOS companion apps are meant for: if they come in a later one, put that one
 ## Licence and credits
 
 MIT (`LICENSE`). The companion is by JorreFog and the BananaOS contributors; the git history here is theirs, taken from
-BananaOS with each change's author (the game files' is in BananaOS). The idea is [PokeDaisy](https://github.com/lidor30/pokedaisy)'s, by Lidor Itzhari.
+BananaOS with each change's author (the game files' is in BananaOS, up to commit c997331). The idea is [PokeDaisy](https://github.com/lidor30/pokedaisy)'s, by Lidor Itzhari.
 Fonts: Pixelify Sans, Fusion Pixel, Inter and Nunito, each SIL OFL 1.1 (their licences are beside them); `third_party`:
 stb, public domain or MIT.
 
