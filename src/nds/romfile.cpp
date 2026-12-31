@@ -55,14 +55,20 @@ namespace banana::nds
 		const std::atomic<bool>& stop, int timeoutMs)
 	{
 		const std::string path = unzippedPath(zip, unzipDir), busy = unzipDir + "/.unzip";
+		// (a .7z's copy has the date the game had in the archive, 7zz's way: nearly always older than the archive, so it was
+		// never taken and the game had no pages. run-bananads takes such a copy for an old one at every start, removes it
+		// within moments and unpacks it again: the one that stays is the one it runs)
+		const bool keepsDate = endsWith(zip, ".7z");
+		int there = 0;	// how long it has been there, nothing being unpacked (ms)
 		for (int waited = 0; ; waited += 100)
 		{
 			struct stat ns {}, zs {}, us {};
 			// (the copy's time is when run-bananads unpacked it - busybox's unzip gives it the time of unpacking, checked on
 			// the Plus - so a copy older than the zip is about to be unpacked again: whole seconds, as busybox's test -nt.
 			// The header check covers a zip renamed onto another game's name)
-			if (stat(path.c_str(), &ns) == 0 && ns.st_size > 0x200 && stat(busy.c_str(), &us) != 0 &&
-				stat(zip.c_str(), &zs) == 0 && zs.st_mtime <= ns.st_mtime)
+			const bool whole = stat(path.c_str(), &ns) == 0 && ns.st_size > 0x200 && stat(busy.c_str(), &us) != 0 && stat(zip.c_str(), &zs) == 0;
+			there = whole ? there + 100 : 0;
+			if (whole && (zs.st_mtime <= ns.st_mtime || (keepsDate && there > 3000)))
 			{
 				uint8_t h[0x200];
 				if (romHeader(path, h) && !memcmp(h, hdr, 0x200)) return path;

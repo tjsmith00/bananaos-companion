@@ -17,7 +17,8 @@ namespace banana::nds
 	std::string unzippedPath(const std::string& zip, const std::string& unzipDir);
 	// the unpacked copy once it is whole and of this zip: there, no unpacking going on (run-bananads unpacks into
 	// unzipDir/.unzip and moves the game in place in one step), not older than the zip (run-bananads unpacks an
-	// older copy again first) and the same header as the zip's game. Waits up to timeoutMs, less when stop turns true (the game
+	// older copy again first; a .7z's copy keeps the game's own date, so there it is one that has stayed for 3 s) and
+	// the same header as the zip's game. Waits up to timeoutMs, less when stop turns true (the game
 	// ended: nothing more will be unpacked); "" when it never got there
 	std::string waitUnzipped(const std::string& zip, const std::string& unzipDir, const uint8_t hdr[0x200],
 		const std::atomic<bool>& stop, int timeoutMs);

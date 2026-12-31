@@ -126,6 +126,26 @@ int main()
 	// the same second as the zip counts as not older (busybox's test -nt compares whole seconds)
 	setTime(copy, now - 100);
 	CHECK(waitUnzipped(zs, unz, pt.data(), stop, 0) == copy);
+	// a .7z's copy keeps the date the game has in the archive (7zz x), older than the archive: taken once it has stayed a
+	// while (it never was: no pages for a .7z game), not while it may still be last time's, about to be unpacked again
+	{
+		const std::string sz = dir + "/Platinum.7z", c7 = unzippedPath(sz, unz);
+		writeFile(sz, { '7', 'z' }); setTime(sz, now - 100);
+		writeFile(c7, pt); setTime(c7, now - 100000);
+		CHECK(waitUnzipped(sz, unz, pt.data(), stop, 1000) == "");
+		// last time's copy goes, the new one comes: 3 s from then
+		std::thread again([&]
+		{
+			usleep(500000); mkdir((unz + "/.unzip").c_str(), 0755); unlink(c7.c_str());
+			usleep(500000); writeFile(c7, pt); setTime(c7, now - 100000); rmdir((unz + "/.unzip").c_str());
+		});
+		t0 = std::chrono::steady_clock::now();
+		CHECK(waitUnzipped(sz, unz, pt.data(), stop, 10000) == c7);
+		CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(3500));
+		again.join();
+		writeFile(c7, hg); setTime(c7, now - 100000);
+		CHECK(waitUnzipped(sz, unz, pt.data(), stop, 3500) == "");	// (another game's under the name)
+	}
 	// the game ended (run-bananads failed: a full card): the wait stops at once instead of holding the menu
 	unlink(copy.c_str());
 	std::thread end([&] { usleep(200000); stop = true; });
