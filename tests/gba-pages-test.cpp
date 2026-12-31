@@ -75,7 +75,7 @@ int main(int argc, char** argv)
 	int games = 0;
 	for (const std::string& f : files)
 	{
-		auto bytes = std::make_shared<const std::vector<uint8_t>>(readFile(f));
+		auto bytes = std::make_shared<const banana::RomBytes>(readFile(f));
 		nds::Game g = gba::detectGame(bytes->data(), bytes->size());
 		// (a pokeemerald-expansion hack by its CRC-32, until detectGame says HACK for them)
 		if (const gba::HackInfo* h = g.id == nds::GameId::NONE ? gba::hackByCrc(gba::romCrc32(bytes->data(), bytes->size())) : nullptr)

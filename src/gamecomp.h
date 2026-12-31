@@ -19,6 +19,7 @@
 // moved, the old value is kept and the set asked again at once. ROM addresses (name tables) come from the ROM file.
 #include "expr.h"
 #include "json.h"
+#include "rombytes.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -182,7 +183,7 @@ namespace banana::gcomp
 	private:
 		std::shared_ptr<const Def> def;
 		std::string romPath;
-		struct RomShared { std::mutex mu; std::shared_ptr<const std::vector<uint8_t>> rom; bool started = false; };
+		struct RomShared { std::mutex mu; std::shared_ptr<const RomBytes> rom; bool started = false; };
 		std::shared_ptr<RomShared> rs;
 		int wantPage = P_STATUS, wantList = -1;
 		double nextAt = 0;
@@ -198,7 +199,7 @@ namespace banana::gcomp
 		std::map<std::string, uint32_t> ptrUsed;	// the target this set's read of it used
 		bool changed = false;
 		void startRom();
-		std::shared_ptr<const std::vector<uint8_t>> romBytes() const;
+		std::shared_ptr<const RomBytes> romBytes() const;
 		const uint8_t* at(uint32_t addr, int n) const;
 		void finish();
 		void neededVars(std::vector<bool>& need) const;

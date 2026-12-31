@@ -899,13 +899,13 @@ namespace banana::gcomp
 		std::thread([s, path]
 		{
 			setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);	// (beside the game starting)
-			auto r = std::make_shared<const std::vector<uint8_t>>(readGba(path, 32u << 20));
+			auto r = keepGba(path, 32u << 20);
 			std::lock_guard<std::mutex> l(s->mu);
 			s->rom = r;
 		}).detach();
 	}
 
-	std::shared_ptr<const std::vector<uint8_t>> Engine::romBytes() const
+	std::shared_ptr<const RomBytes> Engine::romBytes() const
 	{
 		if (!rs) return nullptr;
 		std::lock_guard<std::mutex> l(rs->mu);
