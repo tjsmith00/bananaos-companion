@@ -128,6 +128,17 @@ namespace banana::nds
 			for (auto& m : c->battle.foeParty) fix(m);
 			l = c;
 		}
+		// (Gen V's battle keeps no types with its Pokémon, ram.cpp: their species' then. The advice filled them in for
+		// itself, but the Battle page draws these: it showed no types, and Matchups was empty)
+		auto untyped = [&](const Battler& b) { return b.present && b.types[0] == NO_TYPE && b.mon.species && b.mon.species < rom->species.size(); };
+		const Battle& bt = l->battle;
+		if (untyped(bt.ours[0]) || untyped(bt.ours[1]) || untyped(bt.foes[0]) || untyped(bt.foes[1]))
+		{
+			auto c = std::make_shared<Live>(*l);
+			for (Battler* b : { &c->battle.ours[0], &c->battle.ours[1], &c->battle.foes[0], &c->battle.foes[1] })
+				if (untyped(*b)) for (int k = 0; k < 2; k++) b->types[k] = rom->species[b->mon.species].types[k];
+			l = c;
+		}
 		cur = l;
 		// (the playthrough named by its trainer: not before the trainer id is read)
 		if (file.empty() && l->valid && l->trainerKnown)

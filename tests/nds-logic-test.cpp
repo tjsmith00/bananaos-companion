@@ -547,6 +547,29 @@ static void testHackAbilities(const char* tmp)
 	}
 }
 
+// Gen V's battle has no types beside its Pokémon (ram.cpp leaves NO_TYPE): the Session hands on the species', which the
+// Battle page's cards and Matchups draw (both were empty in Black, White, Black 2 and White 2). Types the game gave stay
+static void testBattleTypes(const char* tmp)
+{
+	auto r = std::make_shared<FakeRom>(rom(Gen::V));
+	r->game.code = "IREO";
+	r->species[74].types[0] = ROCK; r->species[74].types[1] = GROUND;
+	r->species[25].types[0] = r->species[25].types[1] = ELECTRIC;
+	Session s(r, std::make_shared<GuideData>(), tmp);
+	auto l = std::make_shared<Live>();
+	l->valid = true; l->tid = 1; l->sid = 2; l->zone = 1;
+	l->battle.kind = BattleKind::WILD;
+	auto fighter = [](Battler& b, uint16_t species, Type t) { b.present = true; b.mon.species = species; b.mon.level = 5; b.types[0] = b.types[1] = t; };
+	fighter(l->battle.ours[0], 25, NO_TYPE);
+	fighter(l->battle.foes[0], 74, NO_TYPE);
+	fighter(l->battle.foes[1], 74, WATER);	// (Soak: the battle's own types)
+	s.feed(l, 1000, 1762000000);
+	const Battle& b = s.live()->battle;
+	CHECK(b.ours[0].types[0] == ELECTRIC && b.ours[0].types[1] == ELECTRIC);
+	CHECK(b.foes[0].types[0] == ROCK && b.foes[0].types[1] == GROUND);
+	CHECK(b.foes[1].types[0] == WATER && b.foes[1].types[1] == WATER);
+}
+
 int main()
 {
 	testAreas();
@@ -562,6 +585,8 @@ int main()
 		if (mkdtemp(tmp2)) { testFedSession(tmp2); std::system((std::string("rm -rf ") + tmp2).c_str()); }
 		char tmp3[] = "/tmp/nds-logic-test-XXXXXX";
 		if (mkdtemp(tmp3)) { testHackAbilities(tmp3); std::system((std::string("rm -rf ") + tmp3).c_str()); }
+		char tmp4[] = "/tmp/nds-logic-test-XXXXXX";
+		if (mkdtemp(tmp4)) { testBattleTypes(tmp4); std::system((std::string("rm -rf ") + tmp4).c_str()); }
 	}
 	if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
 	fprintf(stderr, "nds-logic-test: all passed\n");
