@@ -983,9 +983,27 @@ static void testCache()
 	if (system(("rm -rf '" + dir + "'").c_str()) != 0) {}
 }
 
+// an hg-engine build is told by its files, whatever its base's language: one of the American release was read as HeartGold
+// itself. (These have no texts, so what is said about them is the check; the game itself fails on its own missing files)
+static void testHgEngineBase()
+{
+	char tmpl[] = "/tmp/nds-rom-test-XXXXXX";
+	const std::string dir = mkdtemp(tmpl), p = dir + "/game.nds";
+	for (const char* code : { "IPKE", "IPGE", "IPKS", "IPKJ" })
+		for (bool hge : { false, true })
+		{
+			writeRom(p, romgen::heartgold(code, hge), time(nullptr));
+			std::string err;
+			CHECK(!loadRom(p, "", &err));
+			EQ(err == "an hg-engine ROM whose texts weren't found", hge);
+		}
+	if (system(("rm -rf '" + dir + "'").c_str()) != 0) {}
+}
+
 int main(int argc, char** argv)
 {
 	testCache();
+	testHgEngineBase();
 	testSha1();
 	testNarc();
 	testFileSystem();
