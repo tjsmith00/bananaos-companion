@@ -2810,8 +2810,10 @@ namespace banana::nds
 		y = heading(tr("Timeline"), 16, y + 2);
 		float lineX = 92;
 		float top = y;
-		for (size_t r = j->log.size(); r-- > 0;)
+		const float ROW = 46;
+		for (size_t r = j->log.size(); r-- > 0; y += ROW)
 		{
+			if (!visible(y, ROW)) continue;	// (hundreds of entries in a long game, seven of them on the screen)
 			const LogEntry& e = j->log[r];
 			const uint32_t mc = markColour(e.kind);
 			textR(playTime(e.playSeconds), false, 12, lineX - 14, y + 13, p.muted, true);
@@ -2832,18 +2834,15 @@ namespace banana::nds
 			std::string zn = zoneName(e.zone);
 			text(e.text, true, 13, tx, y + 5, p.ink, true, 628 - tx - 8);
 			if (!zn.empty()) text(zn, false, 12, tx, y + 23, p.muted, true, 300);
-			y += 46;
 		}
 		fill(lineX, top, 2, y - top - 6, p.line);
 		// (the marks over the line: drawn again on top)
 		y = top;
-		for (size_t r = j->log.size(); r-- > 0;)
+		for (size_t r = j->log.size(); r-- > 0; y += ROW)
 		{
-			const LogEntry& e = j->log[r];
-			const uint32_t mc = markColour(e.kind);
+			if (!visible(y, ROW)) continue;
 			fill(lineX - 5, y + 13, 12, 12, light ? p.screenBand : p.screenBg);
-			fill(lineX - 3, y + 15, 8, 8, Color::hex(mc));
-			y += 46;
+			fill(lineX - 3, y + 15, 8, 8, Color::hex(markColour(j->log[r].kind)));
 		}
 		endScroll(id, y + 6);
 	}
