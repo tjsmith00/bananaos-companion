@@ -20,6 +20,9 @@ namespace banana::nds
 	enum class Gen { III, IV, V };	// (III: the GBA games, through ui/src/gba/: the same pages and logic, 2026-11-03)
 	enum class GameId { DIAMOND, PEARL, PLATINUM, HEARTGOLD, SOULSILVER, BLACK, WHITE, BLACK2, WHITE2,
 		RUBY, SAPPHIRE, EMERALD, FIRERED, LEAFGREEN, HACK, NONE };	// (HACK: a GBA ROM hack, Game::hack says which)	// (the GBA ones last: ids are kept in caches)
+	inline bool isDp(GameId id) { return id == GameId::DIAMOND || id == GameId::PEARL; }
+	inline bool isHgss(GameId id) { return id == GameId::HEARTGOLD || id == GameId::SOULSILVER; }
+	inline bool isB2w2(GameId id) { return id == GameId::BLACK2 || id == GameId::WHITE2; }
 	struct Game
 	{
 		GameId id = GameId::NONE;
@@ -46,8 +49,8 @@ namespace banana::nds
 	// the type chart in use: off (the default) the DS games' and the GBA games'; on Generation VI's (Fairy; Steel no
 	// longer resists Ghost and Dark), for the ROM hacks that have it. Set when a game's data is read (one game at a time)
 	void useModernTypeChart(bool on);
-	bool modernTypeChart();
 	int numTypes();		// the types in the chart in use: 17, or 18 with Fairy
+	const char* typeName(Type t);	// (English, drawn through the menu's translations; "" for NO_TYPE)
 	int effectiveness(Type atk, Type def1, Type def2);	// in quarters: 0, 1, 2, 4, 8, 16
 	enum class MoveCategory : uint8_t { PHYSICAL, SPECIAL, STATUS };
 	struct MoveData { std::string name; Type type = NORMAL; MoveCategory cat = MoveCategory::STATUS; uint8_t power = 0,
@@ -166,7 +169,6 @@ namespace banana::nds
 		Battler ours[2], foes[2];
 		uint16_t trainerId = 0;					// the opponent (RomData::trainers), 0 wild
 		std::vector<Mon> foeParty;				// a trainer's whole team as the game holds it
-		uint8_t weather = 0;
 		uint32_t turn = 0;
 	};
 	// the bag's pockets in Live::bag below (the same keys for both generations; Gen V keeps its Poké Balls among the items)

@@ -67,13 +67,14 @@ static void testCache()
 	a.regionMaps.push_back(big);
 	a.zones[3].spot = { 1, 1.5f, 2.5f, 7, 14, 64, 32, 96, 640 };
 	a.zones[9];
-	nitro::Bytes b = { 0xAA };
-	townmap::save(a, b);
+	CacheWriter w;
+	w.u8(0xAA);
+	townmap::save(a, w);
 	Fake r;
 	r.zones[3]; r.zones[9];
-	size_t at = 1;
-	CHECK(townmap::load(r, b.data(), b.size(), at));
-	CHECK(at == b.size());
+	CacheReader in{ w.b.data(), w.b.size(), 1 };
+	CHECK(townmap::load(r, in));
+	CHECK(in.at == w.b.size());
 	CHECK(r.regionMaps.size() == 2);
 	for (size_t i = 0; i < 2 && i < r.regionMaps.size(); i++)
 	{
@@ -84,8 +85,8 @@ static void testCache()
 	const MapSpot& s = r.zones[3].spot;
 	CHECK(s.map == 1 && s.x == 1.5f && s.y == 2.5f && s.w == 7 && s.h == 14 && s.tilesW == 64 && s.tilesH == 32 && s.tileX == 96 && s.tileY == 640);
 	CHECK(r.zones[9].spot.map == -1);
-	size_t at2 = 1;	// cut short: false, not a crash
-	CHECK(!townmap::load(r, b.data(), b.size() - 5, at2));
+	CacheReader cut{ w.b.data(), w.b.size() - 5, 1 };	// cut short: false, not a crash
+	CHECK(!townmap::load(r, cut));
 }
 
 // ---- the player's ROMs ------------------------------------------------------------------------------------------------

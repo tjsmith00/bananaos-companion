@@ -18,6 +18,7 @@
 // (fielddata/eventdata/zone_event*, HGSS a/0/3/2; pokeplatinum map_header_data.h), as the game's own town map shows the
 // player where they went in. Gen V's get their parent zone's spot; what is left, the spot of a place with its name.
 // Our own implementation from those descriptions; nothing of the games is in BananaOS.
+#include "nds/cachebytes.h"
 #include "nds/model.h"
 #include "nds/nitro.h"
 #include <string>
@@ -33,7 +34,7 @@ namespace banana::nds::townmap
 	// spot is on no map
 	bool marker(const MapSpot& s, uint16_t mapX, uint16_t mapY, float& x, float& y);
 
-	// the decode cache (rom.cpp's file): the maps and the spots, appended; load reads them back from at (advanced)
-	void save(const RomData& r, nitro::Bytes& out);
-	bool load(RomData& r, const uint8_t* p, size_t n, size_t& at);
+	// the decode cache (rom.cpp's file): the maps and the spots
+	void save(const RomData& r, CacheWriter& w);
+	bool load(RomData& r, CacheReader& in);
 }

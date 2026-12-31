@@ -81,7 +81,12 @@ namespace banana::nds
 	};
 	static std::atomic<bool> modernChart{ false };
 	void useModernTypeChart(bool on) { modernChart = on; }
-	bool modernTypeChart() { return modernChart; }
+	const char* typeName(Type t)
+	{
+		static const char* const NAMES[NUM_TYPES] = { "Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug",
+			"Ghost", "Steel", "Fire", "Water", "Grass", "Electric", "Psychic", "Ice", "Dragon", "Dark", "Fairy" };
+		return t < NUM_TYPES ? NAMES[t] : "";
+	}
 	int numTypes() { return modernChart ? (int)NUM_TYPES : (int)FAIRY; }
 	static int one(Type a, Type d)
 	{

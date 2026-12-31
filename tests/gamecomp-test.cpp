@@ -250,7 +250,8 @@ int main(int argc, char** argv)
 			f.put(0x03000100, 0x02001000, 4); f.put(0x02001008, 40, 2);
 			Engine s;
 			s.openDef(d, rom);
-			for (int i = 0; i < 100 && str(s, "zone") != "GREEN HILL"; i++) { oneSet(s, f, now); usleep(10000); }
+			// (three sets at least: the ROM may be there before the first, and what a pointer points to is read a set later)
+			for (int i = 0; i < 100 && (i < 3 || str(s, "zone") != "GREEN HILL"); i++) { oneSet(s, f, now); usleep(10000); }
 			CHECK(num(s, "sum") == -3 && num(s, "c") == 123456 && num(s, "far") == 15 && num(s, "iw") == 10, "sum %g bcd %g far %g iw %g",
 				num(s, "sum"), num(s, "c"), num(s, "far"), num(s, "iw"));
 			CHECK(str(s, "zone") == "GREEN HILL", "text from the ROM: %s", str(s, "zone").c_str());

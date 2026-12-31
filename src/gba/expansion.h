@@ -12,8 +12,8 @@
 //  - RAM: from the code, by what reads it (literal pools): gSpecials[0] (HealPlayerParty) for the party and its count,
 //    the u32 most often bit-tested for gBattleTypeFlags, the EWRAM base whose fields HP/max HP/item/ability are read
 //    for gBattleMons (and the multiplier next to it for its size), the IWRAM base read with the offset 0x439 for gMain,
-//    the pointer pair next to the save's money/PC offsets for gSaveBlock1Ptr/2Ptr, the base whose region map section
-//    (0x14) and layout are read for gMapHeader; each with a second method where one exists (ExpansionLayout::checks).
+//    the pointer pair next to the save's money/PC offsets for gSaveBlock1Ptr/2Ptr; each with a second method where one
+//    exists (ExpansionLayout::checks).
 // Layouts from the decompilation (github.com/rh-hideout/pokeemerald-expansion, tags expansion/1.9.x, 1.15.x); nothing
 // of its code or of the games is here. Design: docs/superpowers/specs/2026-11-03-gba-pokemon-companion-design.md.
 #include "../nds/model.h"
@@ -54,7 +54,7 @@ namespace banana::gba
 		uint32_t gameClearFlag = 0; uint8_t bagCount[5] = {}, pcItemsCount = 0;
 		int badgeFlag = 0;				// FLAG_BADGE01_GET (found: a table of the eight, else game clear + 3)
 		// RAM
-		uint32_t partyCount = 0, party = 0, enemyParty = 0, battleMons = 0, battleFlags = 0, gMain = 0, sb1 = 0, sb2 = 0, mapHeader = 0;
+		uint32_t partyCount = 0, party = 0, enemyParty = 0, battleMons = 0, battleFlags = 0, gMain = 0, sb1 = 0, sb2 = 0;
 		int monSize = 0, battlerSize = 0, sb1Pos = 0;
 		bool plainMons = false;			// (SoulGold: no encryption, its own field layout)
 		std::vector<std::string> checks;	// how each was found and what agreed (or didn't)

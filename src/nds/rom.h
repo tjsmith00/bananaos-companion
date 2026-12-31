@@ -59,6 +59,10 @@ namespace banana::nds
 	// species itself)
 	uint16_t speciesIndex(const RomData& rom, uint16_t species, uint8_t form);
 
+	// the moves a trainer's Pokémon knows without a list of its own: the last four it learns by levelling up to its
+	// level (the games' GiveMonInitialMoveset: it stops at the first move of a higher one)
+	void defaultMoves(const RomData& rom, TrainerMon& m);
+
 	// Gen IV's map headers (24 bytes a map: its name, its wild Pokémon's file, its events...): the table in the ARM9, or,
 	// in a hack built with DSPRE's "dynamic headers" patch, the archive it moved them to (one file a map; the hack's own
 	// maps too). arm9: the binary, unpacked; count: the game's own number of maps (mapname.bin's names); archive: the

@@ -3,7 +3,7 @@
 // design.md). While pkmn::Companion (pokemon.h) reads the game's memory, this works the rest out as the DS companion
 // does: the ROM's data as an nds::RomData (gen3rom.h, read once on a thread when the companion's tables are), the
 // game's guide (gba-pokemon/<game>.json), a Session on its own thread fed with each new Snapshot as an nds::Live
-// (gen3live.h: the journey log, the advice, the notices), and the PageData the game panel's pages draw (gba/panel.h).
+// (gen3live.h: the journey log, the advice, the notices), and the PageData the pages draw.
 #include "../nds/model.h"
 #include "../nds/pages.h"
 #include "../nds/session.h"
@@ -25,15 +25,11 @@ namespace banana::gba
 		// each turn of the menu's loop: the loaded data picked up, a new Snapshot handed to the Session, the Session's
 		// newest taken. True when the pages have new data (takeData): from the first, "Reading your game" till the ROM's
 		// data is read
-		bool tick(double nowMs);
-		bool ready() const { return base.rom != nullptr; }	// the ROM's data read
-		bool failed() const { return loadFailed; }			// it couldn't be (the pages say "No game data")
-		bool unsupported() const { return loadFailed && base.unsupported; }	// a ROM hack not supported: a message alone
+		bool tick();
 		bool takeData(nds::PageData& out);
 		// what the pages saw (Pages::takeSeen) and the season (none in Gen III)
 		void markSeen(const std::vector<std::string>& ids);
 		bool reading() const { return load.valid(); }	// (the ROM: a first time takes seconds)
-		std::string title() const { return base.rom ? base.rom->game.title : std::string(); }
 		uint64_t fed = 0;		// (statistics: Snapshots handed over)
 	private:
 		pkmn::Companion& comp;

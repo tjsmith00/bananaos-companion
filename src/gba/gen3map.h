@@ -10,4 +10,6 @@ namespace banana::gba
 {
 	// fills r.regionMaps and r.zones[...].spot from t (the zones already made: keyed group << 8 | num)
 	void fillRegionMaps(const pkmn::RomTables& t, const nds::Game& g, nds::RomData& r);
+	// a picture found in the ROM (RGBA bytes) as the map's (0xAARRGGBB), its size and where the grid starts on it
+	void setPicture(nds::RegionMap& m, const pkmn::RomTables::MapImage& im);
 }

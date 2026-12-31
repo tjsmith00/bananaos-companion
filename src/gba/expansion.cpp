@@ -1,5 +1,7 @@
 // banana-ui: GBA Pokémon ROM hacks built from pokeemerald-expansion (expansion.h).
 #include "gba/expansion.h"
+#include "gba/gbarom.h"
+#include "gba/gen3map.h"
 #include "gba/gen3rom.h"
 #include "nds/nitro.h"
 #include "nds/rom.h"
@@ -20,17 +22,6 @@ namespace banana::gba
 
 	namespace
 	{
-		uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
-		uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-
-		// a ROM pointer at rom[at] to len bytes inside the ROM: its offset, -1 not one
-		long ptrAt(const uint8_t* rom, size_t n, size_t at, size_t len = 1)
-		{
-			if (at + 4 > n) return -1;
-			uint32_t v = le32(rom + at);
-			if (v < 0x08000000u || (size_t)(v - 0x08000000u) + len > n) return -1;
-			return (long)(v - 0x08000000u);
-		}
 		// a table of records that is all in the ROM: one cut short, or a damaged one, may say it has more than the file does
 		bool holds(size_t n, long at, int stride, int count) { return at >= 0 && stride > 0 && count >= 0 && (size_t)at + (size_t)stride * (size_t)count <= n; }
 		uint32_t u32At(const uint8_t* rom, size_t n, size_t at) { return at + 4 <= n ? le32(rom + at) : 0; }
@@ -55,34 +46,6 @@ namespace banana::gba
 		}
 		bool isName(const uint8_t* rom, size_t n, long at, size_t max) { return isText(rom, n, at, max, false, 1); }
 
-		std::string text(const uint8_t* rom, size_t n, long at, size_t max)
-		{
-			std::string s;
-			if (at < 0) return s;
-			static const uint8_t FC_ARGS[0x19] = { 0, 1, 1, 1, 3, 1, 1, 0, 1, 0, 0, 2, 1, 1, 1, 0, 2, 1, 1, 1, 1, 0, 0, 0, 0 };
-			for (size_t i = 0; (size_t)at + i < n && i < max; i++)
-			{
-				uint8_t b = rom[at + i];
-				if (b == 0xff) break;
-				if (b == 0xfe || b == 0xfa || b == 0xfb)
-				{
-					if (!s.empty() && s.back() != ' ' && s.back() != '-') s += ' ';
-					continue;
-				}
-				if (b == 0xfc)
-				{
-					uint8_t c = (size_t)at + i + 1 < n ? rom[at + i + 1] : 0;
-					i += 1 + (c < sizeof FC_ARGS ? FC_ARGS[c] : 0);
-					continue;
-				}
-				if (b == 0xfd) { i++; continue; }
-				static const char* const LIG[7] = { "PK", "MN", "PO", "Ké", "BL", "OC", "K" };
-				if (b >= 0x53 && b <= 0x59) { s += LIG[b - 0x53]; continue; }
-				s += pkmn::decodeText(&b, 1);
-			}
-			while (!s.empty() && s.back() == ' ') s.pop_back();
-			return s;
-		}
 		// a name the ROM keeps in capitals ("BULBASAUR") as the DS games write it; one in mixed case as it is
 		std::string niceName(const std::string& s)
 		{
@@ -976,19 +939,6 @@ namespace banana::gba
 					" (gender/id read " + std::to_string(ok) + " times); the place at SB1+" + std::to_string(L.sb1Pos) + " (map bytes read " +
 					std::to_string(p4) + " at 4, " + std::to_string(p8) + " at 8)");
 			}
-			// gMapHeader: the EWRAM base whose region map section (byte 0x14) and layout (word 0) are read most
-			{
-				uint32_t best = 0; int bk = 0;
-				for (auto& e : c.loads)
-				{
-					if (e.first >> 24 != 2 || e.second.size() < 30) continue;
-					auto f = c.fields(e.first);
-					int k = std::min(get(f, 1, 0x14), get(f, 4, 0) / 2) + std::min(get(f, 1, 0x17), 20);
-					if (get(f, 1, 0x14) >= 8 && get(f, 4, 4) + get(f, 4, 0xc) > 0 && k > bk) { bk = k; best = e.first; }
-				}
-				if (bk >= 8) L.mapHeader = best;
-				note("map header: " + hex(best) + " (score " + std::to_string(bk) + ")");
-			}
 		}
 
 		// FLAG_BADGE01_GET: a u16 table of eight flags in a row the code points at, or the level caps' (flag, level)
@@ -1336,7 +1286,7 @@ namespace banana::gba
 		for (auto& c : L.checks) fprintf(stderr, "pokemon: expansion %d.%d.%d: %s\n", L.major, L.minor, L.patch, c.c_str());
 		if (!L.ramOk()) { fprintf(stderr, "pokemon: expansion: RAM not all found, nothing read\n"); return false; }
 		Reader r{ rom, n, L };
-		// the tables pkmn's views and reads use (map names, region maps: today's finder)
+		// the tables pkmn's reads use (map names, region maps: today's finder)
 		t = pkmn::findTables(rom, n, nullptr);
 		if (L.mapsecs >= 0)
 		{
@@ -1351,8 +1301,6 @@ namespace banana::gba
 		t.species.assign((size_t)L.numSpecies, "");
 		t.speciesTypes.assign((size_t)L.numSpecies, { 255, 255 });
 		t.genderRatio.assign((size_t)L.numSpecies, 0xff);
-		t.growth.assign((size_t)L.numSpecies, 0);
-		t.speciesAbilities.assign((size_t)L.numSpecies, { 0, 0 });
 		t.natDex.assign((size_t)L.numSpecies, 0);
 		for (int s = 1; s < L.numSpecies; s++)
 		{
@@ -1362,34 +1310,21 @@ namespace banana::gba
 			t.speciesTypes[s] = { pkmnTypeOf(b[6]), pkmnTypeOf(b[7]) };
 			if (t.speciesTypes[s][1] == 255) t.speciesTypes[s][1] = t.speciesTypes[s][0];
 			t.genderRatio[s] = b[0x12];
-			t.growth[s] = b[0x15];
-			t.speciesAbilities[s] = { (uint8_t)std::min<uint16_t>(255, le16(b + 0x18)), (uint8_t)std::min<uint16_t>(255, le16(b + 0x1a)) };
 			t.natDex[s] = dex.index[s];
 		}
 		t.dexSpecies = dex.species;
-		t.expTable.assign(6, {});
-		for (int g = 0; g < 6; g++) for (int lv = 1; lv <= 100; lv++) t.expTable[g][lv] = expAt(g, lv);
 		t.moves.assign((size_t)L.numMoves, "");
-		t.moveInfo.assign((size_t)L.numMoves, {});
 		for (int m = 1; m < L.numMoves; m++)
 		{
 			const size_t a = r.mv(m);
 			if (a + 0x10 > n) break;
 			t.moves[m] = r.moveName(m);
-			const uint16_t bits = le16(rom + a + 0xa);
-			pkmn::MoveInfo& mi = t.moveInfo[m];
-			mi.type = pkmnTypeOf(bits & 31); if (mi.type == 255) mi.type = 0;
-			mi.power = (uint8_t)std::min(255, bits >> 7);
-			if ((bits >> 5 & 3) == 2) mi.power = 0;
-			mi.accuracy = rom[a + 0xc] & 0x7f;
-			mi.pp = rom[a + 0xe];
 		}
 		t.abilities.assign((size_t)L.numAbilities, "");
 		for (int a = 1; a < L.numAbilities; a++) t.abilities[a] = r.abilityName(a);
 		t.items.assign((size_t)L.numItems, {});
 		for (int i = 1; i < L.numItems; i++) t.items[i].name = r.itemName(i);
-		t.icons.clear(); t.iconPal.clear();		// (the party icons: not read for these yet)
-		t.dexEntries = -1; t.wildHeaders = -1; t.trainers = -1; t.learnsets = -1;
+		t.dexEntries = -1; t.wildHeaders = -1; t.learnsets = -1;
 
 		auto p = std::make_shared<OwnProfile>();
 		p->title = "Pokémon (pokeemerald-expansion " + std::to_string(L.major) + "." + std::to_string(L.minor) + "." + std::to_string(L.patch) + ")";
@@ -1399,9 +1334,9 @@ namespace banana::gba
 		p->family = pkmn::EMERALD;
 		p->partyCount = L.partyCount; p->party = L.party; p->battleMons = L.battleMons; p->battleFlags = L.battleFlags;
 		p->mainFlags = L.gMain + 0x439; p->enemyParty = L.enemyParty;
-		p->fixedSave = false; p->sb1 = L.sb1; p->sb2 = L.sb2; p->mapHeader = L.mapHeader;
+		p->fixedSave = false; p->sb1 = L.sb1; p->sb2 = L.sb2;
 		pkmn::SaveLayout& S = p->save;
-		S.flags = L.flagsOffset; S.badge0 = L.badgeFlag; S.clear = (int)L.gameClearFlag;
+		S.flags = L.flagsOffset; S.badge0 = L.badgeFlag;
 		S.money = L.pcItemsOffset - 8; S.key = 0xac;
 		uint32_t at = L.pcItemsOffset + 4u * L.pcItemsCount;
 		for (int k = 0; k < 5; k++) { S.pocket[k] = at; S.count[k] = L.bagCount[k]; at += 4u * L.bagCount[k]; }
@@ -1441,12 +1376,7 @@ namespace banana::gba
 				const uint8_t* src = r + p;
 				if (r[p] == 0x10 && pkmn::lz77(r, n, (size_t)p, c, 512) && c.size() >= 32) src = c.data();
 				else if ((size_t)p + 32 > n) return false;
-				for (int k = 0; k < 16; k++)
-				{
-					uint16_t v = le16(src + 2 * k);
-					auto f = [](int x) { return (uint32_t)(x << 3 | x >> 2); };
-					out[k] = f(v & 31) << 16 | f(v >> 5 & 31) << 8 | f(v >> 10 & 31);
-				}
+				for (int k = 0; k < 16; k++) out[k] = nitro::rgb555(le16(src + 2 * k));
 				return true;
 			}
 			std::shared_ptr<const Sprite> sprite(uint16_t index, bool, uint8_t form) const override
@@ -1471,16 +1401,7 @@ namespace banana::gba
 					!palette(ptrAt(r, n, rec + L->spPal, 4), sp->normal) || !palette(ptrAt(r, n, rec + L->spShiny, 4), sp->shiny))
 				{ sprites[s] = nullptr; return nullptr; }
 				sp->w = sp->h = 64;
-				for (size_t f = 0; f < 2 && f * 0x800 + 0x800 <= px.size(); f++)
-				{
-					std::vector<uint8_t> fr(64 * 64);
-					const uint8_t* d = px.data() + f * 0x800;
-					for (int t = 0; t < 64; t++)
-						for (int y = 0; y < 8; y++)
-							for (int x = 0; x < 8; x++)
-								fr[(size_t)((t / 8 * 8 + y) * 64 + t % 8 * 8 + x)] = (uint8_t)(d[t * 32 + y * 4 + x / 2] >> (4 * (x & 1)) & 15);
-					sp->frames.push_back(std::move(fr));
-				}
+				sp->frames = picFrames(px, 2);
 				if (sp->frames.size() >= 2 && sp->frames[1] != sp->frames[0]) sp->anim = { { 0, 1000 }, { 1, 250 }, { 0, 250 }, { 1, 250 } };
 				else sp->frames.resize(1);
 				sprites[s] = sp;
@@ -1691,17 +1612,7 @@ namespace banana::gba
 					const uint8_t* e = entry(i);
 					for (int y = e[1]; y < e[1] + e[3]; y++) for (int x = e[0]; x < e[0] + e[2]; x++) m.cells[(size_t)y * m.gridW + x] = (uint16_t)i;
 				}
-			if (picture)
-			{
-				const auto& im = t.mapImages[0];
-				m.w = im.w; m.h = im.h; m.cellX = im.cellX; m.cellY = im.cellY;
-				m.rgba.resize((size_t)im.w * im.h);
-				for (size_t i = 0; i < m.rgba.size(); i++)
-				{
-					const uint8_t* p = &im.rgba[i * 4];
-					m.rgba[i] = (uint32_t)p[3] << 24 | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
-				}
-			}
+			if (picture) setPicture(m, t.mapImages[0]);
 			else
 			{
 				m.cellX = -x0 * m.cell; m.cellY = -y0 * m.cell;
@@ -1872,7 +1783,6 @@ namespace banana::gba
 			for (int i = 0; i < 6; i++) sp.evYield[i] = (uint8_t)(ev >> (2 * i) & 3);
 			sp.genderRatio = b[0x12]; sp.baseFriendship = b[0x14]; sp.growth = b[0x15];
 			for (int i = 0; i < 3 && i < L.abilitySlots; i++) sp.abilities[i] = le16(b + 0x18 + 2 * i);
-			if (sp.abilities[1] == 0) sp.abilities[1] = 0;
 			sp.category = niceName(text(rom, n, (long)(a + L.spCategory), 13));
 			sp.height = le16(b + L.spHeight); sp.weight = le16(b + L.spWeight);
 			sp.dexText = text(rom, n, ptrAt(rom, n, a + L.spDesc), 600);
@@ -1978,7 +1888,7 @@ namespace banana::gba
 					}
 					else if (m == 3) { method = evo::USE_ITEM; param = item(param); uint16_t g; if (has(0, &g)) method = g == 0 ? evo::USE_ITEM_MALE : evo::USE_ITEM_FEMALE; }
 					else method = 0;
-					if (!cond.empty() && method == evo::LEVEL && extra.empty() && cond.size() > 0) extra = "(and a condition)";
+					if (!cond.empty() && method == evo::LEVEL && extra.empty()) extra = "(and a condition)";
 				}
 				Evolution ev{ method, param, into, "" };
 				ev.how = evoText(*out, method, param, extra);
@@ -2139,14 +2049,7 @@ namespace banana::gba
 				m.item = item(le16(rom + e + L.tmonItem));
 				m.level = rom[e + L.tmonLevel];
 				for (int j = 0; j < 4; j++) m.moves[j] = le16(rom + e + L.tmonMoves + 2 * j);
-				if (!m.moves[0] && m.species < out->species.size())
-				{
-					std::vector<uint16_t> known;
-					for (auto& lm : out->species[m.species].learnset)
-						if (lm.level <= m.level && std::find(known.begin(), known.end(), lm.move) == known.end()) known.push_back(lm.move);
-					size_t from = known.size() > 4 ? known.size() - 4 : 0;
-					for (size_t j = from; j < known.size(); j++) m.moves[j - from] = known[j];
-				}
+				if (!m.moves[0]) defaultMoves(*out, m);
 				tr.team.push_back(m);
 			}
 			if (!tr.team.empty() || !tr.name.empty()) out->trainers[tr.id] = std::move(tr);

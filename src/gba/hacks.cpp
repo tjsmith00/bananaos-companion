@@ -35,6 +35,5 @@ namespace banana::gba
 		for (const HackInfo& h : HACKS) if (!strcmp(h.key, key)) return &h;
 		return nullptr;
 	}
-	const HackInfo* allHacks(size_t& n) { n = sizeof HACKS / sizeof HACKS[0]; return HACKS; }
 	uint32_t romCrc32(const uint8_t* rom, size_t n) { return (uint32_t)crc32(0L, rom, (uInt)n); }
 }

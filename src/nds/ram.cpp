@@ -66,13 +66,6 @@ namespace banana::nds
 		if (n > 136) lcrng(out + 136, (n - 136) / 2, pid);
 	}
 
-	static void utf8(std::string& s, uint32_t c)
-	{
-		if (c < 0x80) s += (char)c;
-		else if (c < 0x800) { s += (char)(0xC0 | c >> 6); s += (char)(0x80 | (c & 0x3F)); }
-		else { s += (char)(0xE0 | c >> 12); s += (char)(0x80 | ((c >> 6) & 0x3F)); s += (char)(0x80 | (c & 0x3F)); }
-	}
-
 	std::string monText(Gen gen, const uint8_t* p, int maxChars)
 	{
 		std::string s;
@@ -85,7 +78,7 @@ namespace banana::nds
 			if (c == 0x246D) s += "♂";
 			else if (c == 0x246E) s += "♀";
 			else if (c >= 0xD800 && c <= 0xDFFF) continue;
-			else if (c) utf8(s, c);
+			else if (c) nitro::utf8(s, c);
 		}
 		return s;
 	}
@@ -801,7 +794,6 @@ namespace banana::nds
 		const uint8_t* t = at(l.time);
 		o.playSeconds = u16(t) * 3600u + t[2] * 60u + t[3];
 		const int dexSize = g == Gen::IV ? 493 : 649;
-		std::vector<Range> unused;
 		if (g == Gen::IV)
 		{
 			o.money = u32(at(l.money));

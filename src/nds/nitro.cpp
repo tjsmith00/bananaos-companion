@@ -370,7 +370,7 @@ namespace banana::nds::nitro
 		return code < sizeof G4 / sizeof G4[0] ? G4[code] : "";
 	}
 
-	static void utf8(std::string& s, uint32_t c)
+	void utf8(std::string& s, uint32_t c)
 	{
 		if (c < 0x80) s += (char)c;
 		else if (c < 0x800) { s += (char)(0xc0 | c >> 6); s += (char)(0x80 | (c & 0x3f)); }

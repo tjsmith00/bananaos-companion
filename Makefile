@@ -11,6 +11,10 @@ CXXFLAGS ?= -O2
 CFLAGS ?= -O2
 override CXXFLAGS += -std=c++17 -Wall -Wno-unused-function -Isrc -MMD -MP $(shell $(PKG_CONFIG) --cflags freetype2 libdrm)
 override CFLAGS += -Wall -MMD -MP
+# (a function or table nothing uses is left out of the program: the drawing and theme code is BananaOS's whole)
+override CXXFLAGS += -ffunction-sections -fdata-sections
+override CFLAGS += -ffunction-sections -fdata-sections
+override LDFLAGS += -Wl,--gc-sections
 LIBS = $(shell $(PKG_CONFIG) --libs freetype2 zlib libdrm) -lpthread
 
 B = build
@@ -34,15 +38,15 @@ $(B)/companion: $(B)/app/main.o $(B)/app/home.o $(LIB)
 $(B)/app/main.o $(B)/app/home.o: override CXXFLAGS += -DCOMPANION_VERSION='"$(shell cat VERSION)"'
 $(B)/app/main.o $(B)/app/home.o: VERSION
 
-$(B)/%.o: %.cpp
+$(B)/%.o: %.cpp Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
-$(B)/%.c.o: %.c
+$(B)/%.c.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(B)/tests/%: tests/%.cpp $(LIB)
+$(B)/tests/%: tests/%.cpp $(LIB) Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(LIB) $(LIBS)
 

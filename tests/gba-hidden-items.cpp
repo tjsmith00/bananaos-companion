@@ -58,7 +58,7 @@ int main(int argc, char** argv)
 				const uint16_t item = le16(e + 8);
 				const int sec = secOf(h);
 				printf("%d\t%s\t%d\t%zu.%zu\t%d\t%d\t%s\n", sec, t->mapName(sec).c_str(), perSection[sec], g, m, le16(e), le16(e + 2),
-					t->itemName(item).c_str());
+					(item < t->items.size() ? t->items[item].name : "#" + std::to_string(item)).c_str());
 				count++;
 			}
 		}

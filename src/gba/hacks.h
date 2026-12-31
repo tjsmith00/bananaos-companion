@@ -20,6 +20,5 @@ namespace banana::gba
 	};
 	const HackInfo* hackByCrc(uint32_t crc);			// null: not one of them
 	const HackInfo* hackByKey(const char* key);
-	const HackInfo* allHacks(size_t& n);
 	uint32_t romCrc32(const uint8_t* rom, size_t n);	// (zlib's crc32)
 }

@@ -1,5 +1,6 @@
 #include "pages.h"
 #include "logic.h"
+#include "townmap.h"
 #include "../settings_draw.h"
 #include "../lang.h"
 #include "../glass.h"
@@ -50,8 +51,6 @@ namespace banana::nds
 
 		const uint32_t TYPE_COLORS[NUM_TYPES] = { 0xa8a878, 0xc03028, 0xa890f0, 0xa040a0, 0xe0c068, 0xb8a038, 0xa8b820,
 			0x705898, 0xb8b8d0, 0xf08030, 0x6890f0, 0x78c850, 0xf8d030, 0xf85888, 0x98d8d8, 0x7038f8, 0x705848, 0xee99ac };
-		const char* const TYPE_NAMES[NUM_TYPES] = { "Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug",
-			"Ghost", "Steel", "Fire", "Water", "Grass", "Electric", "Psychic", "Ice", "Dragon", "Dark", "Fairy" };
 		const uint32_t HP_GREEN = 0x58d068, HP_YELLOW = 0xf8c030, HP_RED = 0xf05848, EXP_BLUE = 0x58a8f8, BADGE_RED = 0xe8433a;
 		const float DEX_ROW = 36;	// the Dex list's rows (CSS px): a finger's width on the RG DS's 4" panels
 		const uint32_t GOOD = 0x58d068, BAD = 0xf06858;
@@ -81,7 +80,7 @@ namespace banana::nds
 			return q == 0 ? "No effect" : q < 4 ? "Not very effective" : q > 4 ? "Super effective" : "Normal hit";
 		}
 		std::string tr(const char* s) { return lang::tr(s); }
-		std::string trType(Type t) { return t < NUM_TYPES ? lang::tr("Pokémon types", TYPE_NAMES[t]) : std::string(); }
+		std::string trType(Type t) { return t < NUM_TYPES ? lang::tr("Pokémon types", typeName(t)) : std::string(); }
 		std::string playTime(uint32_t sec)
 		{
 			// (drawn raw, so translated here, by the library's "%ldh %02ldm" line, same output in English: #364)
@@ -146,7 +145,6 @@ namespace banana::nds
 		bool bit(const std::vector<uint8_t>& v, int n) { return n >= 0 && (size_t)(n >> 3) < v.size() && (v[n >> 3] >> (n & 7)) & 1; }
 	}
 
-	const char* typeName(Type t) { return t < NUM_TYPES ? TYPE_NAMES[t] : ""; }
 	uint32_t typeColor(Type t) { return t < NUM_TYPES ? TYPE_COLORS[t] : 0x808080; }
 	const char* pageName(Page p)
 	{
@@ -636,7 +634,7 @@ namespace banana::nds
 				}
 				else if (kind == "well")	// a quiet sunken area (the switch's track, an empty place)
 				{
-					st.radius = X(8); st.bg = light ? p.screenFrame : p.screenFrame; st.border = std::max(1.0f, std::round(s));
+					st.radius = X(8); st.bg = p.screenFrame; st.border = std::max(1.0f, std::round(s));
 					st.borderColor = rnds::mix(p.line, 0.5f, p.screenBg);
 				}
 				rnds::PaintedBox pb = rnds::paintBox(st, dw, dh);
@@ -676,7 +674,7 @@ namespace banana::nds
 			if (fresh) it = cache.emplace(key, Cached()).first;
 			Cached& cc = it->second;
 			cc.used = frame;
-			if (!measureOnly && !visible(top - 4, size * 1.6f + 8)) return cc.w > 0 || !fresh ? cc.w : measureLine(t, st, raw, mw, cc);
+			if (!measureOnly && !visible(top - 4, size * 1.6f + 8)) return cc.w > 0 || !fresh ? cc.w : (cc.w = layout(t, st, raw, mw).width);
 			if (fresh || (!measureOnly && !cc.drawn))
 			{
 				rnds::TextLine l = layout(t, st, raw, mw);
@@ -692,11 +690,6 @@ namespace banana::nds
 			}
 			if (!measureOnly && cc.tex)
 				be->draw(cc.tex, std::floor(X(x)) - cc.ox, std::floor(X(top)) - cc.oy, (float)cc.tex->w, (float)cc.tex->h, c);
-			return cc.w;
-		}
-		float measureLine(const std::string& t, const rnds::TextStyle& st, bool raw, int mw, Cached& cc)
-		{
-			cc.w = layout(t, st, raw, mw).width;
 			return cc.w;
 		}
 		rnds::TextLine layout(const std::string& t, const rnds::TextStyle& st, bool raw, int mw)
@@ -1304,8 +1297,6 @@ namespace banana::nds
 				// the count's red dot over the tab's top right
 				std::string c = std::to_string(std::min(cnt, 9));
 				float d = 16, cx = tx + cell - d - 1, cy = 421;
-				int kk = std::max(1, (int)std::lround(s));
-				(void)kk;
 				box("chip", cx, cy, d, d, BADGE_RED);
 				float cw = measure(c, true, 12, true);
 				text(c, true, 12, cx + d / 2 - cw / 2, cy + 0.5f, Color::hex(0xffffff), true);
@@ -1440,15 +1431,13 @@ namespace banana::nds
 		int q = v ? v->quarters : 4;
 		bool status = md->cat == MoveCategory::STATUS || md->power == 0;
 		uint32_t mc = q == 0 ? 0x55525a : q > 4 ? 0x3c9c4c : q < 4 ? 0xc89a20 : (light ? 0xd8d0c0 : 0x4a4650);
-		float nameW;
 		if (compact)
 		{
 			float tw = typeChip(md->type, 0, 0, true);
-			nameW = text(md->name, true, 16, x + 14, y + 9, out ? p.muted : p.ink, true, w - 110 - pw - tw);
+			float nameW = text(md->name, true, 16, x + 14, y + 9, out ? p.muted : p.ink, true, w - 110 - pw - tw);
 			typeChip(md->type, x + 14 + nameW + 8, y + 9);
 		}
-		else nameW = text(md->name, true, 16, x + 14, y + 9, out ? p.muted : p.ink, true, w - 90 - pw);
-		(void)nameW;
+		else text(md->name, true, 16, x + 14, y + 9, out ? p.muted : p.ink, true, w - 90 - pw);
 		float by;	// the damage bar's top
 		float mw = 0;
 		if (!compact)
@@ -1711,8 +1700,7 @@ namespace banana::nds
 			box(on ? "pick" : "slot", x, y, w, h);
 			Color ink = on ? p.onPick : p.ink, sub2 = on ? p.onPickAccent : p.muted;
 			mon(pm.species, pm.female, pm.form, pm.shiny() ? 1 : 0, x + 6, y + 5, 42, 40, false);
-			float nw = monName(monLabel(pm), gender(pm), 14, x + 54, y + 8, 100, ink);
-			(void)nw;
+			monName(monLabel(pm), gender(pm), 14, x + 54, y + 8, 100, ink);
 			if (!pm.egg)
 			{
 				std::string l = std::to_string(pm.level);
@@ -2138,12 +2126,9 @@ namespace banana::nds
 			{
 				Color lit = p.accent; lit.a = 0.28f;
 				be->fill(ox + sp->x * k, oy + sp->y * k, sp->w * k, sp->h * k, lit);
-				// (model.h MapSpot: the tile counted from the spot's own first tile - the zone's corner on GBA, the
-				// overworld matrix's on DS - and no tile size: its middle)
-				float fx = sp->tilesW ? (lv.mapX - (float)sp->tileX + 0.5f) / sp->tilesW : 0.5f;
-				float fy = sp->tilesH ? (lv.mapY - (float)sp->tileY + 0.5f) / sp->tilesH : 0.5f;
-				fx = std::min(1.0f, std::max(0.0f, fx)); fy = std::min(1.0f, std::max(0.0f, fy));
-				const float px = ox + (sp->x + fx * sp->w) * k, py = oy + (sp->y + fy * sp->h) * k;
+				float mx = 0, my = 0;
+				townmap::marker(*sp, lv.mapX, lv.mapY, mx, my);
+				const float px = ox + mx * k, py = oy + my * k;
 				const float phase = (float)std::fmod(now / 900.0, 1.0);
 				const float r0 = X(7), rp = r0 + X(10) * phase;
 				Color halo = Color::hex(0xe8504a); halo.a = 0.45f * (1 - phase);
@@ -2359,9 +2344,8 @@ namespace banana::nds
 			for (auto& m : lv.daycare)
 			{
 				mon(m.species, m.female, m.form, m.shiny() ? 1 : 0, cx, y + 6, 40, 40, false);
-				float nw = monName(monLabel(m), gender(m), 13, cx + 46, y + 10, 140, p.ink);
+				monName(monLabel(m), gender(m), 13, cx + 46, y + 10, 140, p.ink);
 				text(tr("Lv") + " " + std::to_string(m.level), false, 12, cx + 46, y + 29, p.muted, true);
-				(void)nw;
 				cx += 210;
 			}
 			std::string st = std::to_string(lv.eggSteps) + " " + tr("steps");
@@ -2522,12 +2506,10 @@ namespace banana::nds
 	// ---- Dex -------------------------------------------------------------------------------------------------------------
 	void Pages::Impl::dex()
 	{
-		const Live& lv = *dt.live;
 		int n = dexSize(), seenN = 0, caughtN = 0;
 		for (int i = 1; i <= n; i++) { seenN += seen(i); caughtN += caught(i); }
 		std::string sub = tr("Caught") + " " + std::to_string(caughtN) + ", " + tr("seen") + " " + std::to_string(seenN) + " " + tr("of") + " " + std::to_string(n);
 		header(tr("Pokédex"), sub, false, true);
-		(void)lv;
 		// the list on the left (drag it, or along its rail for the whole Pokédex)
 		box("bubble", 12, 58, 196, 358);
 		int lid = scrollId(Page::DEX, 0);
@@ -2811,7 +2793,6 @@ namespace banana::nds
 			const LogEntry& e = j->log[r];
 			const uint32_t mc = markColour(e.kind);
 			textR(playTime(e.playSeconds), false, 12, lineX - 14, y + 13, p.muted, true);
-			if (r + 1 < j->log.size() || y > top) {}
 			fill(lineX - 5, y + 13, 12, 12, Color::hex(mc));
 			fill(lineX - 3, y + 15, 8, 8, Color::hex(mc));
 			float tx = lineX + 22;

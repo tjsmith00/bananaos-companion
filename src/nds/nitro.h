@@ -16,6 +16,13 @@ namespace banana::nds::nitro
 	inline uint16_t rd16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
 	inline uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
+	// a colour of the DS and the GBA (BGR555) as 0xRRGGBB
+	inline uint32_t rgb555(uint16_t c)
+	{
+		const uint32_t r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
+		return (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+	}
+
 	// a piece of a buffer someone else keeps alive
 	struct Span
 	{
@@ -51,7 +58,6 @@ namespace banana::nds::nitro
 		// the ARM9 overlay table: each overlay's id and where it is loaded in RAM (its code+data size, then its .bss)
 		struct Overlay { uint32_t id = 0, ram = 0, size = 0, bss = 0; };
 		std::vector<Overlay> overlays9() const;
-		const std::map<std::string, int>& paths() const { return names_; }
 	private:
 		bool load(std::string* err);
 		bool readAt(uint64_t off, size_t n, uint8_t* dst) const;
@@ -111,6 +117,7 @@ namespace banana::nds::nitro
 	std::vector<std::string> gen5Text(const uint8_t* data, size_t n);
 	// one Gen IV character code as UTF-8 ("" for codes with no character)
 	const char* gen4Char(uint16_t code);
+	void utf8(std::string& s, uint32_t c);	// (the character c at the end of s)
 
 	std::string sha1Hex(const uint8_t* data, size_t n);
 	// (incremental, for hashing pieces read from a file)

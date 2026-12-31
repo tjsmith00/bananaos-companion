@@ -1,5 +1,6 @@
 // banana-ui: the DS Pokémon companion's ROM reader (rom.h)
 #include "nds/rom.h"
+#include "nds/cachebytes.h"
 #include "nds/nitro.h"
 #include "nds/townmap.h"
 #include <algorithm>
@@ -67,14 +68,10 @@ namespace banana::nds
 		// personal data)
 		const char* dexDataFor(GameId id)
 		{
-			if (id == GameId::HEARTGOLD || id == GameId::SOULSILVER) return "a/0/7/4";
-			if (id == GameId::DIAMOND || id == GameId::PEARL || id == GameId::PLATINUM) return "application/zukanlist/zkn_data/zukan_data.narc";
+			if (isHgss(id)) return "a/0/7/4";
+			if (isDp(id) || id == GameId::PLATINUM) return "application/zukanlist/zkn_data/zukan_data.narc";
 			return nullptr;
 		}
-
-		bool isHgss(GameId id) { return id == GameId::HEARTGOLD || id == GameId::SOULSILVER; }
-		bool isB2w2(GameId id) { return id == GameId::BLACK2 || id == GameId::WHITE2; }
-		bool isDp(GameId id) { return id == GameId::DIAMOND || id == GameId::PEARL; }
 
 		// hg-engine builds of HeartGold/SoulSilver (Origin HeartGold, 2026-11-04: the owner's): the species and moves of
 		// all nine generations (the national Pokédex to 1025, the forms after it), moves in a Gen V-like record of their
@@ -116,13 +113,6 @@ namespace banana::nds
 			return true;
 		}
 
-		// Gen IV's type numbers have the ??? type at 9 (Curse's); model.h's Type has none
-		Type typeOf(uint8_t t, Gen gen)
-		{
-			if (gen == Gen::IV) { if (t == 9) return NO_TYPE; if (t > 9) t--; }
-			return t < NUM_TYPES ? (Type)t : NO_TYPE;
-		}
-
 		// soft line breaks of the DS's text boxes become spaces (the companion lays text out itself)
 		std::string flowed(std::string s)
 		{
@@ -159,6 +149,20 @@ namespace banana::nds
 		if (s.formsAt == 0 || form >= s.formCount) return species;
 		uint16_t i = (uint16_t)(s.formsAt + form - 1);
 		return i < r.species.size() ? i : species;
+	}
+
+	void defaultMoves(const RomData& r, TrainerMon& m)
+	{
+		if (m.species >= r.species.size()) return;
+		std::vector<uint16_t> known;
+		for (auto& lm : r.species[m.species].learnset)
+		{
+			if (lm.level > m.level) break;
+			if (std::find(known.begin(), known.end(), lm.move) != known.end()) continue;
+			known.push_back(lm.move);
+		}
+		size_t from = known.size() > 4 ? known.size() - 4 : 0;
+		for (size_t j = from; j < known.size(); j++) m.moves[j - from] = known[j];
 	}
 
 	// ---- Gen IV's map headers --------------------------------------------------------------------------------------
@@ -231,7 +235,7 @@ namespace banana::nds
 			Gen gen() const { return out.game.gen; }
 			GameId id() const { return out.game.id; }
 			// a type number (an hg-engine build has Fairy at 9, Gen IV's ???)
-			Type ty(uint8_t t) const { return out.hgEngine && t == 9 ? FAIRY : typeOf(t, gen()); }
+			Type ty(uint8_t t) const { return out.hgEngine && t == 9 ? FAIRY : typeFromGame(gen(), t); }
 
 			bool narc(const char* path, Bytes& buf, Narc& n)
 			{
@@ -493,7 +497,7 @@ namespace banana::nds
 						// chance, u16 range, s8 priority
 						if (p.n < 12) continue;
 						m.effect = p.u16(0); m.cat = (MoveCategory)std::min<uint8_t>(p.u8(2), 2); m.power = p.u8(3);
-						m.type = typeOf(p.u8(4), gen()); m.accuracy = p.u8(5); m.pp = p.u8(6); m.effectChance = p.u8(7);
+						m.type = typeFromGame(gen(), p.u8(4)); m.accuracy = p.u8(5); m.pp = p.u8(6); m.effectChance = p.u8(7);
 						m.priority = p.u8(10);
 					}
 					else
@@ -886,26 +890,12 @@ namespace banana::nds
 						size_t q = o + (g5 ? 8 : 6);
 						if (item) { m.item = p.u16(q); q += 2; }
 						if (moves) for (int j = 0; j < 4; j++) m.moves[j] = p.u16(q + 2 * j);
-						if (!moves && m.species < out.species.size()) defaultMoves(m);
+						if (!moves) defaultMoves(out, m);
 						t.team.push_back(m);
 					}
 					out.trainers[t.id] = std::move(t);
 				}
 				return true;
-			}
-
-			// the moves a Pokémon without its own list knows: the last four it learns by levelling up to its level
-			void defaultMoves(TrainerMon& m) const
-			{
-				std::vector<uint16_t> known;
-				for (auto& lm : out.species[m.species].learnset)
-				{
-					if (lm.level > m.level) break;
-					if (std::find(known.begin(), known.end(), lm.move) != known.end()) continue;
-					known.push_back(lm.move);
-				}
-				size_t from = known.size() > 4 ? known.size() - 4 : 0;
-				for (size_t j = from; j < known.size(); j++) m.moves[j - from] = known[j];
 			}
 		};
 	}
@@ -918,12 +908,7 @@ namespace banana::nds
 		{
 			if (f.n < 0x28 || memcmp(f.p, "RLCN", 4) != 0 || memcmp(f.p + 16, "TTLP", 4) != 0) return false;
 			size_t at = 16 + 8 + f.u32(16 + 20), len = f.u32(16 + 16);
-			for (size_t k = 0; k < 16 && at + 2 * k + 2 <= f.n && 2 * k < len; k++)
-			{
-				uint16_t c = f.u16(at + 2 * k);
-				uint32_t r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
-				out[k] = (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
-			}
+			for (size_t k = 0; k < 16 && at + 2 * k + 2 <= f.n && 2 * k < len; k++) out[k] = nitro::rgb555(f.u16(at + 2 * k));
 			return true;
 		}
 
@@ -1317,26 +1302,6 @@ namespace banana::nds
 	// ---- the cache on the card ---------------------------------------------------------------------------------------
 	namespace
 	{
-		struct W
-		{
-			Bytes b;
-			void u8(uint8_t v) { b.push_back(v); }
-			void u16(uint16_t v) { u8((uint8_t)v); u8((uint8_t)(v >> 8)); }
-			void u32(uint32_t v) { u16((uint16_t)v); u16((uint16_t)(v >> 16)); }
-			void str(const std::string& s) { u32((uint32_t)s.size()); b.insert(b.end(), s.begin(), s.end()); }
-			void strs(const std::vector<std::string>& v) { u32((uint32_t)v.size()); for (auto& s : v) str(s); }
-		};
-		struct R
-		{
-			const uint8_t* p; size_t n, at = 0; bool ok = true;
-			bool need(size_t k) { if (!ok || k > n - at) ok = false; return ok; }
-			uint8_t u8() { return need(1) ? p[at++] : 0; }
-			uint16_t u16() { uint16_t v = u8(); return (uint16_t)(v | u8() << 8); }
-			uint32_t u32() { uint32_t v = u16(); return v | (uint32_t)u16() << 16; }
-			std::string str() { uint32_t k = u32(); if (!need(k)) return ""; std::string s((const char*)p + at, k); at += k; return s; }
-			size_t count(size_t each) { uint32_t k = u32(); if (!ok || (each && k > (n - at) / each)) { ok = false; return 0; } return k; }
-			std::vector<std::string> strs() { std::vector<std::string> v(count(4)); for (auto& s : v) s = str(); return v; }
-		};
 		const char MAGIC[8] = { 'B', 'N', 'D', 'S', 'R', 'O', 'M', 0 };
 
 		// the ROM file as it was decoded: its size and date. Its hash is of the header and the ARM9 only (the whole ROM is
@@ -1350,7 +1315,7 @@ namespace banana::nds
 
 		Bytes save(const RomImpl& r, const std::string& stamp)
 		{
-			W w;
+			CacheWriter w;
 			w.b.insert(w.b.end(), MAGIC, MAGIC + 8);
 			w.u32(ROM_CACHE_VERSION);
 			w.str(r.game.romHash);
@@ -1405,13 +1370,13 @@ namespace banana::nds
 			for (uint16_t m : r.tmMoves) w.u16(m);
 			w.u32((uint32_t)r.formSprites.size());
 			for (auto& f : r.formSprites) { w.u16(f.first); w.u16(f.second.first); w.u8(f.second.second); }
-			townmap::save(r, w.b);
+			townmap::save(r, w);
 			return w.b;
 		}
 
 		bool load(RomImpl& r, const Bytes& b, const std::string& stamp)
 		{
-			R in{ b.data(), b.size() };
+			CacheReader in{ b.data(), b.size() };
 			if (b.size() < 12 || memcmp(b.data(), MAGIC, 8) != 0) return false;
 			in.at = 8;
 			if (in.u32() != ROM_CACHE_VERSION || in.str() != r.game.romHash || in.str() != stamp) return false;
@@ -1471,7 +1436,7 @@ namespace banana::nds
 			for (uint16_t& m : r.tmMoves) m = in.u16();
 			size_t fsprites = in.count(5);
 			for (size_t k = 0; k < fsprites && in.ok; k++) { uint16_t s = in.u16(); uint16_t a = in.u16(); r.formSprites[s] = { a, in.u8() }; }
-			if (!in.ok || !townmap::load(r, in.p, in.n, in.at)) return false;
+			if (!in.ok || !townmap::load(r, in)) return false;
 			return in.at == in.n;
 		}
 
