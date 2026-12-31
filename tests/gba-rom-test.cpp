@@ -103,7 +103,7 @@ static bool has(const Location* l, uint16_t species, EncounterKind k)
 static void testRom(const std::string& path, const std::string& pngDir)
 {
 	std::ifstream f(path, std::ios::binary);
-	auto rom = std::make_shared<std::vector<uint8_t>>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	auto rom = std::make_shared<const banana::RomBytes>(std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
 	auto t0 = std::chrono::steady_clock::now();
 	Game g = gba::detectGame(rom->data(), rom->size());
 	double detectMs = msSince(t0);
@@ -113,10 +113,10 @@ static void testRom(const std::string& path, const std::string& pngDir)
 	{
 		// a ROM hack the list doesn't know isn't supported: its species names moved to a longer table (a CFRU FireRed, a
 		// patched Emerald), or a type past Dark in the base stats
-		std::vector<uint8_t> h(*rom);
+		std::vector<uint8_t> h(rom->data(), rom->data() + rom->size());
 		uint32_t sp; memcpy(&sp, h.data() + 0x144, 4); sp += 11 * 100; memcpy(h.data() + 0x144, &sp, 4);
 		EQ((int)gba::detectGame(h.data(), h.size()).id, (int)GameId::NONE);
-		h = *rom;
+		h.assign(rom->data(), rom->data() + rom->size());
 		uint32_t bs; memcpy(&bs, h.data() + 0x1bc, 4);
 		h[bs - 0x08000000u + 28 * 35 + 7] = 23;	// (Clefairy)
 		EQ((int)gba::detectGame(h.data(), h.size()).id, (int)GameId::NONE);
@@ -321,7 +321,7 @@ static bool team(const RomData& r, const char* cls, const char* nm, std::initial
 static void testHack(const std::string& path, const std::string& pngDir)
 {
 	std::ifstream f(path, std::ios::binary);
-	auto rom = std::make_shared<std::vector<uint8_t>>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	auto rom = std::make_shared<const banana::RomBytes>(std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
 	auto t0 = std::chrono::steady_clock::now();
 	const uint32_t crc = gba::romCrc32(rom->data(), rom->size());
 	const double crcMs = msSince(t0);

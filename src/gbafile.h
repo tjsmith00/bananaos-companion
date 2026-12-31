@@ -1,6 +1,7 @@
 #pragma once
 // banana-ui: a GBA game's bytes from the card, for the companions' readers (pokemon.cpp, gamecomp.cpp): a .gba, or the
 // one in a .zip or .7z (zip.h).
+#include "rombytes.h"
 #include "zip.h"
 #include <algorithm>
 #include <cctype>
@@ -51,5 +52,12 @@ namespace banana
 		if (fseeko(f, 0, SEEK_SET) != 0 || fread(out.data(), 1, out.size(), f) != out.size()) out.clear();
 		fclose(f);
 		return out;
+	}
+	// the same to keep while the game runs (never null; of no size: it can't be read)
+	inline std::shared_ptr<const RomBytes> keepGba(const std::string& path, size_t limit)
+	{
+		std::shared_ptr<const RomBytes> r;
+		if (!isArchive(path)) r = RomBytes::mapFile(path, limit);
+		return r ? r : std::make_shared<const RomBytes>(readGba(path, limit));
 	}
 }

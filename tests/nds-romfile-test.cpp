@@ -1,7 +1,9 @@
 // the DS Pokémon companion's ROM file (nds/romfile.h): the header of a game kept in a .zip (stored and deflated, the DS
 // game not the first member), and the wait for run-bananads' unpacked copy (not there, being unpacked, older than the
-// zip, another game's, whole; given up when the game ends)
+// zip, another game's, whole; given up when the game ends); and a GBA game's bytes kept while it runs (gbafile.h: a file
+// mapped, an archive's member unpacked)
 #include "nds/romfile.h"
+#include "gbafile.h"
 #include "nds-romgen.h"
 #include <chrono>
 #include <cstdio>
@@ -72,11 +74,38 @@ static std::vector<uint8_t> rom(const char* code, size_t n = 0x4000)
 	return v;
 }
 
+// a GBA game's bytes: the same out of the file (mapped) and out of a .zip (a copy), no more than asked for
+static void testKeepGba(const std::string& dir)
+{
+	std::vector<uint8_t> g(70001);	// (not a whole number of pages)
+	for (size_t i = 0; i < g.size(); i++) g[i] = (uint8_t)(i * 31 >> 3);
+	writeFile(dir + "/g.gba", g);
+	writeFile(dir + "/g-s.zip", makeZip({ { "readme.txt", { 'h', 'i' }, false }, { "g.GBA", g, false } }));
+	writeFile(dir + "/g-d.zip", makeZip({ { "g.gba", g, true } }));
+	for (const char* f : { "/g.gba", "/g-s.zip", "/g-d.zip" })
+		for (size_t limit : { (size_t)32 << 20, g.size(), (size_t)0x400 })
+		{
+			const auto r = banana::keepGba(dir + f, limit);
+			CHECK(r->size() == std::min(limit, g.size()) && !memcmp(r->data(), g.data(), r->size()));
+			CHECK(r->mapped() == !strcmp(f, "/g.gba"));
+		}
+	// one replaced by a new file, or taken away, stays as it was for who has it
+	const auto was = banana::keepGba(dir + "/g.gba", 32u << 20);
+	writeFile(dir + "/new.gba", std::vector<uint8_t>(100, 7));
+	CHECK(rename((dir + "/new.gba").c_str(), (dir + "/g.gba").c_str()) == 0);
+	CHECK(was->size() == g.size() && !memcmp(was->data(), g.data(), g.size()));
+	CHECK(banana::keepGba(dir + "/g.gba", 32u << 20)->size() == 100);
+	// nothing to read: no bytes, not null
+	writeFile(dir + "/empty.gba", {});
+	for (const char* f : { "/empty.gba", "/none.gba", "/none.zip", "" }) { const auto r = banana::keepGba(dir + f, 32u << 20); CHECK(r && r->size() == 0); }
+}
+
 int main()
 {
 	char tmpl[] = "/tmp/nds-romfile-XXXXXX";
 	const std::string dir = mkdtemp(tmpl), unz = dir + "/unzipped";
 	mkdir(unz.c_str(), 0755);
+	testKeepGba(dir);
 	const auto pt = rom("CPUE"), hg = rom("IPKE");
 	uint8_t h[0x200];
 

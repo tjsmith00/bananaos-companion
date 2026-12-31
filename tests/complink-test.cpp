@@ -3,6 +3,7 @@
 // BananaFront
 #include "complink.h"
 #include "bcomp.h"
+#include "hexbytes.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -11,8 +12,28 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
+// the answers' bytes as text and back
+static void testHexBytes()
+{
+	std::vector<uint8_t> all(256), back;
+	for (int i = 0; i < 256; i++) all[i] = (uint8_t)i;
+	std::string t = "x";
+	banana::putHexBytes(t, all.data(), all.size());
+	CHECK(t.size() == 1 + 3 * 256 && t.compare(0, 7, "x 00 01") == 0 && t.compare(t.size() - 3, 3, " ff") == 0);
+	banana::takeHexBytes(t.data() + 1, t.data() + t.size(), back);
+	CHECK(back == all);
+	auto take = [](const std::string& s) { std::vector<uint8_t> v; banana::takeHexBytes(s.data(), s.data() + s.size(), v); return v; };
+	typedef std::vector<uint8_t> V;
+	CHECK(take("01 FF 0a") == (V{ 1, 255, 10 }));
+	CHECK(take("  5   b ") == (V{ 5, 11 }));		// (one digit, spaces around)
+	CHECK(take("").empty() && take("   ").empty() && take("-1 no memory").empty());
+	CHECK(take("12 100 13") == (V{ 0x12 }));		// (not a byte: what came before it)
+	CHECK(take("12 3z 13") == (V{ 0x12, 3 }));
+}
+
 int main()
 {
+	testHexBytes();
 	char path[256];
 	snprintf(path, sizeof path, "%s/complink-test-%d.shm", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid());
 	banana::CompLink link;

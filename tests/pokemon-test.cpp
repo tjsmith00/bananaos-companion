@@ -143,7 +143,7 @@ int main(int argc, char** argv)
 			put32(0x100 + 4 * (size_t)i, 0x08000000 + (uint32_t)l);
 			put16(l, 33 | (1 << 9)); put16(l + 2, 45 | (7 << 9)); put16(l + 4, (uint16_t)((10 + i % 300) | (15 << 9))); put16(l + 6, 0xffff);
 		}
-		t.rom = std::make_shared<const std::vector<uint8_t>>(rom);
+		t.rom = std::make_shared<const banana::RomBytes>(rom);
 		findLearnsets(t, rom.data(), rom.size());
 		EQ((int)(t.learnsets >= 0), 1);
 	}
@@ -166,7 +166,7 @@ int main(int argc, char** argv)
 		for (int i = 0; i < 12; i++) { rom[0x1300 + i * 4] = 30; rom[0x1301 + i * 4] = 32; rom[0x1302 + i * 4] = (uint8_t)(i == 11 ? 25 : 8); }
 		rom[0x1028] = 0xff;
 		RomTables t;
-		t.rom = std::make_shared<const std::vector<uint8_t>>(rom);
+		t.rom = std::make_shared<const banana::RomBytes>(rom);
 		t.wildHeaders = 0x1000;
 		t.numSpecies = 412;
 		findMapGroups(t, rom.data(), rom.size());
@@ -357,7 +357,7 @@ int main(int argc, char** argv)
 		const uint16_t sp[10] = { 129, 129, 129, 118, 118, 118, 119, 119, 130, 130 };
 		for (int i = 0; i < 10; i++) { rom[0x300 + i * 4] = (uint8_t)(5 + i); rom[0x301 + i * 4] = (uint8_t)(10 + i); put16(&rom[0x302 + i * 4], sp[i]); }
 		RomTables t;
-		t.rom = std::make_shared<const std::vector<uint8_t>>(rom);
+		t.rom = std::make_shared<const banana::RomBytes>(rom);
 		t.wildHeaders = (long)h;
 		auto sum = [](const std::vector<RomTables::Wild>& w) { int s = 0; for (auto& e : w) s += e.percent; return s; };
 		auto old = t.wild(3, 5, 3), good = t.wild(3, 5, 4), super = t.wild(3, 5, 5);

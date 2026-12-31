@@ -25,6 +25,7 @@
 //    stdout (run-retroarch sends that to a pipe when BANANA_RA_OUT is set), four times a second. Not the UDP network
 //    command interface: that listens on every address, Wi-Fi too.
 // Data layouts: Bulbapedia's "Pokémon data structure (Generation III)" and "Character encoding (Generation III)".
+#include "rombytes.h"
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -174,7 +175,7 @@ namespace banana::pkmn
 		uint8_t mapsecNone = 0xff;
 		std::vector<uint16_t> natDex;		// species -> national Pokédex number (0 none)
 		std::vector<uint16_t> dexSpecies;	// national number -> species
-		std::shared_ptr<const std::vector<uint8_t>> rom;	// the whole ROM, for the look-ups below
+		std::shared_ptr<const RomBytes> rom;	// the whole ROM, for the look-ups below
 		uint32_t crc = 0;					// the whole ROM's CRC-32 (Companion::open works it out once; 0 not known)
 		long dexEntries = -1, wildHeaders = -1;
 		int dexStride = 32;

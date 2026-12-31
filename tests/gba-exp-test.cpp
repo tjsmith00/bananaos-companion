@@ -210,7 +210,7 @@ static void testHack(const std::string& dir, const Expect& x, const std::string&
 	EQ(prof->save.pocket[0], L.pcItemsOffset + 4u * L.pcItemsCount);
 	EQ(prof->save.dexSb1, L.dexSeenOffset);
 	EQ(prof->mainFlags, x.gMain + 0x439);
-	t.rom = std::make_shared<const std::vector<uint8_t>>(b);
+	t.rom = std::make_shared<const banana::RomBytes>(b);
 
 	// pkmn::Companion on the file: nothing asked for until the thread has made the build's profile, then this build's
 	// addresses (the party at the one found, the battle flags at gMain + 0x439)

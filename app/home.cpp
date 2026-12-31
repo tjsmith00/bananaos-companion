@@ -121,7 +121,7 @@ static std::vector<nds::HomeInfo::Check> checks(const std::string& data)
 	if (!can) v.push_back({ "Companion", "Not in this BananaOS", "This BananaOS can't start a companion app beside a game yet. Update BananaOS.", false });
 	else v.push_back({ "Companion", pokemon && games ? "On" : pokemon ? "Pokémon games only" : games ? "Other games only" : "Off",
 		pokemon && games ? "BananaOS starts it with the games on the bottom screen's list." :
-		"Games switched off start without it. BananaOS's own companion shows instead, if it is on in Settings.", pokemon || games });
+		"Games switched off start without it.", pokemon || games });
 	v.push_back({ "Game Boy Advance", !panel ? "Second screen is off" : pokemon || games ? "Ready" : "Off", panel ? "Its pages are on the second screen. Menu, or the icon in the corner, switches to the game's own menu." :
 		"Turn it on: Settings > Other systems > Second screen.", (pokemon || games) && panel });
 	v.push_back({ "Nintendo DS", !bds ? "Needs BananaDS" : pokemon ? "Ready" : "Off", bds ? "Pokémon games. Tap the icon in the bottom screen's corner to open its pages, and Back to game to close them." :

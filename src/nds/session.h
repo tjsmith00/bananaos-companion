@@ -34,6 +34,9 @@ namespace banana::nds
 		std::function<std::string()> receive;
 		// call from the menu's idle loop (any rate; a set goes out every 250 ms): true when Live/Advice changed
 		bool tick(double nowMs, time_t wall);
+		// how long tick has nothing to do for (ms): until the next set goes out; 0 while an answer is waited for (it has
+		// no wake-up of its own)
+		int idleFor(double nowMs) const;
 		// the game's state from another reader (the GBA games: ui/src/gba/gen3live.*): the same journey, advice and
 		// notices as tick's, from l. No RAM read of its own then (send/receive unused)
 		bool feed(std::shared_ptr<const Live> l, double nowMs, time_t wall);
@@ -97,7 +100,8 @@ namespace banana::nds
 			std::vector<std::string> seen;
 		};
 		// s: set up (send/receive/challenge) before; the thread's from now on (send/receive are called on it). The
-		// Session ticks every periodMs
+		// Session ticks when it has something to do: a set to send, what the calls below hand it, and every periodMs
+		// while it waits for an answer
 		explicit SessionThread(std::unique_ptr<Session> s, int periodMs = 10);
 		~SessionThread();	// stops, then the Session goes (saving what it holds) on the caller's thread
 		// what changed since the last take: false when nothing did

@@ -497,6 +497,35 @@ static void testSession(const char* tmp)
 		}
 		CHECK(seen);
 	}
+	{	// what its thread sleeps by: nothing to do between an answer and the next set, 250 ms after the last one
+		Session s(r, g, tmp);
+		CHECK(s.idleFor(0) >= 1000);		// (nothing to ask with)
+		mkSession(s);
+		CHECK(s.idleFor(0) == 0);
+		s.tick(1000, 1762000500);			// (sent)
+		CHECK(s.idleFor(1001) == 0);
+		s.tick(1010, 1762000500);			// (answered)
+		CHECK(s.idleFor(1010) == 240);
+		CHECK(s.idleFor(1249.5) == 1 && s.idleFor(1250) == 0 && s.idleFor(9000) == 0);
+	}
+	{	// with another reader feeding it, its thread sleeps until it's handed something: a reading and a new season come
+		// back at once, not at its next look
+		Session warm(r, g, tmp);
+		mkSession(warm);
+		double t = 0;
+		for (int i = 0; i < 6; i++, t += 300) warm.tick(t, 1762000600);
+		SessionThread st(std::make_unique<Session>(r, g, tmp));
+		SessionThread::Snapshot sn;
+		auto within = [&](int ms) { for (; ms > 0; ms -= 5) { if (st.take(sn)) return true; usleep(5000); } return false; };
+		usleep(50000);
+		CHECK(!st.take(sn));
+		st.feed(warm.live());
+		CHECK(within(500) && sn.live->party.size() == 1);
+		usleep(50000);
+		st.setSeason((sn.live->season + 1) % 4);
+		CHECK(within(500));
+		CHECK(!within(100));
+	}
 	unlink((std::string(tmp) + "/CPUE-00111-00222.tsv").c_str());
 }
 

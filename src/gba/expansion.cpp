@@ -1360,7 +1360,7 @@ namespace banana::gba
 	{
 		struct ExpData : RomData
 		{
-			std::shared_ptr<const std::vector<uint8_t>> rom;
+			std::shared_ptr<const RomBytes> rom;
 			std::shared_ptr<const ExpansionLayout> L;
 			std::vector<uint16_t> speciesOf;		// RomData index -> species id
 			std::vector<uint16_t> items;			// the game's item id -> RomData's

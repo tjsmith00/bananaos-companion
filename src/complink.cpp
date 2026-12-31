@@ -1,5 +1,6 @@
 // banana-ui: the companion's shared-memory link (complink.h)
 #include "complink.h"
+#include "hexbytes.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -113,8 +114,7 @@ namespace banana
 			out += "READ_CORE_MEMORY ";
 			out += b;
 			if (shm->status[i] == BCOMP_UNMAPPED || shm->status[i] == BCOMP_TOOBIG) out += " -1 no memory";
-			else
-				for (uint32_t k = 0; k < sent[i].len; k++) { snprintf(b, sizeof b, " %02x", d[k]); out += b; }
+			else putHexBytes(out, d, sent[i].len);
 			out += '\n';
 			d += sent[i].len;
 		}

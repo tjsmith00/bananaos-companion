@@ -392,7 +392,7 @@ namespace banana::gba
 		// ---- the RomData -----------------------------------------------------------------------------------------------
 		struct Gen3Data : RomData
 		{
-			std::shared_ptr<const std::vector<uint8_t>> rom;
+			std::shared_ptr<const RomBytes> rom;
 			Tables tab;
 			Src src;
 			std::vector<uint16_t> internal;	// RomData::species index (national number; forms after dexSize) -> the game's species index

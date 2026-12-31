@@ -2,6 +2,7 @@
 #include "pokemon.h"
 #include "gba/gbarom.h"
 #include "gbafile.h"
+#include "hexbytes.h"
 #include <algorithm>
 #include <cstdio>
 #include <map>
@@ -842,14 +843,7 @@ namespace banana::pkmn
 		s = e;
 		while (*s == ' ') s++;
 		if (*s == '-') return true;	// "-1 no memory map defined"
-		while (*s)
-		{
-			unsigned long v = strtoul(s, &e, 16);
-			if (e == s || v > 0xff) break;
-			bytes.push_back((uint8_t)v);
-			s = e;
-			while (*s == ' ') s++;
-		}
+		takeHexBytes(s, line.c_str() + line.size(), bytes);
 		return true;
 	}
 
@@ -877,20 +871,19 @@ namespace banana::pkmn
 		std::thread([s, rom, h, crc, own]
 		{
 			setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);	// (this thread only: beside the game starting)
-			std::vector<uint8_t> all = readGba(rom, 32u << 20);
+			const std::shared_ptr<const RomBytes> all = keepGba(rom, 32u << 20);
 			// the whole ROM's CRC-32, once: for a profile told by it, and kept in the tables (the DS companion's pages tell
 			// the ROM hacks they know by it: gba/hacks.h)
-			const uint32_t romCrc = (uint32_t)crc32(0L, all.data(), (uInt)all.size());
+			const uint32_t romCrc = (uint32_t)crc32(0L, all->data(), (uInt)all->size());
 			const GameProfile* profile = crc ? detectGame(h.data(), h.size(), romCrc) : nullptr;
 			std::shared_ptr<const GameProfile> mine;
 			auto t = std::make_shared<RomTables>();
-			if (!(own && ownReader(all.data(), all.size(), mine, *t))) *t = findTables(all.data(), all.size(), profile);
+			if (!(own && ownReader(all->data(), all->size(), mine, *t))) *t = findTables(all->data(), all->size(), profile);
 			if (own) profile = mine.get();
 			t->crc = romCrc;
-			size_t bytes = all.size();
-			t->rom = std::make_shared<const std::vector<uint8_t>>(std::move(all));
+			t->rom = all;
 			fprintf(stderr, "pokemon: %zu species, %zu moves, %zu species types from the ROM (%zu bytes); %s, %zu abilities, %zu items, %zu map names, %zu region maps, %zu dex numbers, "
-				"dex entries %s, wild table %s, %zu map groups, level-up lists %s\n", t->species.size(), t->moves.size(), t->speciesTypes.size(), bytes, t->has.modernTypes ? "modern types" : "the games' types",
+				"dex entries %s, wild table %s, %zu map groups, level-up lists %s\n", t->species.size(), t->moves.size(), t->speciesTypes.size(), all->size(), t->has.modernTypes ? "modern types" : "the games' types",
 				t->abilities.size(), t->items.size(), t->mapNames.size(), t->grids.size(), t->natDex.size(), t->dexEntries >= 0 ? "found" : "none",
 				t->wildHeaders >= 0 ? "found" : "none", t->mapsecs.size(), t->learnsets >= 0 ? "found" : "none");
 			std::lock_guard<std::mutex> l(s->mu);
