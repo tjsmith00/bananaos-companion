@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <sys/mman.h>
 #include <unistd.h>
 #include <vector>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -401,8 +402,63 @@ static void testHack(const std::string& dir, const Expect& x, const std::string&
 	if (im) EQ(im(1), (uint16_t)4);		// (expansion: Poké Ball is item 1)
 }
 
+// a pokeemerald-expansion ROM cut short (a copy that ended early): its header says 500 items, the file ends after the
+// third. Not a game it reads, and nothing past its end is touched, where there is no memory here (it crashed at the start)
+static void testCutShort()
+{
+	const size_t N = 0x80000;
+	std::vector<uint8_t> r(N, 0);
+	auto p16 = [&](size_t a, uint32_t v) { r[a] = (uint8_t)v; r[a + 1] = (uint8_t)(v >> 8); };
+	auto ptr = [&](size_t a, size_t to) { p16(a, (uint32_t)to); p16(a + 2, (0x08000000u + (uint32_t)to) >> 16); };
+	auto say = [&](size_t a, const char* s) { for (; *s; s++) r[a++] = *s >= 'A' && *s <= 'Z' ? 0xbb + *s - 'A' : *s >= 'a' && *s <= 'z' ? 0xd5 + *s - 'a' : 0; r[a] = 0xff; };
+	memcpy(&r[0xac], "BPEE", 4);
+	memcpy(&r[0x200], "RHHEXP", 6); r[0x206] = 1; r[0x207] = 9;
+	p16(0x20a, 300); p16(0x20c, 100); p16(0x20e, 10); ptr(0x210, 0x40000); p16(0x214, 500);	// moves, species, abilities, items
+	say(0x8000, "A description");
+	// a picture: 0x800 bytes of nothing, LZ77
+	{
+		size_t a = 0x9000;
+		r[a++] = 0x10; p16(a, 0x800); a += 3;
+		for (int left = 0x800, k = 0; left > 0;)
+		{
+			const size_t flags = a++;
+			for (int b = 0; b < 8 && left > 0; b++, k++)
+			{
+				if (!k) { r[a++] = 0; left--; continue; }
+				const int run = std::min(left, 18);
+				r[flags] |= (uint8_t)(0x80 >> b); r[a++] = (uint8_t)((run - 3) << 4); r[a++] = 0; left -= run;
+			}
+		}
+	}
+	p16(0xa000, 33); p16(0xa002, 1); p16(0xa004, 0xffff);										// a level-up list
+	const size_t SP = 0x10000, S = 0x80, MV = 0x20000, IT = N - 3 * 0x40;
+	ptr(0x1bc, SP); ptr(0x1cc, MV); ptr(0x1c8, IT);
+	memset(&r[SP + 28], 0xac, 10); r[SP + 38] = 0xff;
+	for (size_t i = 1; i < 100; i++)
+	{
+		const size_t a = SP + S * i;
+		r[a] = 45; say(a + 28, "Mon"); p16(a + 38, 256); ptr(a + 44, 0x8000);
+		ptr(a + 48, 0x9000); ptr(a + 52, 0x9000); ptr(a + 56, 0x8000); ptr(a + 60, 0x8000); ptr(a + 64, 0xa000);
+	}
+	auto move = [&](size_t i, int type, int power, int pp) { p16(MV + 0x20 * i + 0xa, (uint32_t)(type | power << 7)); r[MV + 0x20 * i + 0xc] = 100; r[MV + 0x20 * i + 0xe] = (uint8_t)pp; };
+	move(1, 1, 40, 35); move(2, 2, 50, 25);
+	say(0x40020, "Stench"); say(0x40040, "Drizzle");
+	memset(&r[IT], 0xac, 8); r[IT + 8] = 0xff; say(IT + 0x40, "Poke Ball"); say(IT + 0x80, "Great Ball");
+	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+	uint8_t* m = (uint8_t*)mmap(nullptr, N + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(m != MAP_FAILED);
+	if (m == MAP_FAILED) return;
+	memcpy(m, r.data(), N);
+	mprotect(m + N, page, PROT_NONE);
+	gba::ExpansionLayout L;
+	CHECK(!gba::findExpansion(m, N, L));
+	EQ(L.why, std::string("the items run past the ROM's end"));
+	munmap(m, N + page);
+}
+
 int main(int argc, char** argv)
 {
+	testCutShort();
 	std::string dir = argc > 1 ? argv[1] : getenv("GBA_HACKS") ? getenv("GBA_HACKS") : std::string(getenv("HOME") ? getenv("HOME") : ".") + "/gba-companion/hacks";
 	std::string pngDir = argc > 2 ? argv[2] : "";
 	// smol: a made-up BASE_ONLY stream (no entropy coding): symbols 1, 2; instructions "1 symbol x3", "2 literal symbols"

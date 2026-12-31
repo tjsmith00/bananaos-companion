@@ -31,6 +31,8 @@ namespace banana::gba
 			if (v < 0x08000000u || (size_t)(v - 0x08000000u) + len > n) return -1;
 			return (long)(v - 0x08000000u);
 		}
+		// a table of records that is all in the ROM: one cut short, or a damaged one, may say it has more than the file does
+		bool holds(size_t n, long at, int stride, int count) { return at >= 0 && stride > 0 && count >= 0 && (size_t)at + (size_t)stride * (size_t)count <= n; }
 		uint32_t u32At(const uint8_t* rom, size_t n, size_t at) { return at + 4 <= n ? le32(rom + at) : 0; }
 		uint16_t u16At(const uint8_t* rom, size_t n, size_t at) { return at + 2 <= n ? le16(rom + at) : 0; }
 
@@ -490,6 +492,7 @@ namespace banana::gba
 				if (k > best) { best = k; L.spStride = s; }
 			}
 			if (best < 60) { L.why = "no species record size"; return false; }
+			if (!holds(n, L.species, L.spStride, L.numSpecies)) { L.why = "the species run past the ROM's end"; return false; }
 			const int S = L.spStride;
 			auto rec = [&](int i) { return sp + (size_t)S * (size_t)i; };
 			auto valid = [&](int i) { const size_t r = rec(i); return rom[r] && isName(rom, n, (long)(r + L.spName), 13); };
@@ -604,6 +607,7 @@ namespace banana::gba
 			for (int s = 0x10; s <= 0x80; s += 4)
 				if (is((size_t)L.moves + s, 1, 40, 35) && is((size_t)L.moves + 2 * s, 2, 50, 25)) { L.mvStride = s; break; }
 			if (!L.mvStride) { L.why = "no move record size"; return false; }
+			if (!holds(n, L.moves, L.mvStride, std::max(L.numMoves, 246))) { L.why = "the moves run past the ROM's end"; return false; }	// (246: read below)
 			// the priority (s32 priority:4): the first byte after the PP where Quick Attack (98) has +1 and Tackle (33) 0,
 			// Extreme Speed (245) +2 and Protect (182) +4
 			auto rb = [&](int m, int o) { return (int)(int8_t)(rom[(size_t)L.moves + (size_t)L.mvStride * m + o] << 4) >> 4; };
@@ -624,17 +628,18 @@ namespace banana::gba
 			else
 			{
 				L.itNamePtr = true;
-				for (int o : { 0x14, 0x10, 0x18, 0x1c, 0x0c, 0x08 }) if (long p = ptrAt(rom, n, it + o); p >= 0 && rom[p] == 0xac && rom[p + 1] == 0xac) { L.itName = o; break; }
+				for (int o : { 0x14, 0x10, 0x18, 0x1c, 0x0c, 0x08 }) if (long p = ptrAt(rom, n, it + o); p >= 0 && (size_t)p + 1 < n && rom[p] == 0xac && rom[p + 1] == 0xac) { L.itName = o; break; }
 			}
 			auto nameOf = [&](int i, int s) -> std::string {
 				size_t r = it + (size_t)s * i;
 				long at = L.itNamePtr ? ptrAt(rom, n, r + L.itName) : (long)(r + L.itName);
-				if (at < 0 || !rom[at] || !isText(rom, n, at, L.itNamePtr ? 40 : 21)) return "";
+				if (at < 0 || (size_t)at >= n || !rom[at] || !isText(rom, n, at, L.itNamePtr ? 40 : 21)) return "";
 				return text(rom, n, at, L.itNamePtr ? 40 : 21);
 			};
 			for (int s = 0x20; s <= 0x80; s += 4)
 				if (norm(nameOf(1, s)) == "pokeball" && norm(nameOf(2, s)) == "greatball") { L.itStride = s; break; }
 			if (!L.itStride) { L.why = "no item record size"; return false; }
+			if (!holds(n, L.items, L.itStride, L.numItems)) { L.why = "the items run past the ROM's end"; return false; }
 			// the pocket: a byte (or its top five bits) with one value for the balls, another for the TMs, the berries,
 			// the key items and the rest, the same for items of a kind (anchors by name)
 			std::map<std::string, int> byName;
