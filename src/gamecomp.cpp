@@ -2,6 +2,7 @@
 // (Lidor Itzhari).
 #include "gamecomp.h"
 #include "gbafile.h"
+#include "hexbytes.h"
 #include "lang.h"
 #include <algorithm>
 #include <cctype>
@@ -1051,15 +1052,7 @@ namespace banana::gcomp
 			s = e;
 			while (*s == ' ') s++;
 			if (*s == '-') error = true;	// "-1 no memory map defined"
-			else
-				while (*s)
-				{
-					unsigned long x = strtoul(s, &e, 16);
-					if (e == s || x > 0xff) break;
-					v.push_back((uint8_t)x);
-					s = e;
-					while (*s == ' ') s++;
-				}
+			else takeHexBytes(s, ln.c_str() + ln.size(), v);
 			auto c = std::find_if(chunks.begin(), chunks.end(), [&](const Chunk& x) { return x.addr == (uint32_t)a && !x.done; });
 			if (c == chunks.end()) continue;
 			if (error && err.empty()) { size_t at = ln.find("-1"); err = ln.substr(std::min(ln.size(), at + 3)); }

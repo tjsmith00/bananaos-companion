@@ -2,6 +2,7 @@
 #include "pokemon.h"
 #include "gba/gbarom.h"
 #include "gbafile.h"
+#include "hexbytes.h"
 #include <algorithm>
 #include <cstdio>
 #include <map>
@@ -842,14 +843,7 @@ namespace banana::pkmn
 		s = e;
 		while (*s == ' ') s++;
 		if (*s == '-') return true;	// "-1 no memory map defined"
-		while (*s)
-		{
-			unsigned long v = strtoul(s, &e, 16);
-			if (e == s || v > 0xff) break;
-			bytes.push_back((uint8_t)v);
-			s = e;
-			while (*s == ' ') s++;
-		}
+		takeHexBytes(s, line.c_str() + line.size(), bytes);
 		return true;
 	}
 

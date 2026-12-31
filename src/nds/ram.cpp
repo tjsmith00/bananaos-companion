@@ -2,6 +2,7 @@
 // handhelds (its "Verified on device" section).
 #include "nds/ram.h"
 #include "nds/nitro.h"
+#include "hexbytes.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -1067,15 +1068,7 @@ namespace banana::nds
 				std::vector<uint8_t> v;
 				s = e;
 				while (*s == ' ') s++;
-				if (*s != '-')
-					while (s < lines.c_str() + nl)
-					{
-						const unsigned long x = strtoul(s, &e, 16);
-						if (e == s || x > 0xff) break;
-						v.push_back((uint8_t)x);
-						s = e;
-						while (*s == ' ') s++;
-					}
+				if (*s != '-') takeHexBytes(s, lines.c_str() + nl, v);
 				// the first range at that address still unanswered, of that length
 				for (size_t i = 0; i < r.size(); i++)
 					if (r[i].len && r[i].addr == a && out[i].empty() && v.size() == r[i].len) { out[i] = std::move(v); any = true; break; }
