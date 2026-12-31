@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <chrono>
+#include <cmath>
 #include <ctime>
 
 namespace banana::nds
@@ -357,6 +358,12 @@ namespace banana::nds
 
 	// ---- the Session on its own thread ----
 
+	int Session::idleFor(double now) const
+	{
+		if (fed || !rom || !rr.supported() || !send || !receive) return 1000;	// (nothing read here: feed wakes the thread)
+		return waiting ? 0 : std::max(0, (int)std::ceil(lastAt + 250 - now));
+	}
+
 	SessionThread::SessionThread(std::unique_ptr<Session> s, int periodMs) : ss(std::move(s))
 	{
 		th = std::thread([this, periodMs] { run(periodMs); });
@@ -386,6 +393,7 @@ namespace banana::nds
 		if (ids.empty()) return;
 		std::lock_guard<std::mutex> g(m);
 		seenIn.insert(seenIn.end(), ids.begin(), ids.end());
+		cv.notify_one();
 	}
 
 	void SessionThread::setSeason(int s)
@@ -394,6 +402,7 @@ namespace banana::nds
 		if (s == season && !seasonIn) return;
 		season = s;
 		seasonIn = true;
+		cv.notify_one();
 	}
 
 	void SessionThread::feed(std::shared_ptr<const Live> l)
@@ -406,9 +415,11 @@ namespace banana::nds
 	void SessionThread::run(int periodMs)
 	{
 		std::unique_lock<std::mutex> g(m);
+		int wait = periodMs;
 		for (;;)
 		{
-			cv.wait_for(g, std::chrono::milliseconds(periodMs), [this] { return stop; });
+			// (it was every 10 ms whatever there was to do: 100 wake-ups a second for four sets)
+			cv.wait_for(g, std::chrono::milliseconds(wait), [this] { return stop || feedIn || seasonIn || !seenIn.empty(); });
 			if (stop) return;
 			std::vector<std::string> seen;
 			seen.swap(seenIn);
@@ -427,6 +438,7 @@ namespace banana::nds
 			if (fl) changed = ss->feed(fl, nowMs, time(nullptr)) || changed;
 			Snapshot n;
 			if (changed) n = Snapshot{ ss->live(), ss->advice(), ss->journey(), ss->seenList() };
+			wait = std::max(periodMs, ss->idleFor(nowMs));
 			g.lock();
 			if (changed) { snap = std::move(n); fresh = true; }
 		}
