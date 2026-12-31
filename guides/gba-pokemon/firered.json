@@ -4,7 +4,7 @@
  "game": "firered",
  "code": "BPRE",
  "title": "Pokemon FireRed Version",
- "revision": 2,
+ "revision": 3,
  "sources": [
   "pret/pokefirered decompilation (GitHub; builds FireRed and LeafGreen): trainer parties, map scripts, hidden items (map.json bg_events), in-game trades, Game Corner prizes, evolutions, wild encounters, roamer.c",
   "The English ROM itself (BPRE, Rev 1): region map section names and trainer names/levels, read on the PC with ui/src/pokemon.cpp (findTables) - the ground truth for every place name and level cap"
@@ -290,6 +290,11 @@
     "class": "RIVAL",
     "ace_level": 5
    },
+   "trainer_ids": [
+    326,
+    327,
+    328
+   ],
    "done_when": "party",
    "opens": [
     "pallet-town",
@@ -325,6 +330,11 @@
     "class": "RIVAL",
     "ace_level": 9
    },
+   "trainer_ids": [
+    329,
+    330,
+    331
+   ],
    "done_when": "none",
    "opens": [
     "route-22"
@@ -346,6 +356,9 @@
     "class": "LEADER",
     "ace_level": 14
    },
+   "trainer_ids": [
+    414
+   ],
    "badge_note": "Boulder Badge: Flash works in the field (HM05 from Oak's aide on Route 2 once you have 10 species). Gym TM: TM39 Rock Tomb.",
    "done_when": "badge:1",
    "opens": [
@@ -376,7 +389,10 @@
     "name": "Miguel",
     "class": "Super Nerd",
     "ace_level": 12
-   }
+   },
+   "trainer_ids": [
+    170
+   ]
   },
   {
    "id": "rival-cerulean",
@@ -389,6 +405,11 @@
     "class": "RIVAL",
     "ace_level": 18
    },
+   "trainer_ids": [
+    332,
+    333,
+    334
+   ],
    "done_when": "later",
    "opens": [
     "cerulean-city",
@@ -412,6 +433,9 @@
     "class": "LEADER",
     "ace_level": 21
    },
+   "trainer_ids": [
+    415
+   ],
    "badge_note": "Cascade Badge: Cut works in the field, and traded Pokémon up to Level 30 obey. Gym TM: TM03 Water Pulse.",
    "done_when": "badge:2",
    "opens": [
@@ -470,6 +494,11 @@
     "class": "RIVAL",
     "ace_level": 20
    },
+   "trainer_ids": [
+    426,
+    427,
+    428
+   ],
    "done_when": "later",
    "opens": [
     "s-s-anne"
@@ -491,6 +520,9 @@
     "class": "LEADER",
     "ace_level": 24
    },
+   "trainer_ids": [
+    416
+   ],
    "badge_note": "Thunder Badge: Fly works in the field (HM02 from a girl in a house on Route 16). Gym TM: TM34 Shock Wave.",
    "done_when": "badge:3",
    "opens": [
@@ -530,6 +562,11 @@
     "class": "RIVAL",
     "ace_level": 25
    },
+   "trainer_ids": [
+    429,
+    430,
+    431
+   ],
    "done_when": "later",
    "opens": [
     "pokemon-tower"
@@ -551,6 +588,9 @@
     "class": "LEADER",
     "ace_level": 29
    },
+   "trainer_ids": [
+    417
+   ],
    "badge_note": "Rainbow Badge: Strength works in the field (HM04 from the Safari Zone warden), and traded Pokémon up to Level 50 obey. Gym TM: TM19 Giga Drain.",
    "done_when": "badge:4",
    "opens": [
@@ -573,6 +613,9 @@
     "class": "BOSS",
     "ace_level": 29
    },
+   "trainer_ids": [
+    348
+   ],
    "done_when": "later",
    "opens": [
     "rocket-hideout"
@@ -620,6 +663,9 @@
     "class": "LEADER",
     "ace_level": 43
    },
+   "trainer_ids": [
+    418
+   ],
    "badge_note": "Soul Badge: Surf works in the field (HM03 in the Safari Zone's secret house). Gym TM: TM06 Toxic.",
    "done_when": "badge:5",
    "opens": [
@@ -646,6 +692,11 @@
     "class": "RIVAL",
     "ace_level": 40
    },
+   "trainer_ids": [
+    432,
+    433,
+    434
+   ],
    "done_when": "later",
    "opens": [
     "saffron-city",
@@ -666,6 +717,9 @@
     "class": "BOSS",
     "ace_level": 41
    },
+   "trainer_ids": [
+    349
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Bring the Tea (from an old woman in Celadon) to pass the Saffron guards. Find the Card Key on 5F; Giovanni waits on 11F with Nidorino, Kangaskhan, Rhyhorn and Nidoqueen 41. The president then gives you the Master Ball.",
@@ -683,6 +737,9 @@
     "class": "Black Belt",
     "ace_level": 37
    },
+   "trainer_ids": [
+    317
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "The dojo next to Saffron's gym: four Black Belts, then the master Koichi with Hitmonlee and Hitmonchan at 37. Psychic and Flying moves win. Afterwards take Hitmonlee or Hitmonchan (Level 25); only one.",
@@ -702,6 +759,9 @@
     "class": "LEADER",
     "ace_level": 43
    },
+   "trainer_ids": [
+    420
+   ],
    "badge_note": "Marsh Badge: Rock Smash works in the field (HM06 on Kindle Road, One Island), and traded Pokémon up to Level 70 obey. Gym TM: TM04 Calm Mind.",
    "done_when": "badge:6",
    "opens": [
@@ -724,6 +784,9 @@
     "class": "LEADER",
     "ace_level": 47
    },
+   "trainer_ids": [
+    419
+   ],
    "badge_note": "Volcano Badge: Waterfall works in the field (HM07 lies in Icefall Cave after the Hall of Fame). Gym TM: TM38 Fire Blast.",
    "done_when": "badge:7",
    "opens": [
@@ -788,6 +851,9 @@
    "place": "mt-ember",
    "level_cap": 50,
    "done_when": "none",
+   "done_flags": [
+    701
+   ],
    "opens": [],
    "tips": "Moltres waits at Mt. Ember's summit at Level 50 once you can Rock Smash and Strength your way up. Water and Rock moves weaken it; Ultra Balls and a sleep move.",
    "quality": "reference-only",
@@ -806,6 +872,9 @@
     "class": "LEADER",
     "ace_level": 50
    },
+   "trainer_ids": [
+    350
+   ],
    "badge_note": "Earth Badge: every traded Pokémon obeys. Gym TM: TM26 Earthquake.",
    "done_when": "badge:8",
    "opens": [
@@ -826,6 +895,11 @@
     "class": "RIVAL",
     "ace_level": 53
    },
+   "trainer_ids": [
+    435,
+    436,
+    437
+   ],
    "done_when": "later",
    "opens": [
     "route-22",
@@ -850,6 +924,9 @@
     "class": "ELITE FOUR",
     "ace_level": 54
    },
+   "trainer_ids": [
+    410
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Dewgong 52, Cloyster 51, Slowbro 52, Jynx and Lapras 54. Electric, Fighting, Rock and Steel moves; Lapras is tough, so save an Electric attack.",
@@ -869,6 +946,9 @@
     "class": "ELITE FOUR",
     "ace_level": 56
    },
+   "trainer_ids": [
+    411
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Two Onix (51, 54), Hitmonchan and Hitmonlee 53, Machamp 56. Water or Grass for the Onix, Psychic and Flying for the rest.",
@@ -888,6 +968,9 @@
     "class": "ELITE FOUR",
     "ace_level": 58
    },
+   "trainer_ids": [
+    412
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Gengar 54 and 58, Golbat 54, Haunter 53, Arbok 56. Psychic and Ground moves (but Gengar has Levitate); Ghost and Dark hit the Gengar line too.",
@@ -907,6 +990,9 @@
     "class": "ELITE FOUR",
     "ace_level": 60
    },
+   "trainer_ids": [
+    413
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Gyarados 56, two Dragonair 54, Aerodactyl 58, Dragonite 60. Ice moves (four times on Dragonite), Electric for Gyarados, Rock or Water for Aerodactyl.",
@@ -925,7 +1011,12 @@
     "class": "CHAMPION",
     "ace_level": 63
    },
-   "done_when": "later",
+   "trainer_ids": [
+    438,
+    439,
+    440
+   ],
+   "done_when": "champion",
    "opens": [],
    "tips": "Pidgeot 59, Alakazam 57, Rhydon 59, two of Gyarados/Arcanine/Exeggutor, and the starter's final form at 63. Cover Rock, Electric, Water and Ice; Alakazam is fast but frail.",
    "quality": "reference-only",
@@ -936,7 +1027,7 @@
    "name": "National Pokédex",
    "kind": "story",
    "place": "pallet-town",
-   "done_when": "none",
+   "done_when": "flag:2112",
    "opens": [],
    "tips": "After the Hall of Fame Oak upgrades your Pokédex to the national one once you own 60 species and have been to One Island. Johto Pokémon then appear in the Sevii Islands and Kanto's water.",
    "quality": "reference-only",
@@ -947,7 +1038,7 @@
    "name": "Sevii Islands 4-7: the Sapphire",
    "kind": "story",
    "place": "five-island",
-   "done_when": "none",
+   "done_when": "flag:2116",
    "opens": [
     "four-island",
     "icefall-cave",
@@ -1019,6 +1110,11 @@
      "ace_level": 46
     }
    ],
+   "trainer_ids": [
+    544,
+    543,
+    545
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "Grunts up to 49, the scientist Gideon (five Electric/Normal Pokémon at 46) and two admins: Muk, Arbok, Vileplume 54, and Golbat, Weezing, Houndoom 55. Ground, Psychic and Water moves cover them.",
@@ -1032,6 +1128,9 @@
    "place": "seafoam-islands",
    "level_cap": 50,
    "done_when": "none",
+   "done_flags": [
+    702
+   ],
    "opens": [],
    "tips": "Push the boulders with Strength to slow the currents, then surf to Articuno on B4F (Level 50). Fire, Rock, Electric and Steel moves; it knows Mist and Agility.",
    "quality": "reference-only",
@@ -1044,6 +1143,9 @@
    "place": "power-plant",
    "level_cap": 50,
    "done_when": "none",
+   "done_flags": [
+    703
+   ],
    "opens": [],
    "tips": "Surf down Route 10's river to the Power Plant. Zapdos waits deep inside at Level 50; some items there are Electrode (34) in disguise. Rock and Ice moves; a Ground type is immune to its Thunderbolt.",
    "quality": "reference-only",
@@ -1056,6 +1158,9 @@
    "place": "cerulean-cave",
    "level_cap": 70,
    "done_when": "none",
+   "done_flags": [
+    700
+   ],
    "opens": [],
    "tips": "Cerulean Cave opens once Celio's network is complete (both gems delivered). Mewtwo is on B1F at Level 70: save first, bring many Ultra Balls, or the Master Ball.",
    "quality": "reference-only",
@@ -1086,6 +1191,9 @@
     "class": "ELITE FOUR",
     "ace_level": 66
    },
+   "trainer_ids": [
+    735
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "After the National Pokédex the Elite Four fight with stronger teams (Lorelei's top Pokémon at 66).",
@@ -1105,6 +1213,9 @@
     "class": "ELITE FOUR",
     "ace_level": 68
    },
+   "trainer_ids": [
+    736
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "After the National Pokédex the Elite Four fight with stronger teams (Bruno's top Pokémon at 68).",
@@ -1124,6 +1235,9 @@
     "class": "ELITE FOUR",
     "ace_level": 70
    },
+   "trainer_ids": [
+    737
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "After the National Pokédex the Elite Four fight with stronger teams (Agatha's top Pokémon at 70).",
@@ -1143,6 +1257,9 @@
     "class": "ELITE FOUR",
     "ace_level": 72
    },
+   "trainer_ids": [
+    738
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "After the National Pokédex the Elite Four fight with stronger teams (Lance's top Pokémon at 72).",
@@ -1160,6 +1277,11 @@
     "class": "CHAMPION",
     "ace_level": 75
    },
+   "trainer_ids": [
+    739,
+    740,
+    741
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "The rival's rematch team adds Heracross and Tyranitar; the starter's final form is at 75. Bug, Ground and Fighting moves for Tyranitar, Fire or Flying for Heracross.",

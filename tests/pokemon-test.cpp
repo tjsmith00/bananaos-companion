@@ -708,6 +708,7 @@ int main(int argc, char** argv)
 		{ uint32_t pk[5][2] = { { 0x0203bb20, 450 }, { 0x0203c228, 75 }, { 0x0203c354, 50 }, { 0x0203c41c, 128 }, { 0x0203c61c, 75 } };
 		  for (int k = 0; k < 5; k++) { put32(&bp[8 * k], pk[k][0]); put32(&bp[8 * k + 4], pk[k][1]); } }
 		put32(&sbp[0], 0x0202552c); put32(&sbp[4], 0x02024588);
+		bool won = false;
 		auto all = [&](const std::string& req)
 		{
 			std::string f;
@@ -725,7 +726,14 @@ int main(int argc, char** argv)
 				else if (a == 0x0203988c) v = bp;
 				else if (a == 0x0203bb20) { v[0] = 13; v[2] = 2; v[4] = 14; v[6] = 1; }	// 2 Potions, an Antidote
 				else if (a == 0x0203c354) { v[0] = 4; v[2] = 5; }					// 5 Poké Balls
-				else if (a == 0x0202552c + 0xee0 + 0x500 / 8 && n >= 108) { v[0] = 0x20; v[300 / 8] = 1 << (300 % 8); }	// trainers 5 and 300 beaten
+				else if (a == 0x0202552c + 0xee0 && n == 0x120)
+				{
+					auto flag = [&](int f) { v[f / 8] |= (uint8_t)(1 << (f % 8)); };
+					flag(0x500 + 5); flag(0x500 + 300);		// trainers 5 and 300 beaten
+					flag(0x820); flag(0x822);				// the 1st and the 3rd badge
+					if (won) flag(0x82c);					// the game clear flag
+					flag(0x02); flag(0x2bd);				// a map's own temporary one, and Moltres fought
+				}
 				f += reply(a, v);
 			}
 			return f;
@@ -740,20 +748,25 @@ int main(int argc, char** argv)
 		const Snapshot& s2 = c.snapshot();
 		CHECK(s2.ext && s2.dexSeen.size() == 0x7d && s2.dexOwned.size() == 0x7d);
 		CHECK(s2.dexSeen.size() == 0x7d && s2.dexSeen[0] == 0x07 && s2.dexSeen[100] == 0x80 && s2.dexOwned[0] == 0x01);
-		// the trainer flags (SaveBlock1's flags + 0x500 / 8: the guide's milestones done when their foe is beaten)
-		CHECK(r.find("READ_CORE_MEMORY 20264ac 108\n") != std::string::npos);
+		// the save's flags, all in one read (SaveBlock1's): the badges, the trainers beaten (from flag 0x500: the guide's
+		// milestones done when their foe is beaten), the League won, and a map's temporary flags left out
+		CHECK(r.find("READ_CORE_MEMORY 202640c 288\n") != std::string::npos);
+		CHECK(s2.badges == 0b101 && !s2.champion);
+		CHECK(s2.flags.size() == 0x120 && s2.flags[0] == 0 && (s2.flags[0x2bd / 8] >> (0x2bd % 8) & 1));
 		CHECK(s2.trainersBeaten.size() == 108 && s2.trainersBeaten[0] == 0x20 && (s2.trainersBeaten[37] >> 4 & 1) && !(s2.trainersBeaten[37] & 0xef));
 		CHECK(r.find("READ_CORE_MEMORY 202583c 250\n") != std::string::npos && r.find("READ_CORE_MEMORY 2025") != std::string::npos);
 		// the bag: gBagPockets read in the second set, the pockets where it points in the third (not FireRed's own
 		// bag in the save block, where a CFRU hack keeps the Pokédex)
 		CHECK(r.find("READ_CORE_MEMORY 203988c 40\n") != std::string::npos);
 		r = c.requests(3000);
+		won = true;		// (the Hall of Fame now)
 		CHECK(r.find("READ_CORE_MEMORY 203bb20 1800\n") != std::string::npos && r.find("READ_CORE_MEMORY 203c354 200\n") != std::string::npos);
 		CHECK(r.find("READ_CORE_MEMORY 202583c 250\n") != std::string::npos);
 		CHECK(r.find(" 202583c 516") == std::string::npos);		// (no read of FireRed's bag over the Pokédex flags)
 		feed = all(r);
 		c.feed(feed.data(), feed.size());
 		const Snapshot& s3 = c.snapshot();
+		CHECK(s3.champion && s3.badges == 0b101);
 		CHECK(s3.bag && s3.pockets[0].size() == 2 && s3.pockets[0][0].item == 13 && s3.pockets[0][0].count == 2 && s3.pockets[0][1].item == 14);
 		CHECK(s3.pockets[2].size() == 1 && s3.pockets[2][0].count == 5 && s3.pockets[1].empty());
 	}

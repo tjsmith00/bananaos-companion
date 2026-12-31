@@ -4,7 +4,7 @@
  "game": "gaia",
  "code": "BPRE",
  "title": "Pokemon Gaia (v3.2)",
- "revision": 2,
+ "revision": 3,
  "sources": [
   "The ROM itself (Gaia v3.2, FireRed base): region map section names (each place resolves to a section with maps) and trainer names, teams and levels, read on the PC with throwaway tools",
   "mrwalkthroughs.com/pokemon-gaia: walkthrough parts, Mega Stone list, Pokédex",
@@ -1243,6 +1243,9 @@
     }
    ],
    "done_when": "later",
+   "done_flags": [
+    2107
+   ],
    "opens": [],
    "tips": "A mixed team with a Mega Salamence: Wailord, Yanmega, Mamoswine, Tangrowth, Alakazam, Salamence (Lv 58-60). Ice for Salamence and Yanmega, Fire for Mamoswine and Tangrowth, Electric or Grass for Wailord.",
    "quality": "reference-only",

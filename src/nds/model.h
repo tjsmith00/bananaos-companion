@@ -197,6 +197,7 @@ namespace banana::nds
 		// the trainers beaten, by the ROM's trainer id (bit n of byte n / 8; empty: not known): a milestone's foe beaten
 		// is that milestone done (the GBA games' save keeps one flag a trainer)
 		std::vector<uint8_t> trainersBeaten;
+		bool champion = false;					// the League won (the GBA games: their game clear flag; false too when not known)
 	};
 	// the same but for the play time and where on its map the player stands: what every second and every step changes, and
 	// only the Log and the Map page show (Pages::setData)
@@ -215,6 +216,7 @@ namespace banana::nds
 		std::string leader, tips, badgeNote, source;
 		int levelCap = 0;				// the highest level on the foe's side
 		int badge = 0;					// done_when "badge:N": the Nth badge bit (0 = not a badge milestone)
+		std::vector<uint16_t> doneFlags;	// the game's own flags for this one (all set: done), as its foe beaten
 		std::string foeName, foeClass; int foeAceLevel = 0;		// how the trainer is found in the ROM (when no trainerIds)
 		std::vector<uint16_t> placeZones;			// the milestone's own place
 		std::vector<std::string> reachablePlaces; };	// the same reachable set as names (zones the ROM had no id for too)
@@ -260,6 +262,7 @@ namespace banana::nds
 		std::vector<CatchChance> catching;		// wild battles
 		int teamScore = 0; std::vector<ScorePart> scoreParts;
 		const Milestone* next = nullptr; std::vector<std::string> nextProblems;
+		std::vector<bool> done;					// the guide's milestones, by their place in it: done
 		std::vector<CatchSuggestion> catchNow;
 		std::vector<std::pair<uint16_t, std::string>> tmPlan;	// TM item -> who and what gap
 		std::vector<Notice> notices;			// unseen ones raise the badge

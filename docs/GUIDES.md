@@ -33,8 +33,11 @@ still lack a game id), the loader `ui/src/nds/guide.{h,cpp}` into `GuideData` (`
 - **milestones**, in story order: `kind` gym / rival / team / elite4 / champion / postgame / legendary / story; `level_cap` the
   highest level on the foe's side (a legendary's own level; a recommended level for story steps, which may leave it out); `theme` a type (gyms, Elite Four); `foe` how the trainer is found in the ROM (name + class
   text, `ace_level` picks the right team when several share the name) or `trainer_ids` when known (name/class are the ROM's text: a player-named rival is stored as a placeholder, "Cedric" in Gen IV and "Rival" in Black 2/White 2; `foe` may be a list: a fight with several possible opponents, e.g. the starter-dependent first gym; all their ids are kept); `done_when` is `badge:N`
-  (the Nth badge bit, 1-8, 1-16 in HeartGold/SoulSilver with Johto first), `flag:N` (a story flag, when the RAM reader has it),
-  `later` (done once any later milestone is) or `none`; `opens` lists the places that become reachable while it is the goal
+  (the Nth badge bit, 1-8, 1-16 in HeartGold/SoulSilver with Johto first), `flag:N` (a story flag: the GBA games', and the DS games' when the RAM reader has it),
+  `champion` (the game clear flag, set at the first Hall of Fame: FireRed and LeafGreen clear the Champion's trainer flags there),
+  `later` (done once any later milestone is) or `none`; `done_flags` are the game's own flags for that one alone (a legend fought, a
+  Frontier symbol: done when all are set). A `none` the save can't show done (no foe, no flags) with no story goal after it is passed
+  over for the first that can be, and stays unticked; `opens` lists the places that become reachable while it is the goal
   (the loader adds them up, so a milestone's `reachableZones` is everything opened up to and including it); `tips` is the preparation.
 - **steps** (tips tied to a `stage` milestone and `places`), **secrets** (`kind` hidden-item / gift / event / trade / tip /
   legendary / shiny, a `place`, `x`/`y` tiles when known (`grid` "map" = the place's own grid, the default; "world" = the overworld's global tile grid, which the Gen IV decompilations use), a `condition`), **evolutions** (`species` = national number plus its
@@ -70,6 +73,8 @@ sit in its own folder).
   the floor or area in `condition` instead.
 - **foe**: names and classes are the ROM's (upper case). FireRed/LeafGreen's player-named rival is stored as `TERRY`
   (class `RIVAL`, `CHAMPION` at the league); the Ruby/Sapphire/Emerald rival is listed as both `MAY` and `BRENDAN`.
+- **trainer_ids** stand beside every foe: the names are the English ROM's, and the Spanish releases' are their own (the ids are the
+  same; the validator asks for them). The flags in `done_flags` and `flag:N` are pret's (`include/constants/flags.h`).
 - Levels, teams and place names were checked against the ROMs' own tables; the story facts are `reference-only`.
 
 ### The GBA ROM hacks
