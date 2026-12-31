@@ -2,10 +2,12 @@
 // "Pokémon data structure (Generation III)", "Character encoding (Generation III)"): no ROM or save in it.
 //   g++ -std=c++17 -I src tests/pokemon-test.cpp src/pokemon.cpp src/zip.cpp -lz -lpthread && ./a.out
 #include "pokemon.h"
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 #include <unistd.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -203,8 +205,29 @@ static std::string reply(uint32_t addr, const std::vector<uint8_t>& v)
 	return s + "\n";
 }
 
+// the games' letters, and read on two threads at once: each its own (they shared the place a letter was put in, so a
+// name could come out with another's letters)
+static void testLetters()
+{
+	std::vector<uint8_t> all;
+	std::string want;
+	for (int i = 0; i < 26; i++) { all.push_back((uint8_t)(0xbb + i)); want += (char)('A' + i); }
+	for (int i = 0; i < 26; i++) { all.push_back((uint8_t)(0xd5 + i)); want += (char)('a' + i); }
+	EQ(decodeText(all.data(), all.size()), want);
+	std::atomic<int> wrong{ 0 };
+	auto run = [&](uint8_t b, char c)
+	{
+		const std::vector<uint8_t> t(10, b);
+		for (int i = 0; i < 100000; i++) wrong += decodeText(t.data(), t.size()) != std::string(10, c);
+	};
+	std::thread x(run, 0xbb, 'A'), y(run, 0xbc, 'B');
+	x.join(); y.join();
+	EQ(wrong.load(), 0);
+}
+
 int main(int argc, char** argv)
 {
+	testLetters();
 	// ---- the type chart (Generation III: no Fairy; Steel resists Ghost and Dark)
 	// the moves a species learns by level (the ROM's level-up tables, found by their shape): the next one after a level
 	{
