@@ -98,19 +98,16 @@ static void testDamage()
 		Fighter up = a; up.stages[1] = 2;
 		CHECK(std::abs(damage(g, r.moves[423], up, d).hi - 2 * x.hi) <= 8);
 	}
-	// stats: Garchomp Lv 78, base HP 108 IV 24 EV 74 -> 289; Atk base 130 IV 12 EV 195 Adamant (3) -> 278
-	CHECK(statValue(0, 108, 24, 74, 78, 3) == 289);
-	CHECK(statValue(1, 130, 12, 195, 78, 3) == 279);	// (by hand: (260 + 12 + 48) * 78 / 100 = 249, + 5, x 1.1)
 	// speed: paralysis quarters it; priority beats speed
 	Fighter f; f.stats[2] = 100; f.status = 0x40;
-	CHECK(effectiveSpeed(Gen::IV, f) == 25);
+	CHECK(effectiveSpeed(f) == 25);
 	f.status = 0; f.stages[3] = 1;
-	CHECK(effectiveSpeed(Gen::V, f) == 150);
+	CHECK(effectiveSpeed(f) == 150);
 	FakeRom r = rom(Gen::IV);
 	Fighter slow, fast; slow.stats[2] = 10; fast.stats[2] = 200;
-	CHECK(movesFirst(Gen::IV, r.moves[98], slow, r.moves[33], fast) == 1);
-	CHECK(movesFirst(Gen::IV, r.moves[33], slow, r.moves[33], fast) == -1);
-	CHECK(movesFirst(Gen::IV, r.moves[33], slow, r.moves[33], slow) == 0);
+	CHECK(movesFirst(r.moves[98], slow, r.moves[33], fast) == 1);
+	CHECK(movesFirst(r.moves[33], slow, r.moves[33], fast) == -1);
+	CHECK(movesFirst(r.moves[33], slow, r.moves[33], slow) == 0);
 }
 
 static void testCatch()
@@ -293,8 +290,6 @@ static void testAdvice()
 		Advice a2 = computeAdvice(r, r2, &g, on);
 		CHECK(has(a2, "evolve:2:388") && has(a2, "roamer:481:30"));
 	}
-	Mon e; e.evs[0] = 252; e.evs[1] = 252; e.evs[3] = 6;
-	CHECK(evTotal(e) == 510);
 	// no battle: no move verdicts, no catching
 	l.battle = Battle{};
 	a = computeAdvice(r, l, &g, AdviceState{});

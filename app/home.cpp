@@ -201,7 +201,6 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 		draw();
 		return ppm(std::string(argv[2]) + "-top.ppm", be.pixels(0)) && ppm(std::string(argv[2]) + "-bot.ppm", be.pixels(1)) ? 0 : 1;
 	}
-	(void)argc;
 
 	const float s = W / 640.0f;
 	Input input;

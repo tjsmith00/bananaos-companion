@@ -9,7 +9,7 @@ namespace banana::nds
 {
 	// ---- ids (the same in Gen IV and V; checked against both games' own name tables) ------------------------------
 	enum Ability : uint16_t { A_VOLT_ABSORB = 10, A_WATER_ABSORB = 11, A_FLASH_FIRE = 18, A_WONDER_GUARD = 25,
-		A_LEVITATE = 26, A_LIGHTNINGROD = 31, A_SWIFT_SWIM = 33, A_CHLOROPHYLL = 34, A_HUGE_POWER = 37, A_THICK_FAT = 47,
+		A_LEVITATE = 26, A_LIGHTNINGROD = 31, A_HUGE_POWER = 37, A_THICK_FAT = 47,
 		A_HUSTLE = 55, A_GUTS = 62, A_OVERGROW = 65, A_BLAZE = 66, A_TORRENT = 67, A_SWARM = 68, A_PURE_POWER = 74,
 		A_MOTOR_DRIVE = 78, A_HEATPROOF = 85, A_DRY_SKIN = 87, A_ADAPTABILITY = 91, A_NORMALIZE = 96, A_TECHNICIAN = 101,
 		A_MOLD_BREAKER = 104, A_TINTED_LENS = 110, A_FILTER = 111, A_SCRAPPY = 113, A_STORM_DRAIN = 114,
@@ -37,20 +37,6 @@ namespace banana::nds
 	static const Species* sp(const RomData& rom, uint16_t s) { return s && s < rom.species.size() ? &rom.species[s] : nullptr; }
 
 	// ---- stats ------------------------------------------------------------------------------------------------------
-	// nature n raises stat n / 5 and lowers n % 5, over Atk, Def, Speed, SpA, SpD (neutral when they are the same)
-	static int natureTenths(int nature, int stat)
-	{
-		if (stat < 1 || stat > 5 || nature < 0 || nature >= 25) return 10;
-		const int up = nature / 5 + 1, down = nature % 5 + 1;
-		if (up == down) return 10;
-		return stat == up ? 11 : stat == down ? 9 : 10;
-	}
-	int statValue(int stat, int base, int iv, int ev, int level, int nature)
-	{
-		const int core = (2 * base + iv + ev / 4) * level / 100;
-		if (stat == 0) return base == 1 ? 1 : core + level + 10;		// (Shedinja: always 1)
-		return (core + 5) * natureTenths(nature, stat) / 10;
-	}
 	static int staged(int v, int stage)
 	{
 		stage = std::max(-6, std::min(6, stage));
@@ -78,24 +64,11 @@ namespace banana::nds
 		}
 		return f;
 	}
-	Fighter fighterOf(const TrainerMon& t, const RomData& rom, int iv)
-	{
-		Fighter f;
-		f.species = t.species; f.item = t.item; f.level = t.level ? t.level : 1;
-		const Species* s = sp(rom, t.species);
-		if (!s) return f;
-		f.types[0] = s->types[0]; f.types[1] = s->types[1] == s->types[0] ? NO_TYPE : s->types[1];
-		f.ability = s->abilities[0];
-		f.maxHp = f.hp = (uint16_t)statValue(0, s->base[0], iv, 0, f.level, 0);
-		for (int i = 0; i < 5; i++) f.stats[i] = (uint16_t)statValue(i + 1, s->base[i + 1], iv, 0, f.level, 0);
-		return f;
-	}
-
 	// ---- damage -------------------------------------------------------------------------------------------------
 	// Gen V's multipliers in 4096ths, rounded half down
 	static int mod5(int v, int m4096) { return (int)(((int64_t)v * m4096 + 2047) >> 12); }
 
-	DamageRange damage(Gen g, const MoveData& mv, const Fighter& a, const Fighter& d, Weather w)
+	DamageRange damage(Gen g, const MoveData& mv, const Fighter& a, const Fighter& d)
 	{
 		DamageRange r;
 		if (mv.cat == MoveCategory::STATUS || mv.power == 0) { r.note = "no damage"; r.quarters = 4; return r; }
@@ -149,19 +122,8 @@ namespace banana::nds
 		const int lv = 2 * a.level / 5 + 2;
 		int base = g != Gen::V ? (lv * power * atk / 50) / def : (lv * power * atk / def) / 50;
 		const bool burn = phys && (a.status & 0x10) && a.ability != A_GUTS;
-		const int wx = (w == Weather::RAIN && t == WATER) || (w == Weather::SUN && t == FIRE) ? 3 :
-			(w == Weather::RAIN && t == FIRE) || (w == Weather::SUN && t == WATER) ? 1 : 2;	// halves
-		if (g != Gen::V)
-		{
-			if (burn) base /= 2;
-			base = base * wx / 2;
-			base += 2;
-		}
-		else
-		{
-			base += 2;
-			if (wx != 2) base = mod5(base, wx == 3 ? 6144 : 2048);
-		}
+		if (g != Gen::V && burn) base /= 2;
+		base += 2;
 		r.stab = t == a.types[0] || t == a.types[1];
 		const int stab4096 = r.stab ? (a.ability == A_ADAPTABILITY ? 8192 : 6144) : 4096;
 		auto roll = [&](int rnd) -> int
@@ -196,19 +158,18 @@ namespace banana::nds
 		return r;
 	}
 
-	int effectiveSpeed(Gen, const Fighter& f, Weather w)
+	int effectiveSpeed(const Fighter& f)
 	{
 		int s = staged(f.stats[2], f.stages[3]);
 		if (f.item == I_CHOICE_SCARF) s = s * 3 / 2;
-		if ((f.ability == A_SWIFT_SWIM && w == Weather::RAIN) || (f.ability == A_CHLOROPHYLL && w == Weather::SUN)) s *= 2;
 		if (f.status & 0x40) s /= 4;		// paralysed
 		return s;
 	}
-	int movesFirst(Gen g, const MoveData& ma, const Fighter& a, const MoveData& mb, const Fighter& b, Weather w)
+	int movesFirst(const MoveData& ma, const Fighter& a, const MoveData& mb, const Fighter& b)
 	{
 		const int pa = (int8_t)ma.priority, pb = (int8_t)mb.priority;
 		if (pa != pb) return pa > pb ? 1 : -1;
-		const int sa = effectiveSpeed(g, a, w), sb = effectiveSpeed(g, b, w);
+		const int sa = effectiveSpeed(a), sb = effectiveSpeed(b);
 		return sa > sb ? 1 : sa < sb ? -1 : 0;
 	}
 
@@ -344,9 +305,7 @@ namespace banana::nds
 		return 0;
 	}
 
-	// ---- evolution watch, EVs ---------------------------------------------------------------------------------------
-	int evTotal(const Mon& m) { int t = 0; for (int i = 0; i < 6; i++) t += m.evs[i]; return t; }
-
+	// ---- evolution watch ---------------------------------------------------------------------------------------
 	static bool inBag(const Live& l, uint16_t item)
 	{
 		for (auto& p : l.bag) for (auto& b : p.second) if (b.item == item && b.count) return true;
@@ -732,7 +691,7 @@ namespace banana::nds
 			v.quarters = r.quarters;
 			const float hp = std::max<int>(1, foe.maxHp);
 			v.dmgLo = 100.0f * r.lo / hp; v.dmgHi = 100.0f * r.hi / hp;
-			v.movesFirst = movesFirst(g, *d, me, theirs, foe) > 0;
+			v.movesFirst = movesFirst(*d, me, theirs, foe) > 0;
 			if (!r.note.empty()) v.note = r.note;
 			else if (r.lo >= foe.hp) v.note = "KO";
 			else if (r.hi >= foe.hp) v.note = "may KO";

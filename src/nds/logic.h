@@ -8,7 +8,7 @@
 // decompilations, written here from the rules, not copied): Generation IV and V each their own way of rounding.
 // Damage is shown as a range over the game's random factor (85-100 %), critical hits left out; abilities and held
 // items are counted where the rule is a plain multiplier (the list is in logic.cpp). What can't be known from RAM
-// (the foe's held item in a wild battle, weather in Gen V, the battle's turn count) is left at its neutral value and the
+// (the foe's held item in a wild battle, the weather, the battle's turn count) is left at its neutral value and the
 // note says so.
 #include "nds/model.h"
 #include "nds/ram.h"
@@ -32,17 +32,12 @@ namespace banana::nds
 	Fighter fighterOf(const Battler& b, const RomData& rom);
 	// a party Pokémon as a Fighter (its stats as the game computed them)
 	Fighter fighterOf(const Mon& m, const RomData& rom);
-	// a ROM trainer's Pokémon at its level with the trainer's IVs (Gen IV scale: 0-255 -> 0-31) and no EVs
-	Fighter fighterOf(const TrainerMon& t, const RomData& rom, int ivs = 0);
-	enum class Weather : uint8_t { NONE, RAIN, SUN, SAND, HAIL };
 	struct DamageRange { int lo = 0, hi = 0; int quarters = 4; bool stab = false; std::string note; };
-	DamageRange damage(Gen g, const MoveData& m, const Fighter& att, const Fighter& def, Weather w = Weather::NONE);
-	// the Speed the game compares (stages, paralysis, Choice Scarf, Swift Swim/Chlorophyll in their weather)
-	int effectiveSpeed(Gen g, const Fighter& f, Weather w = Weather::NONE);
+	DamageRange damage(Gen g, const MoveData& m, const Fighter& att, const Fighter& def);
+	// the Speed the game compares (stages, paralysis, Choice Scarf)
+	int effectiveSpeed(const Fighter& f);
 	// 1: a moves first, -1: b, 0: a tie (random)
-	int movesFirst(Gen g, const MoveData& ma, const Fighter& a, const MoveData& mb, const Fighter& b, Weather w = Weather::NONE);
-	// a stat from base, IV, EV, level, nature (stat: 0 HP, 1 Atk, 2 Def, 3 Speed, 4 SpA, 5 SpD)
-	int statValue(int stat, int base, int iv, int ev, int level, int nature);
+	int movesFirst(const MoveData& ma, const Fighter& a, const MoveData& mb, const Fighter& b);
 
 	// ---- catching -------------------------------------------------------------------------------------------------
 	struct CatchContext
@@ -84,7 +79,6 @@ namespace banana::nds
 		std::string how;				// RomData's words for the method + the guide's note for the species
 	};
 	std::vector<EvoStatus> evolutionWatch(Gen g, const Mon& m, const RomData& rom, const Live& live, const GuideData* guide);
-	int evTotal(const Mon& m);			// 510 is the most a Pokémon can have
 
 	// what the logic remembers between calls (notices seen, the last battle's foe for the EV tracker)
 	struct AdviceState

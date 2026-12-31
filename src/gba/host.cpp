@@ -20,7 +20,7 @@ namespace banana::gba
 		if (load.valid()) load.wait();
 	}
 
-	bool Host::tick(double now)
+	bool Host::tick()
 	{
 		// (till the ROM's data is read: the pages say so)
 		if (!started) { started = true; out = nds::PageData(); out.reading = true; fresh = true; }
@@ -114,7 +114,6 @@ namespace banana::gba
 			out.seenNotices = sn.seen;
 			fresh = true;
 		}
-		(void)now;
 		return fresh;
 	}
 

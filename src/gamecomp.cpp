@@ -1171,7 +1171,6 @@ namespace banana::gcomp
 					if (pp)
 					{
 						uint32_t ptr = le(pp, 4), t = ptr + (uint32_t)v.m.ptrOff;
-						bool had = ptrSeen.count(v.name);
 						ptrSeen[v.name] = ptr;
 						auto used = ptrUsed.find(v.name);
 						if (ptr == 0 || (!inRam(t, v.m.size) && !inRom(t, v.m.size))) {}	// not available
@@ -1186,7 +1185,7 @@ namespace banana::gcomp
 							const uint8_t* p = at(t, v.m.size);
 							if (p) { out.ok = true; out.v = decode(v.m, p, *def); }
 						}
-						else { out = s.vals[v.name]; again = true; (void)had; }	// (moved: the old value, asked again at once)
+						else { out = s.vals[v.name]; again = true; }	// (moved: the old value, asked again at once)
 					}
 					else out = s.vals[v.name];
 				}

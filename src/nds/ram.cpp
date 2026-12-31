@@ -801,7 +801,6 @@ namespace banana::nds
 		const uint8_t* t = at(l.time);
 		o.playSeconds = u16(t) * 3600u + t[2] * 60u + t[3];
 		const int dexSize = g == Gen::IV ? 493 : 649;
-		std::vector<Range> unused;
 		if (g == Gen::IV)
 		{
 			o.money = u32(at(l.money));

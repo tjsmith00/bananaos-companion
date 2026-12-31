@@ -51,7 +51,6 @@ namespace banana::nds::nitro
 		// the ARM9 overlay table: each overlay's id and where it is loaded in RAM (its code+data size, then its .bss)
 		struct Overlay { uint32_t id = 0, ram = 0, size = 0, bss = 0; };
 		std::vector<Overlay> overlays9() const;
-		const std::map<std::string, int>& paths() const { return names_; }
 	private:
 		bool load(std::string* err);
 		bool readAt(uint64_t off, size_t n, uint8_t* dst) const;

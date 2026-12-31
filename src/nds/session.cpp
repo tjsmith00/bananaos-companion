@@ -280,8 +280,7 @@ namespace banana::nds
 					}
 				}
 		// challenge mode: the first wild Pokémon met on each route
-		const bool wild = l.battle.kind == BattleKind::WILD || l.battle.kind == BattleKind::DOUBLE_WILD;
-		const bool wasWild = was->battle.kind == BattleKind::WILD || was->battle.kind == BattleKind::DOUBLE_WILD;
+		const bool wild = wildBattle(l), wasWild = wildBattle(*was);
 		if (jr->challenge && wild && !wasWild && l.battle.foes[0].present && l.zone)
 		{
 			missedRoute = -1;

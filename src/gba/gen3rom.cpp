@@ -799,13 +799,11 @@ namespace banana::gba
 			for (auto& f : forms)
 			{
 				if (!out->internal[f.first]) continue;
-				const size_t at = out->internal.size();
 				for (size_t k = 0; k < f.second.size() && k < 254; k++)
 				{
 					out->internal.push_back(f.second[k]);
 					out->natOf[f.second[k]] = { f.first, (uint8_t)(k + 1) };
 				}
-				(void)at;
 			}
 			for (uint16_t s : extras) { out->natOf[s] = { (uint16_t)out->internal.size(), 0 }; out->internal.push_back(s); }
 			// (the forms' links are set below, once the species vector is there)

@@ -46,7 +46,6 @@ namespace banana::nds
 	// the type chart in use: off (the default) the DS games' and the GBA games'; on Generation VI's (Fairy; Steel no
 	// longer resists Ghost and Dark), for the ROM hacks that have it. Set when a game's data is read (one game at a time)
 	void useModernTypeChart(bool on);
-	bool modernTypeChart();
 	int numTypes();		// the types in the chart in use: 17, or 18 with Fairy
 	int effectiveness(Type atk, Type def1, Type def2);	// in quarters: 0, 1, 2, 4, 8, 16
 	enum class MoveCategory : uint8_t { PHYSICAL, SPECIAL, STATUS };
@@ -166,7 +165,6 @@ namespace banana::nds
 		Battler ours[2], foes[2];
 		uint16_t trainerId = 0;					// the opponent (RomData::trainers), 0 wild
 		std::vector<Mon> foeParty;				// a trainer's whole team as the game holds it
-		uint8_t weather = 0;
 		uint32_t turn = 0;
 	};
 	// the bag's pockets in Live::bag below (the same keys for both generations; Gen V keeps its Poké Balls among the items)

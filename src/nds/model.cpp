@@ -81,7 +81,6 @@ namespace banana::nds
 	};
 	static std::atomic<bool> modernChart{ false };
 	void useModernTypeChart(bool on) { modernChart = on; }
-	bool modernTypeChart() { return modernChart; }
 	int numTypes() { return modernChart ? (int)NUM_TYPES : (int)FAIRY; }
 	static int one(Type a, Type d)
 	{

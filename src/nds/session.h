@@ -48,7 +48,6 @@ namespace banana::nds
 		// Gen V's season as the player picked it on the Here page (Pages::seasonPick; -1 the handheld's month): Live and
 		// the advice go by it (the game's own season is not read)
 		void setSeason(int season);
-		const RamReader& reader() const { return rr; }
 		// what the player's ROM tells the RAM reader (rom.h ramHints: the battle overlay's bytes)
 		void setHints(const RamHints& h) { rr.setHints(h); }
 		// (tests) where the RAM reader's finds for this game + ROM are kept (RamReader::anchors)

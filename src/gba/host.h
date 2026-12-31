@@ -25,7 +25,7 @@ namespace banana::gba
 		// each turn of the menu's loop: the loaded data picked up, a new Snapshot handed to the Session, the Session's
 		// newest taken. True when the pages have new data (takeData): from the first, "Reading your game" till the ROM's
 		// data is read
-		bool tick(double nowMs);
+		bool tick();
 		bool takeData(nds::PageData& out);
 		// what the pages saw (Pages::takeSeen) and the season (none in Gen III)
 		void markSeen(const std::vector<std::string>& ids);

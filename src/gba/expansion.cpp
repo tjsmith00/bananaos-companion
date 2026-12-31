@@ -1844,7 +1844,6 @@ namespace banana::gba
 			for (int i = 0; i < 6; i++) sp.evYield[i] = (uint8_t)(ev >> (2 * i) & 3);
 			sp.genderRatio = b[0x12]; sp.baseFriendship = b[0x14]; sp.growth = b[0x15];
 			for (int i = 0; i < 3 && i < L.abilitySlots; i++) sp.abilities[i] = le16(b + 0x18 + 2 * i);
-			if (sp.abilities[1] == 0) sp.abilities[1] = 0;
 			sp.category = niceName(text(rom, n, (long)(a + L.spCategory), 13));
 			sp.height = le16(b + L.spHeight); sp.weight = le16(b + L.spWeight);
 			sp.dexText = text(rom, n, ptrAt(rom, n, a + L.spDesc), 600);
@@ -1950,7 +1949,7 @@ namespace banana::gba
 					}
 					else if (m == 3) { method = evo::USE_ITEM; param = item(param); uint16_t g; if (has(0, &g)) method = g == 0 ? evo::USE_ITEM_MALE : evo::USE_ITEM_FEMALE; }
 					else method = 0;
-					if (!cond.empty() && method == evo::LEVEL && extra.empty() && cond.size() > 0) extra = "(and a condition)";
+					if (!cond.empty() && method == evo::LEVEL && extra.empty()) extra = "(and a condition)";
 				}
 				Evolution ev{ method, param, into, "" };
 				ev.how = evoText(*out, method, param, extra);
