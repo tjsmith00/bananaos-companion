@@ -451,22 +451,6 @@ namespace banana::gba
 			}
 		};
 
-		// the moves a trainer's Pokémon knows without a list of its own: the last four it learns by levelling up to its
-		// level (the games' GiveMonInitialMoveset)
-		void defaultMoves(const RomData& r, TrainerMon& m)
-		{
-			if (m.species >= r.species.size()) return;
-			std::vector<uint16_t> known;
-			for (auto& lm : r.species[m.species].learnset)
-			{
-				if (lm.level > m.level) break;
-				if (std::find(known.begin(), known.end(), lm.move) != known.end()) continue;
-				known.push_back(lm.move);
-			}
-			size_t from = known.size() > 4 ? known.size() - 4 : 0;
-			for (size_t j = from; j < known.size(); j++) m.moves[j - from] = known[j];
-		}
-
 		std::string evoHow(const RomData& r, GameId g, uint16_t method, uint16_t param)
 		{
 			auto item = [&](uint16_t i) { return i < r.items.size() && !r.items[i].name.empty() ? r.items[i].name : std::string("an item"); };

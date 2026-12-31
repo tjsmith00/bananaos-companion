@@ -14,10 +14,6 @@ namespace banana::nds::townmap
 
 	namespace
 	{
-		bool isHgss(GameId id) { return id == GameId::HEARTGOLD || id == GameId::SOULSILVER; }
-		bool isDp(GameId id) { return id == GameId::DIAMOND || id == GameId::PEARL; }
-		bool isB2w2(GameId id) { return id == GameId::BLACK2 || id == GameId::WHITE2; }
-
 		// ---- Nitro's 2D formats: NCLR palettes, NCGR characters, NSCR screens --------------------------------------
 		// a member as it is, or unpacked when it is LZ-packed (Gen V packs some); keep is where unpacked bytes live
 		Span member(const Narc& n, size_t i, Bytes& keep)
@@ -605,68 +601,48 @@ namespace banana::nds::townmap
 	}
 
 	// ---- the cache ------------------------------------------------------------------------------------------------
-	namespace
+	void save(const RomData& r, CacheWriter& w)
 	{
-		void w8(Bytes& b, uint8_t v) { b.push_back(v); }
-		void w16(Bytes& b, uint16_t v) { w8(b, (uint8_t)v); w8(b, (uint8_t)(v >> 8)); }
-		void w32(Bytes& b, uint32_t v) { w16(b, (uint16_t)v); w16(b, (uint16_t)(v >> 16)); }
-		void wf(Bytes& b, float f) { uint32_t v; memcpy(&v, &f, 4); w32(b, v); }
-		struct In
-		{
-			const uint8_t* p; size_t n; size_t& at; bool ok = true;
-			bool need(size_t k) { if (!ok || k > n - at) ok = false; return ok; }
-			uint8_t u8() { return need(1) ? p[at++] : 0; }
-			uint16_t u16() { uint16_t v = u8(); return (uint16_t)(v | u8() << 8); }
-			uint32_t u32() { uint32_t v = u16(); return v | (uint32_t)u16() << 16; }
-			float f() { uint32_t v = u32(); float r; memcpy(&r, &v, 4); return r; }
-		};
-	}
-
-	void save(const RomData& r, Bytes& b)
-	{
-		w32(b, (uint32_t)r.regionMaps.size());
+		w.u32((uint32_t)r.regionMaps.size());
 		for (auto& m : r.regionMaps)
 		{
-			w32(b, (uint32_t)m.name.size()); b.insert(b.end(), m.name.begin(), m.name.end());
-			w16(b, (uint16_t)m.w); w16(b, (uint16_t)m.h);
+			w.str(m.name);
+			w.u16((uint16_t)m.w); w.u16((uint16_t)m.h);
 			// the picture by its colours (a town map has a few hundred at most): up to 256 one byte a pixel, else raw
 			std::map<uint32_t, uint8_t> idx;
 			for (uint32_t c : m.rgba) { if (idx.size() > 256) break; idx.emplace(c, 0); }
 			if (idx.size() <= 256)
 			{
-				w16(b, (uint16_t)idx.size());
+				w.u16((uint16_t)idx.size());
 				uint8_t k = 0;
-				for (auto& c : idx) { c.second = k++; w32(b, c.first); }
-				for (uint32_t c : m.rgba) w8(b, idx[c]);
+				for (auto& c : idx) { c.second = k++; w.u32(c.first); }
+				for (uint32_t c : m.rgba) w.u8(idx[c]);
 			}
-			else { w16(b, 0); for (uint32_t c : m.rgba) w32(b, c); }
-			w32(b, (uint32_t)m.cellX); w32(b, (uint32_t)m.cellY); w16(b, (uint16_t)m.cell);
-			w16(b, (uint16_t)m.gridW); w16(b, (uint16_t)m.gridH);
-			for (uint16_t c : m.cells) w16(b, c);
+			else { w.u16(0); for (uint32_t c : m.rgba) w.u32(c); }
+			w.u32((uint32_t)m.cellX); w.u32((uint32_t)m.cellY); w.u16((uint16_t)m.cell);
+			w.u16((uint16_t)m.gridW); w.u16((uint16_t)m.gridH);
+			for (uint16_t c : m.cells) w.u16(c);
 		}
 		uint32_t n = 0;
 		for (auto& z : r.zones) n += z.second.spot.map >= 0;
-		w32(b, n);
+		w.u32(n);
 		for (auto& z : r.zones)
 		{
 			const MapSpot& s = z.second.spot;
 			if (s.map < 0) continue;
-			w16(b, z.first); w16(b, (uint16_t)s.map); wf(b, s.x); wf(b, s.y); wf(b, s.w); wf(b, s.h);
-			w16(b, s.tilesW); w16(b, s.tilesH); w16(b, s.tileX); w16(b, s.tileY);
+			w.u16(z.first); w.u16((uint16_t)s.map); w.f(s.x); w.f(s.y); w.f(s.w); w.f(s.h);
+			w.u16(s.tilesW); w.u16(s.tilesH); w.u16(s.tileX); w.u16(s.tileY);
 		}
 	}
 
-	bool load(RomData& r, const uint8_t* p, size_t n, size_t& at)
+	bool load(RomData& r, CacheReader& in)
 	{
-		In in{ p, n, at };
 		uint32_t maps = in.u32();
 		if (maps > 8) return false;
 		r.regionMaps.assign(maps, RegionMap{});
 		for (auto& m : r.regionMaps)
 		{
-			uint32_t k = in.u32();
-			if (!in.need(k)) return false;
-			m.name.assign((const char*)p + at, k); at += k;
+			m.name = in.str();
 			m.w = in.u16(); m.h = in.u16();
 			const size_t px = (size_t)m.w * m.h;
 			uint16_t colours = in.u16();

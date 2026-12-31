@@ -117,6 +117,7 @@ namespace banana::nds::nitro
 	std::vector<std::string> gen5Text(const uint8_t* data, size_t n);
 	// one Gen IV character code as UTF-8 ("" for codes with no character)
 	const char* gen4Char(uint16_t code);
+	void utf8(std::string& s, uint32_t c);	// (the character c at the end of s)
 
 	std::string sha1Hex(const uint8_t* data, size_t n);
 	// (incremental, for hashing pieces read from a file)

@@ -156,7 +156,6 @@ namespace banana::nds
 	};
 
 	// the companion's names for things the ROM has no text for (English; drawn through the menu's translations)
-	const char* typeName(Type t);
 	uint32_t typeColor(Type t);		// 0xRRGGBB for a type's chip
 	const char* pageName(Page p);
 	// the experience a level needs for the games' six growth rates (personal data's growth byte: 0 medium fast,

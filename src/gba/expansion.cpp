@@ -2049,14 +2049,7 @@ namespace banana::gba
 				m.item = item(le16(rom + e + L.tmonItem));
 				m.level = rom[e + L.tmonLevel];
 				for (int j = 0; j < 4; j++) m.moves[j] = le16(rom + e + L.tmonMoves + 2 * j);
-				if (!m.moves[0] && m.species < out->species.size())
-				{
-					std::vector<uint16_t> known;
-					for (auto& lm : out->species[m.species].learnset)
-						if (lm.level <= m.level && std::find(known.begin(), known.end(), lm.move) == known.end()) known.push_back(lm.move);
-					size_t from = known.size() > 4 ? known.size() - 4 : 0;
-					for (size_t j = from; j < known.size(); j++) m.moves[j - from] = known[j];
-				}
+				if (!m.moves[0]) defaultMoves(*out, m);
 				tr.team.push_back(m);
 			}
 			if (!tr.team.empty() || !tr.name.empty()) out->trainers[tr.id] = std::move(tr);

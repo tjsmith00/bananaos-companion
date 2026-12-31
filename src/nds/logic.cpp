@@ -364,9 +364,7 @@ namespace banana::nds
 
 namespace banana::nds
 {
-	static const char* TYPE_NAME[NUM_TYPES] = { "Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug",
-		"Ghost", "Steel", "Fire", "Water", "Grass", "Electric", "Psychic", "Ice", "Dragon", "Dark", "Fairy" };
-	static std::string typeName(Type t) { return t < NUM_TYPES ? TYPE_NAME[t] : "?"; }
+	static std::string named(Type t) { return t < NUM_TYPES ? typeName(t) : "?"; }
 	static std::string speciesName(const RomData& rom, uint16_t s) { auto* x = sp(rom, s); return x ? x->name : "?"; }
 	static const MoveData* move(const RomData& rom, uint16_t m) { return m && m < rom.moves.size() ? &rom.moves[m] : nullptr; }
 	static bool damaging(const MoveData* m) { return m && m->cat != MoveCategory::STATUS && m->power > 1; }
@@ -459,7 +457,7 @@ namespace banana::nds
 			if (weak >= 2 && weak * 2 >= (int)team.size() && !resist)
 			{
 				holes++;
-				def.why.push_back(typeName((Type)t) + " hits " + std::to_string(weak) + " of them hard, nobody resists it");
+				def.why.push_back(named((Type)t) + " hits " + std::to_string(weak) + " of them hard, nobody resists it");
 			}
 		}
 		def.score = std::max(0, 25 - 5 * holes);
@@ -513,7 +511,7 @@ namespace banana::nds
 				for (auto& f : foe->team) if (effOn(x, sp(rom, f.species)) == 0) useless[x]++;
 			std::string list;
 			int nu = 0;
-			for (auto& u : useless) { list += (nu++ ? " and " : "") + typeName(u.first); }
+			for (auto& u : useless) { list += (nu++ ? " and " : "") + named(u.first); }
 			if (nu) a.nextProblems.push_back(list + " moves can't touch " + (useless.size() == 1 && useless.begin()->second ==
 				(int)foe->team.size() ? who + "'s whole team" : "part of " + who + "'s team"));
 			// their attacking types that hit most of us hard
@@ -530,7 +528,7 @@ namespace banana::nds
 				if (t >= NUM_TYPES) continue;
 				int weak = 0;
 				for (auto& m : l.party) if (!m.egg && effOn(t, sp(rom, m.species)) > 4) weak++;
-				if (team && weak * 2 > team) a.nextProblems.push_back(typeName(t) + " attacks hit " + std::to_string(weak) + " of your " +
+				if (team && weak * 2 > team) a.nextProblems.push_back(named(t) + " attacks hit " + std::to_string(weak) + " of your " +
 					std::to_string(team) + " hard");
 			}
 		}
@@ -593,14 +591,14 @@ namespace banana::nds
 						if (covered) continue;
 						for (Type t : { s->types[0], s->types[1] }) if (effOn(t, fs) > 4) { fills++; by = t; break; }
 					}
-					if (fills) { v += 2.0f * fills; why = "its " + typeName(by) + " attacks beat " + std::to_string(fills) +
+					if (fills) { v += 2.0f * fills; why = "its " + named(by) + " attacks beat " + std::to_string(fills) +
 						" of the next team where you have nothing"; }
 				}
 				// a type the team doesn't have yet
 				bool newType = true;
 				for (auto& m : l.party) if (auto* ms = sp(rom, m.species))
 					if (ms->types[0] == s->types[0] || ms->types[1] == s->types[0]) newType = false;
-				if (newType) { v += 0.5f; if (why.empty()) why = "a " + typeName(s->types[0]) + " type your team doesn't have"; }
+				if (newType) { v += 0.5f; if (why.empty()) why = "a " + named(s->types[0]) + " type your team doesn't have"; }
 				if (v <= 0) continue;
 				v += e.percent / 100.0f;		// (the commoner the easier)
 				if (e.time != TimeOfDay::ANY && e.time != l.timeOfDay) v -= 0.3f;	// (another time of day: a little later)
@@ -659,8 +657,8 @@ namespace banana::nds
 				}
 				const bool stab = d->type == s->types[0] || d->type == s->types[1];
 				if (stab && d->power > bestSame) { v += 1 + (d->power - bestSame) / 40.0f;
-					if (why.empty()) why = "a stronger " + typeName(d->type) + " attack of its own type"; }
-				if (!mt.count(d->type)) { v += 0.5f; if (why.empty()) why = "a " + typeName(d->type) + " attack the team doesn't have"; }
+					if (why.empty()) why = "a stronger " + named(d->type) + " attack of its own type"; }
+				if (!mt.count(d->type)) { v += 0.5f; if (why.empty()) why = "a " + named(d->type) + " attack the team doesn't have"; }
 				if (v > bestV) { bestV = v; bestWhy = m.nick + ": " + why; }
 			}
 			if (bestV > 0) a.tmPlan.push_back({ b.item, bestWhy });

@@ -51,8 +51,6 @@ namespace banana::nds
 
 		const uint32_t TYPE_COLORS[NUM_TYPES] = { 0xa8a878, 0xc03028, 0xa890f0, 0xa040a0, 0xe0c068, 0xb8a038, 0xa8b820,
 			0x705898, 0xb8b8d0, 0xf08030, 0x6890f0, 0x78c850, 0xf8d030, 0xf85888, 0x98d8d8, 0x7038f8, 0x705848, 0xee99ac };
-		const char* const TYPE_NAMES[NUM_TYPES] = { "Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug",
-			"Ghost", "Steel", "Fire", "Water", "Grass", "Electric", "Psychic", "Ice", "Dragon", "Dark", "Fairy" };
 		const uint32_t HP_GREEN = 0x58d068, HP_YELLOW = 0xf8c030, HP_RED = 0xf05848, EXP_BLUE = 0x58a8f8, BADGE_RED = 0xe8433a;
 		const float DEX_ROW = 36;	// the Dex list's rows (CSS px): a finger's width on the RG DS's 4" panels
 		const uint32_t GOOD = 0x58d068, BAD = 0xf06858;
@@ -82,7 +80,7 @@ namespace banana::nds
 			return q == 0 ? "No effect" : q < 4 ? "Not very effective" : q > 4 ? "Super effective" : "Normal hit";
 		}
 		std::string tr(const char* s) { return lang::tr(s); }
-		std::string trType(Type t) { return t < NUM_TYPES ? lang::tr("Pokémon types", TYPE_NAMES[t]) : std::string(); }
+		std::string trType(Type t) { return t < NUM_TYPES ? lang::tr("Pokémon types", typeName(t)) : std::string(); }
 		std::string playTime(uint32_t sec)
 		{
 			// (drawn raw, so translated here, by the library's "%ldh %02ldm" line, same output in English: #364)
@@ -147,7 +145,6 @@ namespace banana::nds
 		bool bit(const std::vector<uint8_t>& v, int n) { return n >= 0 && (size_t)(n >> 3) < v.size() && (v[n >> 3] >> (n & 7)) & 1; }
 	}
 
-	const char* typeName(Type t) { return t < NUM_TYPES ? TYPE_NAMES[t] : ""; }
 	uint32_t typeColor(Type t) { return t < NUM_TYPES ? TYPE_COLORS[t] : 0x808080; }
 	const char* pageName(Page p)
 	{
