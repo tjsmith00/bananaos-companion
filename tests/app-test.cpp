@@ -3,6 +3,7 @@
 //   app-test <companion> <folder with pokemon-test's poke.gba and poke-party.txt>
 #include "bcomp.h"
 #include "bovl.h"
+#include "input.h"
 #include "nds-romgen.h"
 #include <csignal>
 #include <cstdio>
@@ -111,6 +112,16 @@ int main(int argc, char** argv)
 {
 	if (argc < 3) return 2;
 	APP = argv[1]; DIR = argv[2];
+	// ---- the left stick's reader: with nothing new in /dev/input nothing is due (it was, at every turn: the pad was
+	// opened anew each time, and a stick held down forgotten) ----
+	{
+		banana::Input in;
+		in.openStick();
+		int fd[16];
+		const int n = in.fds(fd, 16);
+		for (int i = 0; i < n; i++) in.read(fd[i], [](const banana::InputEvent&) {});
+		CHECK(!in.rescanDue(), "a quiet /dev/input");
+	}
 	// ---- which games ----
 	const std::string gba = DIR + "/poke.gba", nds = DIR + "/app-poke.nds", other = DIR + "/app-other.nds";
 	auto header = [](const std::string& p, const char* title, const char* code)
@@ -168,6 +179,22 @@ int main(int argc, char** argv)
 		keep("games = off\npokemon = off\nchallenge = on\n");
 		CHECK(takes("gba", gba) == 1 && takes("nds", nds) == 1 && takes("gba", sun) == 1, "both off: BananaOS's own companions have the games");
 		CHECK(system(("BANANA_DATA='" + d + "' sh '" + d + "/remove.sh'").c_str()) == 0 && takes("gba", gba) == 0 && takes("gba", sun) == 0, "removed and installed again: on");
+		// its font size and the left stick, on its own screen: kept there too, and told apart (another word: the normal size)
+		auto screen = [&](const char* t)
+		{
+			keep(t);
+			int st = 0;
+			waitpid(start({ "--home-picture", DIR + "/app-size", "640x480" }, { { "BANANA_ROMS", "/nowhere" }, { "BANANA_DATA", DIR + "/app-home" } }, "/dev/null"), &st, 0);
+			CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, t);
+			std::ifstream f(DIR + "/app-size-bot.ppm", std::ios::binary);
+			std::stringstream s; s << f.rdbuf();
+			return s.str();
+		};
+		CHECK(system(("ln -s \"$PWD/assets\" '" + d + "/assets'").c_str()) == 0, "its fonts");
+		const std::string normal = screen(""), large = screen("font = large\n"), largest = screen("font = largest\n"), stick = screen("stick = on\n");
+		CHECK(!normal.empty() && normal != large && large != largest && normal != largest, "three font sizes");
+		CHECK(screen("font = normal\nstick = off\n") == normal && screen("font = huge\n") == normal, "the normal one, and the stick off, when nothing else is kept");
+		CHECK(stick != normal, "the stick's switch");
 		unsetenv("COMPANION_DIR");
 	}
 
@@ -246,10 +273,10 @@ int main(int argc, char** argv)
 			return false;
 		}, 2000);
 		CHECK(answered >= 3, "asks for the memory about four times a second: " + std::to_string(answered));
-		// the pages' own Menu: asks to be closed
+		// the pages' own Close: asks to be closed
 		g.tap((int)(600 * w / 640.0), (int)(28 * w / 640.0));
 		uint32_t want = 9;
-		CHECK(g.until([&] { return bovl_take_request(g.o, &want) != 0; }, 1000) && want == 0, "Menu asks to close");
+		CHECK(g.until([&] { return bovl_take_request(g.o, &want) != 0; }, 1000) && want == 0, "Close asks to close");
 		bovl_set_open(g.o, 0);
 		usleep(50000);
 		bovl_set_open(g.o, 1);

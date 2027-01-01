@@ -122,7 +122,7 @@ static std::vector<nds::HomeInfo::Check> checks(const std::string& data)
 	else v.push_back({ "Companion", pokemon && games ? "On" : pokemon ? "Pokémon games only" : games ? "Other games only" : "Off",
 		pokemon && games ? "BananaOS starts it with the games on the bottom screen's list." :
 		"Games switched off start without it.", pokemon || games });
-	v.push_back({ "Game Boy Advance", !panel ? "Second screen is off" : pokemon || games ? "Ready" : "Off", panel ? "Its pages are on the second screen. Menu, or the icon in the corner, switches to the game's own menu." :
+	v.push_back({ "Game Boy Advance", !panel ? "Second screen is off" : pokemon || games ? "Ready" : "Off", panel ? "Its pages are on the second screen. Close shows the game's own menu there, and the icon in the corner brings them back." :
 		"Turn it on: Settings > Other systems > Second screen.", (pokemon || games) && panel });
 	v.push_back({ "Nintendo DS", !bds ? "Needs BananaDS" : pokemon ? "Ready" : "Off", bds ? "Pokémon games. Tap the icon in the bottom screen's corner to open its pages, and Back to game to close them." :
 		"Choose BananaDS as the Nintendo DS emulator in Settings.", pokemon && bds });
@@ -144,12 +144,16 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 	nds::Pages top(&be, 0, W, H, assets, light), bottom(&be, 1, W, H, assets, light);
 	nds::HomeInfo info;
 	info.version = COMPANION_VERSION;
+	static const char* const SIZES[(int)nds::TextSize::COUNT] = { "Normal", "Large", "Extra large" };
 	auto state = [&]
 	{
+		info.textSize = textSize();
 		info.switches = {
 			{ "Pokémon games", "Game Boy Advance and DS", switchedOn(SW_POKEMON, data) },
 			{ "Other games", "Game Boy Advance", switchedOn(SW_GAMES, data) },
 			{ "Challenge mode", "For a Nuzlocke-style run: notes first encounters and lost Pokémon.", switchedOn(SW_CHALLENGE, data) },
+			{ "Font size", "On every page", info.textSize != nds::TextSize::NORMAL, SIZES[(int)info.textSize] },
+			{ "Left stick", "Turns the pages. The game gets it too.", switchedOn(SW_STICK, data) },
 		};
 		info.pokemonOn = info.switches[SW_POKEMON].on;
 		info.othersOn = info.switches[SW_GAMES].on;
@@ -218,20 +222,21 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 	{
 		if (k < 0 || k >= (int)info.switches.size()) return;
 		info.focus = k;
-		info.problem = setSwitch((Switch)k, !info.switches[k].on) ? "" : "That couldn't be kept: is the card full?";
+		const nds::TextSize next = (nds::TextSize)(((int)info.textSize + 1) % (int)nds::TextSize::COUNT);
+		info.problem = (k == SW_FONT ? setTextSize(next) : setSwitch((Switch)k, !info.switches[k].on)) ? "" : "That couldn't be kept: is the card full?";
 		state();
 		dirty = true;
 	};
-	// up and down: through the two rows of switches, then the list (its top leads back up)
+	// up and down: through the rows of switches, then the list (its top leads back up)
 	auto step = [&](int dir)
 	{
 		if (info.focus < 0)
 		{
-			if (dir < 0 && info.scroll <= 0) info.focus = SW_CHALLENGE;
+			if (dir < 0 && info.scroll <= 0) info.focus = SW_FONT;
 			else return scroll(info.scroll + dir * nds::HomeInfo::ROW);
 		}
-		else if (dir < 0) { if (info.focus == SW_CHALLENGE) info.focus = SW_POKEMON; }
-		else if (info.focus != SW_CHALLENGE) info.focus = SW_CHALLENGE;
+		else if (dir < 0) { if (info.focus >= SW_CHALLENGE) info.focus = info.focus == SW_CHALLENGE ? SW_POKEMON : SW_CHALLENGE; }
+		else if (info.focus <= SW_CHALLENGE) info.focus = info.focus == SW_CHALLENGE ? SW_FONT : SW_CHALLENGE;
 		else if (info.scrollMax() > 0) info.focus = -1;
 		dirty = true;
 	};
@@ -265,7 +270,13 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 						if (e.key == Key::A) toggle(info.focus);
 						else if (e.key == Key::B || e.key == Key::START) done = true;
 						else if (e.key == Key::UP || e.key == Key::DOWN) { held = e.key == Key::UP ? -1 : 1; heldAt = ms(); step(held); }
-						else if ((e.key == Key::LEFT || e.key == Key::RIGHT) && info.focus >= 0) { if (info.focus != SW_CHALLENGE) info.focus ^= 1; dirty = true; }
+						else if ((e.key == Key::LEFT || e.key == Key::RIGHT) && info.focus >= 0)
+						{
+							// (the other one of its row)
+							for (int k = 0; k < SWITCHES; k++)
+								if (k != info.focus && nds::HomeInfo::switchRow(k) == nds::HomeInfo::switchRow(info.focus)) { info.focus = k; break; }
+							dirty = true;
+						}
 						else if (e.key == Key::L || e.key == Key::LEFT) scroll(info.scroll - nds::HomeInfo::LIST_H);
 						else if (e.key == Key::R || e.key == Key::RIGHT) scroll(info.scroll + nds::HomeInfo::LIST_H);
 						break;

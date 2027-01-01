@@ -11,6 +11,7 @@
 #include "complink.h"
 #include "gamecomp.h"
 #include "gba/host.h"
+#include "input.h"
 #include "lang.h"
 #include "nds/guide.h"
 #include "nds/logic.h"
@@ -31,6 +32,7 @@
 #include <fstream>
 #include <future>
 #include <memory>
+#include <poll.h>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -69,7 +71,8 @@ std::string appDir()
 	return env("COMPANION_DIR", p.substr(0, p.rfind('/')));
 }
 
-static const char* const SWITCH_NAME[SWITCHES] = { "pokemon", "games", "challenge" };
+static const char* const SWITCH_NAME[SWITCHES] = { "pokemon", "games", "challenge", "font", "stick" };
+static const char* const SIZE_NAME[(int)nds::TextSize::COUNT] = { "normal", "large", "largest" };
 
 // switch.conf's lines ("" one that isn't there)
 static std::vector<std::string> readSwitches()
@@ -84,14 +87,15 @@ static std::vector<std::string> readSwitches()
 bool switchedOn(Switch s, const std::string& data)
 {
 	std::string v = readSwitches()[s];
+	if (v.empty() && s == SW_STICK) return false;
 	if (v.empty()) v = s != SW_CHALLENGE || setting(data, "gba_challenge", "off") == "on" || setting(data, "nds_challenge", "off") == "on" ? "on" : "off";
 	return v != "off";
 }
 
-bool setSwitch(Switch s, bool on)
+static bool keepSwitch(Switch s, const char* value)
 {
 	std::vector<std::string> v = readSwitches();
-	v[s] = on ? "on" : "off";
+	v[s] = value;
 	const std::string p = appDir() + "/switch.conf", t = p + ".new";
 	{
 		std::ofstream f(t);
@@ -100,6 +104,15 @@ bool setSwitch(Switch s, bool on)
 	}
 	return rename(t.c_str(), p.c_str()) == 0;
 }
+bool setSwitch(Switch s, bool on) { return keepSwitch(s, on ? "on" : "off"); }
+
+nds::TextSize textSize()
+{
+	const std::string v = readSwitches()[SW_FONT];
+	for (int i = 0; i < (int)nds::TextSize::COUNT; i++) if (v == SIZE_NAME[i]) return (nds::TextSize)i;
+	return nds::TextSize::NORMAL;
+}
+bool setTextSize(nds::TextSize t) { return keepSwitch(SW_FONT, SIZE_NAME[(int)t]); }
 
 // a theme's pictures
 static rnds::Bitmap decode(const std::string& path)
@@ -144,6 +157,47 @@ static bool takes(const std::string& system, const std::string& rom, const std::
 
 struct Run { std::string rom, data, assets; bool light = false; nds::Overlay ov; CompLink link; };
 
+// the left stick on the pages, when the player turned that on. The game has it too (no way to tell it apart from here).
+// The pad is open only while the pages are on the screen: closed, nothing here wakes for it
+class StickOnPages
+{
+public:
+	explicit StickOnPages(bool on) : on(on) {}
+	// at each turn of the loop
+	void turn(Run& r, nds::PagesPage& page, double now)
+	{
+		if (!on) return;
+		const bool shown = r.ov.shown();
+		if (shown != open || (open && input.rescanDue()))
+		{
+			input.close();
+			if (shown) input.openStick();
+			open = shown;
+			x = y = 0;
+		}
+		if (!open) { page.stick(0, 0, now); return; }
+		int fd[16];
+		pollfd p[16];
+		const int n = input.fds(fd, 16);
+		for (int i = 0; i < n; i++) p[i] = { fd[i], POLLIN, 0 };
+		// (one call a turn when nothing moves)
+		if (poll(p, (nfds_t)n, 0) > 0) for (int i = 0; i < n; i++)
+			if (p[i].revents) input.read(fd[i], [&](const InputEvent& e)
+			{
+				const int to = e.type == InputEvent::PRESS ? 1 : 0;
+				if (e.key == Key::LEFT || e.key == Key::RIGHT) x = e.key == Key::LEFT ? -to : to;
+				else if (e.key == Key::UP || e.key == Key::DOWN) y = e.key == Key::UP ? -to : to;
+			});
+		page.stick(x, y, now);
+	}
+
+private:
+	const bool on;
+	bool open = false;
+	Input input;
+	int x = 0, y = 0;
+};
+
 // the game ended while its ROM was still being read: nothing to keep, and BananaOS waits (the reader can't be stopped; its
 // cache file only gets its name once whole)
 static void leaveReading(Run& r)
@@ -166,11 +220,14 @@ static int runGba(Run& r)
 	if (!comp.open(r.rom)) { fprintf(stderr, "companion: not a game it knows\n"); return 1; }
 	comp.wantExt(true);
 	nds::PagesPage page(r.ov, r.assets, r.light);
-	page.raw().setBackLabel("Menu");
+	page.raw().setBackLabel("Close");
+	page.raw().setTextSize(textSize());
+	StickOnPages stick(switchedOn(SW_STICK, r.data));
 	gba::Host host(comp, state, switchedOn(SW_CHALLENGE, r.data));
 	bool linked = false, inBattle = false;
 	nds::runUntil(r.ov, page, over, [&](double now)
 	{
+		stick.turn(r, page, now);
 		// (asked only once somebody can answer: a set that gets none isn't asked again for a while)
 		if (r.link.attached())
 		{
@@ -220,12 +277,15 @@ static int runGame(Run& r)
 	fprintf(stderr, "companion: %s (%s)\n", eng.game()->title.c_str(), eng.game()->file.c_str());
 	if (!eng.game()->translation.empty()) fprintf(stderr, "companion: words from %s\n", eng.game()->translation.c_str());
 	nds::PagesPage page(r.ov, r.assets, r.light);
-	page.raw().setBackLabel("Menu");
+	page.raw().setBackLabel("Close");
+	page.raw().setTextSize(textSize());
+	StickOnPages stick(switchedOn(SW_STICK, r.data));
 	page.raw().setGame(&eng);
 	bool linked = false;
 	unsigned long long sets = 0;
 	nds::runUntil(r.ov, page, over, [&](double now)
 	{
+		stick.turn(r, page, now);
 		if (!r.ov.shown()) eng.want(-1);	// (nobody looks: only whether a fight is on)
 		if (r.link.attached())
 		{
@@ -246,6 +306,8 @@ static int runNds(Run& r)
 	const std::string cache = r.data + "/cache/nds-companion";
 	mkdir((r.data + "/cache").c_str(), 0755);
 	nds::PagesPage page(r.ov, r.assets, r.light);
+	page.raw().setTextSize(textSize());
+	StickOnPages stick(switchedOn(SW_STICK, r.data));
 	nds::PageData base;
 	base.reading = true;
 	page.setData(base);
@@ -279,8 +341,9 @@ static int runNds(Run& r)
 		return o;
 	});
 	std::unique_ptr<nds::SessionThread> session;
-	nds::runUntil(r.ov, page, over, [&](double)
+	nds::runUntil(r.ov, page, over, [&](double now)
 	{
+		stick.turn(r, page, now);
 		if (load.valid() && load.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
 		{
 			Loaded o = load.get();

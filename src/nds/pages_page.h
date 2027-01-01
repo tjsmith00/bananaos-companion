@@ -24,6 +24,7 @@ namespace banana::nds
 		void setLook(bool light) { pages.setLook(light); dirty = true; }
 		Pages& raw() { return pages; }
 		void redraw() { dirty = true; }
+		void stick(int x, int y, double nowMs) { if (pages.stick(x, y, nowMs) == Pages::Action::REDRAW) dirty = true; }
 
 		void opened() override { pages.opened(now); dirty = true; }
 		bool tick(double nowMs) override

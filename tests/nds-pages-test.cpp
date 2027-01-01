@@ -48,12 +48,13 @@ static void setTopRight(Pages& pg, int w, int h)
 	pg.setCorner(w - m - (O + S), m, O + S, S + O);
 }
 
-static void renderAll(const Ctx& c, int w, int h, const std::string& look, bool light, bool all)
+static void renderAll(const Ctx& c, int w, int h, const std::string& look, bool light, bool all, TextSize size = TextSize::NORMAL)
 {
 	SoftBackend be(w, h);
 	// (the menu's fallback font for what Pixelify has no glyph for, as banana-ui sets it)
 	if (auto f = rnds::Font::load(c.assets + "/fonts/fusion-pixel-12px-proportional-zh_hans.ttf")) rnds::setFallbackFont(f, 12, h / 480.0f);
 	Pages pg(&be, 1, w, h, c.assets, light);
+	pg.setTextSize(size);
 	setTopRight(pg, w, h);
 	std::string pre = c.out + "/" + std::to_string(w) + "x" + std::to_string(h) + "-" + look + "-";
 	auto shot = [&](const std::string& name)
@@ -526,6 +527,69 @@ static rnds::Bitmap stbLoad(const std::string& path)
 	return b;
 }
 
+// the left stick (the app's own setting): held for some ms, a turn of the loop every 16, then let go
+static void stickTests(const Ctx& c)
+{
+	SoftBackend be(640, 480);
+	Pages pg(&be, 1, 640, 480, c.assets, false);
+	setTopRight(pg, 640, 480);
+	double t = 1000;
+	auto hold = [&](int x, int y, double ms)
+	{
+		bool drawn = false;
+		for (const double end = t + ms; t < end; t += 16) { if (pg.stick(x, y, t) == Pages::Action::REDRAW) { drawn = true; pg.render(); } }
+		pg.stick(0, 0, t);
+		t += 16;
+		return drawn;
+	};
+	pg.render();
+	CHECK(!hold(1, 0, 50) && !hold(0, 1, 50), "nothing to turn without a game");
+	ndsfx::Fixture pt = ndsfx::platinum();
+	pg.setData(pt.data());
+	// left and right: a tab a push, however long it is held, and round at the ends
+	pg.show(Page::BATTLE); pg.render();
+	CHECK(hold(-1, 0, 1000) && pg.page() == Page::LOG, "left of the first tab is the last (%d)", (int)pg.page());
+	CHECK(hold(1, 0, 16) && pg.page() == Page::BATTLE, "and right of that the first (%d)", (int)pg.page());
+	CHECK(!hold(0, 1, 300) && pg.page() == Page::BATTLE, "nothing to scroll on the Battle page");
+	// Party: up and down pick, one a push, more when held, and stop at the ends
+	CHECK(hold(1, 0, 16) && pg.page() == Page::PARTY && pg.partySel() == 0, "Party");
+	CHECK(hold(0, 1, 200) && pg.partySel() == 1, "a push down: the second (%d)", pg.partySel());
+	CHECK(hold(0, 1, 3000) && pg.partySel() == 5, "held: the last (%d)", pg.partySel());
+	CHECK(!hold(0, 1, 100) && hold(0, -1, 16) && pg.partySel() == 4, "no further, and back up (%d)", pg.partySel());
+	// right into the details, which up and down then scroll; left back to the list; a finger takes over
+	const auto list = grab(be, 1);
+	CHECK(hold(1, 0, 16) && pg.page() == Page::PARTY && grab(be, 1) != list, "into the details, and it shows");
+	CHECK(hold(0, 1, 320) && pg.partySel() == 4 && pg.scrollOf(Page::PARTY) > 100 && pg.scrollOf(Page::PARTY) < 200, "they scroll (%.0f)", pg.scrollOf(Page::PARTY));
+	CHECK(hold(0, 1, 5000) && pg.scrollOf(Page::PARTY) == pg.scrollMax(Page::PARTY), "to their end");
+	CHECK(hold(-1, 0, 16) && pg.page() == Page::PARTY && hold(0, -1, 16) && pg.partySel() == 3 && pg.scrollOf(Page::PARTY) == 0, "and back to the list, the next one from its top");
+	hold(1, 0, 16);
+	pg.touchDown(620, 300, t); pg.touchUp(620, 300, t); pg.render();
+	CHECK(hold(0, 1, 16) && pg.partySel() == 4, "a touch gives the list back (%d)", pg.partySel());
+	hold(1, 0, 16);
+	CHECK(hold(1, 0, 16) && pg.page() == Page::TEAM, "right again: the next tab (%d)", (int)pg.page());
+	CHECK(hold(0, 1, 300) && pg.scrollOf(Page::TEAM) > 0, "a page without a list scrolls");
+	// one way a push: rolled round to the side on its way, it stays what it began as
+	const float was = pg.scrollOf(Page::TEAM);
+	for (int i = 0; i < 5; i++, t += 16) pg.stick(0, -1, t);
+	for (int i = 0; i < 5; i++, t += 16) pg.stick(1, -1, t);
+	for (int i = 0; i < 5; i++, t += 16) pg.stick(1, 0, t);
+	pg.stick(0, 0, t);
+	CHECK(pg.page() == Page::TEAM && pg.scrollOf(Page::TEAM) < was, "a stick rolled to the side turned the page");
+	// not under a finger
+	pg.touchDown(300, 300, t);
+	CHECK(!hold(1, 0, 16) && !hold(0, 1, 100) && pg.page() == Page::TEAM, "a finger on the page: the stick waits");
+	pg.touchUp(300, 300, t);
+	// the Dex: through the list, which comes along, faster after a while; the ends hold
+	pg.showSpecies(1); pg.render();
+	CHECK(!hold(0, -1, 100) && pg.dexSpecies() == 1, "the first stays");
+	for (int i = 0; i < 12; i++) hold(0, 1, 16);
+	CHECK(pg.dexSpecies() == 13 && pg.scrollOf(Page::DEX, 0) >= 13 * 36 - 346, "twelve down, in sight (%d, %.0f)", pg.dexSpecies(), pg.scrollOf(Page::DEX, 0));
+	hold(0, 1, 10000);
+	CHECK(pg.dexSpecies() > 300, "ten seconds go a long way (%d)", pg.dexSpecies());
+	hold(0, 1, 10000);
+	CHECK(pg.dexSpecies() == 493, "to the last (%d)", pg.dexSpecies());
+}
+
 int main(int argc, char** argv)
 {
 	rnds::setDecoder(stbLoad);
@@ -586,8 +650,13 @@ int main(int argc, char** argv)
 	warmTests(c);
 	touchTests(c, 640, 480);
 	touchTests(c, 1024, 768);
+	stickTests(c);
 	renderAll(c, 640, 480, "dark", false, true);
 	renderAll(c, 1024, 768, "dark", false, true);
+	// the player's bigger font sizes: every page and state
+	renderAll(c, 640, 480, "dark-large", false, true, TextSize::LARGE);
+	renderAll(c, 640, 480, "dark-largest", false, true, TextSize::LARGEST);
+	renderAll(c, 1024, 768, "dark-largest", false, true, TextSize::LARGEST);
 	// the theme's palette and accent: light, a user theme (Ocean), another accent
 	bool l = applyTheme("light", "yellow") == "light";
 	renderAll(c, 1024, 768, "light", l, false);

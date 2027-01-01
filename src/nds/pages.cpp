@@ -233,7 +233,7 @@ namespace banana::nds
 		}
 
 		// ---- caches -------------------------------------------------------------------------------------------------
-		struct Cached { rnds::TexPtr tex; int ox = 0, oy = 0; float w = 0; uint64_t used = 0; bool drawn = false; };
+		struct Cached { rnds::TexPtr tex; int ox = 0, oy = 0; float w = 0; uint64_t used = 0; bool drawn = false; float grow = 0; };	// (grow: a text's, see below)
 		std::unordered_map<std::string, Cached> cache;
 		uint64_t frame = 1;
 		struct SprTex { rnds::TexPtr tex; int w = 0, h = 0; uint64_t used = 0; };	// a sprite frame cropped to its picture
@@ -648,6 +648,15 @@ namespace banana::nds
 			be->draw(c.tex, std::round(X(x)) - c.ox, std::round(X(y)) - c.oy, (float)c.tex->w, (float)c.tex->h, Color(1, 1, 1, 1));
 		}
 
+		// the player's font size (Pages::setTextSize): this many CSS px on every text's own size. The same for all of them
+		// and not a factor, so the small notes, the hard ones to read, gain the most and the titles still fit. A line keeps
+		// its middle where the page puts it, and one too wide for its place takes less of it (none at all, if need be)
+		// before it is cut: what can be read at the normal size can be at the others
+		float grow = 0;
+		float growShift(const rnds::Font& f, float size, float g) const
+		{
+			return g > 0 ? ((f.ascent(size + g) + f.descent(size + g)) - (f.ascent(size) + f.descent(size))) / 2 : 0;
+		}
 		// a line of text. raw: the game's own text (names from the ROM), not looked up in the menu's translations.
 		// maxW > 0: cut with an ellipsis to fit. Returns its width (CSS px)
 		float text(const std::string& t, bool medium, float size, float x, float top, const Color& c, bool raw = false,
@@ -669,19 +678,25 @@ namespace banana::nds
 			if (!st.font) return 0;
 			int mw = maxW > 0 ? (int)maxW : 0;
 			std::string key = "txt:" + t + (medium ? "|m" : "|r") + std::to_string(size) + (raw ? "|raw" : "") + "|" + std::to_string(mw);
+			if (grow > 0) key += "+" + std::to_string(grow);
 			auto it = cache.find(key);
 			bool fresh = it == cache.end();
 			if (fresh) it = cache.emplace(key, Cached()).first;
 			Cached& cc = it->second;
 			cc.used = frame;
-			if (!measureOnly && !visible(top - 4, size * 1.6f + 8)) return cc.w > 0 || !fresh ? cc.w : (cc.w = layout(t, st, raw, mw).width);
+			if (fresh) cc.grow = grow;
+			st.size = size + cc.grow;
+			if (fresh && mw > 0)
+				while (cc.grow > 0 && layout(t, st, raw, 0).width > mw) { cc.grow = std::max(0.0f, cc.grow - 1); st.size = size + cc.grow; }
+			top -= growShift(*st.font, size, cc.grow);
+			if (!measureOnly && !visible(top - 4, st.size * 1.6f + 8)) return cc.w > 0 || !fresh ? cc.w : (cc.w = layout(t, st, raw, mw).width);
 			if (fresh || (!measureOnly && !cc.drawn))
 			{
 				rnds::TextLine l = layout(t, st, raw, mw);
 				cc.w = l.width;
 				if (!measureOnly)
 				{
-					float asc = st.font->ascent(size);
+					float asc = st.font->ascent(st.size);
 					rnds::TextBitmap tb = rnds::renderLine(l, st, s, asc);
 					if (!tb.bmp.empty()) cc.tex = be->upload(tb.bmp, true);
 					cc.ox = tb.padX; cc.oy = tb.padY;
@@ -700,9 +715,10 @@ namespace banana::nds
 			rnds::setTranslator(tf);
 			return l;
 		}
-		float measure(const std::string& t, bool medium, float size, bool raw = false)
+		// (maxW: what text() with it takes)
+		float measure(const std::string& t, bool medium, float size, bool raw = false, float maxW = 0)
 		{
-			return text(t, medium, size, 0, 0, Color(), raw, 0, true);
+			return text(t, medium, size, 0, 0, Color(), raw, maxW, true);
 		}
 		// right-aligned at x
 		float textR(const std::string& t, bool medium, float size, float x, float top, const Color& c, bool raw = false)
@@ -711,43 +727,61 @@ namespace banana::nds
 			text(t, medium, size, x - w, top, c, raw);
 			return w;
 		}
-		// wrapped at spaces; returns the height it took (CSS px)
-		// the lines a text wraps to (laid out once, kept with the texts)
-		const std::vector<std::string>& lines(const std::string& t, float size, float width, int maxLines, bool raw, bool medium)
+		// the lines a text wraps to (laid out once, kept with the texts); g: how much of the player's font size they take
+		// (less of it when the text would lose its end at maxLines)
+		const std::vector<std::string>& lines(const std::string& t, float size, float width, int maxLines, bool raw, bool medium, float& g)
 		{
 			static const std::vector<std::string> none;
+			g = 0;
 			if (t.empty() || !R) return none;
 			std::string key = "wrap:" + t + "|" + std::to_string(size) + "|" + std::to_string((int)width) + "|" + std::to_string(maxLines) + (raw ? "r" : "") + (medium ? "m" : "");
+			if (grow > 0) key += "+" + std::to_string(grow);
 			auto it = cache.find(key);
 			if (it == cache.end())
 			{
 				rnds::TextStyle st;
-				st.font = medium ? M : R; st.size = size;
+				st.font = medium ? M : R;
 				rnds::Translator tf = rnds::translator();
 				if (raw) rnds::setTranslator(nullptr);
-				std::vector<rnds::TextLine> ls = rnds::layoutWrap(rnds::utf8to32(t), st, (int)width, maxLines);
+				const auto u = rnds::utf8to32(t);
+				g = grow;
+				if (maxLines > 0)
+					for (; g > 0; g = std::max(0.0f, g - 1))
+					{
+						st.size = size + g;
+						if ((int)rnds::layoutWrap(u, st, (int)width, maxLines + 1).size() <= maxLines) break;
+					}
+				st.size = size + g;
+				std::vector<rnds::TextLine> ls = rnds::layoutWrap(u, st, (int)width, maxLines);
 				rnds::setTranslator(tf);
 				it = cache.emplace(key, Cached()).first;
+				it->second.grow = g;
 				auto& v = wrapLines[key];
 				v.clear();
 				for (auto& l : ls) v.push_back(toUtf8(l.text));
 			}
 			it->second.used = frame;
+			g = it->second.grow;
 			return wrapLines[key];
 		}
-		float lineHeight(float size, float lineH) const { return lineH > 0 ? lineH : std::round(size * 1.45f); }
+		static float lineHeight(float size, float lineH, float g) { return lineH > 0 ? lineH + std::round(g * 1.2f) : std::round((size + g) * 1.45f); }
 		// the height a wrapped text takes (wrap() draws it)
 		float wrapHeight(const std::string& t, float size, float width, int maxLines, bool raw = false, bool medium = false, float lineH = 0)
 		{
-			return lines(t, size, width, maxLines, raw, medium).size() * lineHeight(size, lineH);
+			float g;
+			const size_t n = lines(t, size, width, maxLines, raw, medium, g).size();
+			return n * lineHeight(size, lineH, g);
 		}
 		// wrapped at spaces; returns the height it took (CSS px)
 		float wrap(const std::string& t, float size, float x, float top, float width, int maxLines, const Color& c,
 			bool raw = false, bool medium = false, float lineH = 0)
 		{
-			const auto& ls = lines(t, size, width, maxLines, raw, medium);
-			float lh = lineHeight(size, lineH);
+			float g;
+			const auto& ls = lines(t, size, width, maxLines, raw, medium, g);
+			const float lh = lineHeight(size, lineH, g), all = grow;
+			grow = g;
 			for (size_t i = 0; i < ls.size(); i++) text(ls[i], medium, size, x, top + i * lh, c, true);	// (translated already)
+			grow = all;
 			return ls.size() * lh;
 		}
 		std::unordered_map<std::string, std::vector<std::string>> wrapLines;
@@ -1061,6 +1095,25 @@ namespace banana::nds
 		static constexpr double FLING_TAU = 325;	// ms: the speed falls to 1/e in this long (a phone list's feel)
 		void stopFling() { flingId = -1; flingV = 0; flingAt = -1; }
 
+		// the left stick (Pages::stick): which way it is held, since when, and when the list last went on under it
+		int stickX = 0, stickY = 0;
+		char stickAxis = 0;			// the axis the push began on, till the stick is let go (its way back isn't a push of the other)
+		double stickSince = 0, stickLast = 0;
+		bool onDetail = false;		// Party, Dex: up and down scroll the right side, not go through the list on the left
+		static constexpr float STICK_SPEED = 0.45f;	// CSS px a ms
+		static constexpr double STICK_REPEAT = 350, STICK_EVERY = 90, STICK_FAST = 2000;	// ms: a list's steps, then five at a time
+
+		bool usable() const { return !dt.reading && dt.rom && dt.live && dt.live->valid; }
+		bool listPage() const { return !game && ((o.cur == Page::PARTY && !dt.live->party.empty()) || o.cur == Page::DEX); }
+		// what up and down scroll (null: nothing on this page does)
+		Scroll* stickScroll()
+		{
+			auto it = scrolls.find(game ? (gameRow >= 0 ? GAME_ROW : gameView) : scrollId(o.cur, listPage() ? 1 : 0));
+			return it != scrolls.end() && it->second.shown && it->second.max > 0 ? &it->second : nullptr;
+		}
+		bool stickTab(int dir);
+		bool stickStep(int dir);
+
 		// ---- the frame -------------------------------------------------------------------------------------------
 		std::set<std::string> seenQueue;	// notice ids shown, not yet taken
 		// the notices new when this page was opened, kept as they were: the logic drops a notice from Advice as soon as
@@ -1176,6 +1229,7 @@ namespace banana::nds
 		void gameRender();
 		void gamePage();
 		void gameHeader(const std::string& title, const std::string& sub, bool reference);
+		std::vector<int> gameTabs() const;
 		void gameDock();
 		void gameShow(int page);
 		void gameFight();
@@ -1298,7 +1352,7 @@ namespace banana::nds
 		const Area ba = backArea();
 		const float bx0 = ba.x0;
 		const float dockEnd = backTop() ? 628 : bx0 - 8;
-		bool usable = !dt.reading && dt.rom && dt.live && dt.live->valid;
+		const bool usable = this->usable();
 		// (a ROM hack not supported: no tabs, Back to game alone)
 		if (!dt.unsupported) box("dock", 12, 424, dockEnd - 12, 48);
 		int n = dt.unsupported ? 0 : (int)Page::COUNT;
@@ -1311,7 +1365,7 @@ namespace banana::nds
 			bool dim = !usable || (pg == Page::BATTLE && !inBattle());
 			std::string label = tr(pageName(pg));
 			if (on) box("tab", tx + 1, 430, cell - 2, 36);
-			float lw = measure(label, true, 14, true);
+			float lw = measure(label, true, 14, true, cell - 6);
 			text(label, true, 14, tx + cell / 2 - lw / 2, 439, on ? p.onPick : dim ? p.line : p.ink, true, cell - 6);
 			int cnt = usable ? noticeCount(pg) : 0;
 			if (cnt > 0 && !on)
@@ -1333,15 +1387,17 @@ namespace banana::nds
 		const float bx0 = ba.x0, by0 = ba.y0, bx1 = ba.x1, by1 = ba.y1;
 		box("back", bx0, by0, bx1 - bx0, by1 - by0);
 		std::string b = tr(o.backLabel.empty() ? "Back to game" : o.backLabel.c_str());
-		float bw = measure(b, true, 14, true);
+		float bw = measure(b, true, 14, true, o.backLabel.empty() ? 0 : bx1 - bx0 - 16);
 		float cxm = (bx0 + bx1) / 2;
 		if (bw > bx1 - bx0 - 16 && o.backLabel.empty())
 		{
 			std::string a = tr("Back"), c = tr("to game");
-			text(a, true, 14, cxm - measure(a, true, 14, true) / 2, by0 + 8, p.onPick, true);
-			text(c, true, 14, cxm - measure(c, true, 14, true) / 2, by0 + 24, p.onPick, true);
+			// (two bigger lines: closer to each other, and not the biggest)
+			const float size = 14 - std::max(0.0f, grow - 2), up = grow > 0 ? 4 : 0;
+			text(a, true, size, cxm - measure(a, true, size, true) / 2, by0 + 8 - up, p.onPick, true);
+			text(c, true, size, cxm - measure(c, true, size, true) / 2, by0 + 24 - up, p.onPick, true);
 		}
-		else text(b, true, 14, cxm - bw / 2, (by0 + by1) / 2 - 10, p.onPick, true);
+		else text(b, true, 14, cxm - bw / 2, (by0 + by1) / 2 - 10, p.onPick, true, bx1 - bx0 - 16);
 	}
 
 	void Pages::Impl::message(const std::string& title, const std::string& body, float progress, const std::string& what)
@@ -1399,7 +1455,9 @@ namespace banana::nds
 		Type ts[2] = { b.types[0], b.types[1] };
 		float ex = typeChips(ts, tx, cy);
 		// (what a tap on the card does, at the right of the types)
-		const float hintW = hint.empty() || compact ? 0 : textR(hint, false, 11, x + w - 12, cy + 3, p.accent, true) + 8;
+		// (not over them: two long types in the bigger font sizes leave it no room)
+		const bool hinted = !hint.empty() && !compact && ex + measure(hint, false, 11, true) <= x + w - 12;
+		const float hintW = hinted ? textR(hint, false, 11, x + w - 12, cy + 3, p.accent, true) + 8 : 0;
 		std::string sn = statusName(m.status);
 		if (m.hp == 0) sn = "FNT";
 		if (!sn.empty()) ex += chip(sn, statusColour(sn), ex, cy) + 5;
@@ -1409,10 +1467,15 @@ namespace banana::nds
 		{
 			static const char* const STG[8] = { "", "Atk", "Def", "Spe", "SpA", "SpD", "Acc", "Eva" };
 			for (int i = 1; i < 8; i++)
-				if (b.stages[i] && ex < x + w - 60 - hintW)
+				if (b.stages[i])
 				{
 					char l[24]; snprintf(l, sizeof l, "%s %+d", STG[i], b.stages[i]);
+					if (ex >= x + w - 60 - hintW) break;
+					// (too wide in the bigger font sizes: at its own)
+					const float all = grow;
+					if (grow > 0 && ex + chip(l, 0, 0, 0, true, true) > x + w - 8 - hintW) grow = 0;
 					ex += chip(l, b.stages[i] > 0 ? 0x3c8c50 : 0xa84848, ex, cy) + 4;
+					grow = all;
 				}
 		}
 		if (compact)
@@ -1427,10 +1490,15 @@ namespace banana::nds
 		{
 			std::string hp = std::to_string(m.hp) + " / " + std::to_string(m.maxHp);
 			text(hp, true, 13, tx, by + 15, p.ink, true);
-			text(tr("HP"), false, 12, tx + measure(hp, true, 13, true) + 5, by + 16, p.muted);
 			std::string ab = abilityName(m.ability);
 			float sw = speed.empty() ? 0 : textR(speed, false, 12, x + w - 12, by + 16, speed == tr("faster") ? good() : warn(), true);
-			if (!ab.empty()) textR(ab + (sw > 0 ? "," : ""), false, 12, x + w - 12 - (sw > 0 ? sw + 5 : 0), by + 16, p.muted, true);
+			if (sw > 0 && !ab.empty()) ab += ",";
+			// (a long ability in the bigger font sizes: the numbers' "HP" gives way to it, then it takes what is left)
+			const float ar = x + w - 12 - (sw > 0 ? sw + 5 : 0), hx = tx + measure(hp, true, 13, true) + 5, aw = measure(ab, false, 12, true);
+			const bool room = grow <= 0 || hx + measure(tr("HP"), false, 12) + 6 + aw <= ar;
+			if (room) text(tr("HP"), false, 12, hx, by + 16, p.muted);
+			if (room) textR(ab, false, 12, ar, by + 16, p.muted, true);
+			else text(ab, false, 12, ar - measure(ab, false, 12, true, ar - hx - 3), by + 16, p.muted, true, ar - hx - 3);
 		}
 	}
 
@@ -1449,22 +1517,25 @@ namespace banana::nds
 		int maxPP = md->pp + md->pp * m.ppUps[i] / 5;
 		std::string pp = std::to_string(m.pp[i]) + "/" + std::to_string(maxPP);
 		float pw = textR(pp, true, 13, x + w - 14, y + 11, out ? bad() : p.ink, true);
-		textR(tr("PP"), false, 11, x + w - 14 - pw - 4, y + 13, p.muted);
+		const float ppw = textR(tr("PP"), false, 11, x + w - 14 - pw - 4, y + 13, p.muted);
 		int q = v ? v->quarters : 4;
 		bool status = md->cat == MoveCategory::STATUS || md->power == 0;
 		uint32_t mc = q == 0 ? 0x55525a : q > 4 ? 0x3c9c4c : q < 4 ? 0xc89a20 : (light ? 0xd8d0c0 : 0x4a4650);
 		if (compact)
 		{
 			float tw = typeChip(md->type, 0, 0, true);
-			float nameW = text(md->name, true, 16, x + 14, y + 9, out ? p.muted : p.ink, true, w - 110 - pw - tw);
+			// (the bigger font sizes: all there is, up to the numbers)
+			const float room = grow > 0 ? w - 46 - pw - ppw - tw : w - 110 - pw - tw;
+			float nameW = text(md->name, true, 16, x + 14, y + 9, out ? p.muted : p.ink, true, room);
 			typeChip(md->type, x + 14 + nameW + 8, y + 9);
 		}
 		else text(md->name, true, 16, x + 14, y + 9, out ? p.muted : p.ink, true, w - 90 - pw);
 		float by;	// the damage bar's top
 		float mw = 0;
+		const float up = grow * 0.75f;	// (bigger words under the bar: it goes up for them)
 		if (!compact)
 		{
-			float cy = y + 32;
+			float cy = y + 32 - up;
 			float cx = x + 14 + typeChip(md->type, x + 14, cy) + 8;
 			Color vc = status ? p.muted : q == 0 ? p.line : q > 4 ? good() : q < 4 ? warn() : p.ink;
 			std::string vt = status ? (v && !v->note.empty() ? v->note : tr("Status move")) : tr(verdict(q));
@@ -1474,11 +1545,11 @@ namespace banana::nds
 				chip(times(q), mc, x + w - 14 - mw, cy - 1, true, false, 20);
 			}
 			text(vt, false, 12, cx, cy + 2, vc, status && v && !v->note.empty(), x + w - 20 - mw - cx);
-			by = y + h - 28;
+			by = y + h - 28 - up;
 		}
 		else
 		{
-			by = y + 34;
+			by = y + 34 - up;
 			if (status)
 			{
 				std::string vt = v && !v->note.empty() ? v->note : tr("Status move");
@@ -1648,7 +1719,9 @@ namespace banana::nds
 				float pww = textR(pw, true, 13, 614, y + 8, p.ink, true);
 				float cw = typeChip(ht, 0, 0, true);
 				typeChip(ht, 614 - pww - 6 - cw, y + 7);
-				textR(tr("Hidden Power"), false, 12, 614 - pww - 12 - cw, y + 10, p.muted);
+				const std::string hp = tr("Hidden Power");
+				const float hr = 614 - pww - 12 - cw, room = grow > 0 ? hr - 374 - measure(nat, true, 14, true) - 8 : 0;
+				text(hp, false, 12, hr - measure(hp, false, 12, false, room), y + 10, p.muted, false, room);
 			}
 			// the six IVs as columns (31 the top)
 			float iy = y + 32, cw = 40, hgt = std::max(16.0f, bottom - y - 32 - 34);
@@ -1737,7 +1810,7 @@ namespace banana::nds
 		}
 		// the one picked, on the right (scrolls)
 		const float X0 = 216, W0 = 412;
-		box("hero", X0, 58, W0, 358);
+		box(onDetail ? "best" : "hero", X0, 58, W0, 358);	// (the accent's edge: the stick scrolls this side)
 		int id = scrollId(Page::PARTY, 1);
 		float y = beginScroll(id, X0 + 3, 61, W0 - 6, 352) + 9;
 		float x = X0 + 14, w = W0 - 28;
@@ -1790,9 +1863,9 @@ namespace banana::nds
 			y += 20;
 		}
 		{
-			text(tr("Friendship"), false, 12, x, y + 1, p.muted);
+			const float fw = text(tr("Friendship"), false, 12, x, y + 1, p.muted);
 			int hearts = (m.friendship * 5 + 127) / 255, kk = std::max(1, (int)std::lround(1.5f * s));
-			float hx = x + 80;
+			float hx = x + std::max(80.0f, fw + 8);
 			for (int i = 0; i < 5; i++)
 				pixels(i < hearts ? PX_HEART : PX_HEART_EMPTY, 6, hx + i * 14, y + 3, kk, [&](char) { return Color::hex(0xf07890); });
 			text(std::to_string(m.friendship), true, 12, hx + 76, y + 1, p.ink, true);
@@ -1811,9 +1884,9 @@ namespace banana::nds
 			int val = i == 0 ? m.maxHp : m.stats[i - 1];
 			float ry = y + i * 20;
 			text(STAT_NAMES[i], false, 12, x, ry + 1, p.muted);
-			text(std::to_string(val), true, 13, x + 62, ry, p.ink, true);
-			if (up != dn && i == up) pixels(PX_UP, 4, x + 96, ry + 5, k(), [](char) { return Color::hex(GOOD); });
-			if (up != dn && i == dn) pixels(PX_DOWN, 4, x + 96, ry + 5, k(), [](char) { return Color::hex(BAD); });
+			text(std::to_string(val), true, 13, x + 62 + grow * 1.5f, ry, p.ink, true);
+			if (up != dn && i == up) pixels(PX_UP, 4, x + 96 + grow * 0.5f, ry + 5, k(), [](char) { return Color::hex(GOOD); });
+			if (up != dn && i == dn) pixels(PX_DOWN, 4, x + 96 + grow * 0.5f, ry + 5, k(), [](char) { return Color::hex(BAD); });
 			// IV: a number, the accent at 31
 			std::string iv = std::to_string(m.ivs[i]);
 			text(iv, true, 12, x + 140 - measure(iv, true, 12, true), ry + 1, m.ivs[i] == 31 ? p.accent : p.ink, true);
@@ -1938,8 +2011,16 @@ namespace banana::nds
 		int id = scrollId(Page::TEAM, 0);
 		float y = beginScroll(id, 0, 56, 640, 362) + 2;
 		notices(Page::TEAM, 12, y, 616);
+		// (the next fight's panel, and the score beside it, as high as what goes wrong in it takes in the bigger font sizes)
+		float nh = 130;
+		if (a && a->next && grow > 0)
+		{
+			float all = 68;
+			for (auto& t : a->nextProblems) all += wrapHeight(t, 12, 360, 2, true);
+			nh = std::max(nh, all);
+		}
 		// the score: big, then its parts as bars
-		box("hero", 12, y, 216, 222);
+		box("hero", 12, y, 216, nh + 92);
 		text(tr("Team score"), false, 13, 120 - measure(tr("Team score"), false, 13) / 2, y + 14, p.muted, true);
 		std::string sc = a ? std::to_string(a->teamScore) : "-";
 		float sw = measure(sc, true, 64, true);
@@ -1952,9 +2033,10 @@ namespace banana::nds
 			for (auto& part : a->scoreParts)
 			{
 				if (py > y + 210) break;
-				text(part.name, false, 12, 26, py, p.ink, true, 90);
+				const float more = grow * 6;	// (the bar gives the bigger names some room)
+				text(part.name, false, 12, 26, py, p.ink, true, 90 + more);
 				float f = part.max > 0 ? (float)part.score / part.max : 0;
-				bar(118, py + 4, 70, 7, f, f >= 0.7f ? Color::hex(GOOD) : f >= 0.45f ? Color::hex(HP_YELLOW) : Color::hex(BAD));
+				bar(118 + more, py + 4, 70 - more, 7, f, f >= 0.7f ? Color::hex(GOOD) : f >= 0.45f ? Color::hex(HP_YELLOW) : Color::hex(BAD));
 				textR(std::to_string(part.score), true, 12, 214, py, p.ink, true);
 				py += 19;
 			}
@@ -1972,8 +2054,8 @@ namespace banana::nds
 			std::string n = monLabel(m);
 			// (a ten-letter name like Krookodile or Feraligatr is wider than its place at 12 px: a smaller size first)
 			float fs = 12;
-			while (fs > 9 && measure(n, true, fs, true) > cw - 6) fs -= 1;
-			float nw = std::min(cw - 6, measure(n, true, fs, true));
+			while (fs > 9 && measure(n, true, fs, true, grow > 0 ? cw - 6 : 0) > cw - 6) fs -= 1;
+			float nw = std::min(cw - 6, measure(n, true, fs, true, grow > 0 ? cw - 6 : 0));
 			text(n, true, fs, cx + cw / 2 - nw / 2, y + 52 + (12 - fs) / 2, p.ink, true, cw - 6);
 			if (!m.egg)
 			{
@@ -1982,7 +2064,7 @@ namespace banana::nds
 			}
 		}
 		// the next big fight and what goes wrong in it
-		float ny = y + 92, nh = 130;
+		float ny = y + 92;
 		box("bubble", 236, ny, 392, nh);
 		if (a && a->next)
 		{
@@ -2014,7 +2096,7 @@ namespace banana::nds
 			}
 		}
 		else text(tr("No big fight left in the guide"), false, 13, 250, ny + 12, p.muted);
-		y += 232;
+		y += nh + 102;
 		// catch now: what fills the gaps, reachable now
 		if (a && !a->catchNow.empty())
 		{
@@ -2244,8 +2326,8 @@ namespace banana::nds
 				const bool on = i == season;
 				if (on) box("pick", x0 + i * cw, y + 9, cw - 12, 26);
 				std::string l = tr(seasonName((uint8_t)i));
-				float lw = measure(l, true, 13, true);
-				text(l, true, 13, x0 + i * cw + (cw - 12) / 2 - lw / 2, y + 13, on ? p.onPick : p.muted, true);
+				float lw = measure(l, true, 13, true, cw - 18);
+				text(l, true, 13, x0 + i * cw + (cw - 12) / 2 - lw / 2, y + 13, on ? p.onPick : p.muted, true, cw - 18);
 				hit(x0 + i * cw - 4, y, cw, 44, [this, i] { o.pickedSeason = i; });
 			}
 			y += 52;
@@ -2489,7 +2571,7 @@ namespace banana::nds
 				}
 				text(ms.name, next, 13, lx + 22, y + 2, done ? p.muted : p.ink, true, 300);
 				if (goalWithPlace(ms) != ms.name) text(ms.place, false, 12, 360, y + 3, p.muted, true, 200);
-				if (ms.theme < NUM_TYPES) typeChip(ms.theme, 560, y);
+				if (ms.theme < NUM_TYPES) typeChip(ms.theme, std::min(560.0f, 628 - typeChip(ms.theme, 0, 0, true)), y);
 				y += 24;
 			}
 			y += 8;
@@ -2558,7 +2640,7 @@ namespace banana::nds
 		endScroll(lid, top + n * rowH + 4);
 		rail = { 192, 64, 14, 346, lid };
 		// the detail on the right
-		box("hero", 216, 58, 412, 358);
+		box(onDetail ? "best" : "hero", 216, 58, 412, 358);
 		int did = scrollId(Page::DEX, 1);
 		float y = beginScroll(did, 219, 61, 406, 352) + 9;
 		notices(Page::DEX, 230, y, 384);
@@ -2584,8 +2666,8 @@ namespace banana::nds
 				bool on = (i == 1) == o.dexShiny;
 				if (on) box("pick", x + 2 + i * hw, sy + 2, hw - 4, 22);
 				std::string l = tr(i ? "Shiny" : "Normal");
-				float lw = measure(l, true, 13, true);
-				text(l, true, 13, x + i * hw + hw / 2 - lw / 2, sy + 5, on ? p.onPick : p.muted, true);
+				float lw = measure(l, true, 13, true, hw - 10);
+				text(l, true, 13, x + i * hw + hw / 2 - lw / 2, sy + 5, on ? p.onPick : p.muted, true, hw - 10);
 				bool shiny = i == 1;
 				hit(x + i * hw, sy - 4, hw, 34, [this, shiny] { o.dexShiny = shiny; });
 			}
@@ -2890,6 +2972,15 @@ namespace banana::nds
 		std::fill(std::begin(d->warmed), std::end(d->warmed), false);
 		d->loadFonts();
 	}
+	// (CSS px on every text)
+	static float growOf(TextSize t) { return t == TextSize::LARGEST ? 4 : t == TextSize::LARGE ? 2 : 0; }
+	void Pages::setTextSize(TextSize t)
+	{
+		const float grow = growOf(t);
+		if (grow == d->grow) return;
+		d->grow = grow;
+		setLook(d->light);	// (every text made again)
+	}
 	void Pages::setCorner(int x, int y, int w, int h)
 	{
 		d->cornerX = x / d->s; d->cornerY = y / d->s; d->cornerW = w / d->s; d->cornerH = h / d->s;
@@ -2913,7 +3004,7 @@ namespace banana::nds
 	void Pages::show(Page pg)
 	{
 		if (pg >= Page::COUNT) return;
-		if (pg != cur) d->stopFling();
+		if (pg != cur) { d->stopFling(); d->onDetail = false; }
 		if (pg == Page::BATTLE && pg != cur) matchFoe = -1;	// (a battle's page opens on the moves, not the last one's matchups)
 		cur = pg;
 		d->markSeen(pg);
@@ -2934,6 +3025,8 @@ namespace banana::nds
 		d->now = nowMs;
 		float cx = x / d->s, cy = y / d->s;
 		d->down = true; d->dragging = false; d->railDrag = false;
+		const bool was = d->onDetail;	// (a finger has both sides)
+		d->onDetail = false;
 		d->downX = cx; d->downY = cy; d->lastY = cy; d->dragId = -1;
 		d->trail.assign(1, { nowMs, cy });
 		// a press on a list that is still flinging fast only stops it (as a phone's list); anywhere else, or once it has
@@ -2969,7 +3062,7 @@ namespace banana::nds
 				return Action::REDRAW;
 			}
 		}
-		return Action::NONE;
+		return was ? Action::REDRAW : Action::NONE;
 	}
 
 	Pages::Action Pages::touchMove(int x, int y, double nowMs)
@@ -3041,6 +3134,70 @@ namespace banana::nds
 		return was ? Action::REDRAW : Action::NONE;
 	}
 
+	// a push left or right: the tab beside this one, round at the ends. A page with a list and its details: into them (when
+	// there is more of them than shows) and back out first
+	bool Pages::Impl::stickTab(int dir)
+	{
+		if (game)
+		{
+			const std::vector<int> tabs = gameTabs();
+			if (tabs.empty()) return false;
+			const int n = (int)tabs.size(), at = (int)(std::find(tabs.begin(), tabs.end(), gameView) - tabs.begin());
+			gameShow(tabs[at == n ? 0 : (at + dir + n) % n]);
+			return true;
+		}
+		if (!usable()) return false;
+		if (listPage() && (dir > 0 ? !onDetail && stickScroll() : onDetail)) { onDetail = dir > 0; stopFling(); return true; }
+		const int n = (int)Page::COUNT;
+		o.show((Page)(((int)o.cur + dir + n) % n));
+		return true;
+	}
+	// up or down in a list: the next one picked, and kept in sight
+	bool Pages::Impl::stickStep(int dir)
+	{
+		const bool dex = o.cur == Page::DEX;
+		const int from = dex ? o.dexSel : o.partyIdx;
+		const int to = dex ? std::max(1, std::min(dexSize(), from + dir)) : std::max(0, std::min(std::min(6, (int)dt.live->party.size()) - 1, from + dir));
+		if (to == from) return false;
+		stopFling();
+		scrolls[scrollId(o.cur, 1)].y = 0;
+		if (!dex) { o.partyIdx = to; return true; }
+		o.dexSel = (uint16_t)to;
+		Scroll& ls = scrolls[scrollId(Page::DEX, 0)];
+		const float top = (to - 1) * DEX_ROW;
+		ls.y = std::max(0.0f, std::min(top - DEX_ROW, std::max(ls.y, top + 2 * DEX_ROW - 346)));	// (a row past it shows too)
+		return true;
+	}
+
+	Pages::Action Pages::stick(int x, int y, double nowMs)
+	{
+		if (!x && !y) { d->stickX = d->stickY = 0; d->stickAxis = 0; return Action::NONE; }
+		if (!d->stickAxis) d->stickAxis = y ? 'y' : 'x';
+		(d->stickAxis == 'y' ? x : y) = 0;
+		const bool pushed = (x && x != d->stickX) || (y && y != d->stickY);
+		const double since = nowMs - d->stickLast;
+		d->stickX = x; d->stickY = y;
+		if (pushed) d->stickSince = d->stickLast = nowMs;
+		if (d->down) return Action::NONE;	// (a finger has the page)
+		if (x) return pushed && d->stickTab(x) ? Action::REDRAW : Action::NONE;
+		if (!y || (!d->game && !d->usable())) return Action::NONE;
+		if (d->listPage() && !d->onDetail)
+		{
+			const double held = nowMs - d->stickSince;
+			if (!pushed && (held < Impl::STICK_REPEAT || since < Impl::STICK_EVERY)) return Action::NONE;
+			d->stickLast = nowMs;
+			return d->stickStep(y * (cur == Page::DEX && held > Impl::STICK_FAST ? 5 : 1)) ? Action::REDRAW : Action::NONE;
+		}
+		d->stickLast = nowMs;
+		Impl::Scroll* sc = d->stickScroll();
+		if (!sc) return Action::NONE;
+		d->stopFling();
+		const float to = std::max(0.0f, std::min(sc->max, sc->y + y * Impl::STICK_SPEED * (float)(pushed ? 16 : std::min(50.0, since))));
+		if (to == sc->y) return Action::NONE;
+		sc->y = to;
+		return Action::REDRAW;
+	}
+
 	bool Pages::update(double nowMs)
 	{
 		d->now = nowMs;
@@ -3084,6 +3241,7 @@ namespace banana::nds
 		i.frame++;
 		i.clipY0 = 0; i.clipY1 = 480;
 		i.box("screen", 0, 0, 640, 480);
+		i.grow = growOf(h.textSize);
 		if (top)
 		{
 			i.box("hero", 20, 18, 600, 118);
@@ -3095,9 +3253,10 @@ namespace banana::nds
 			for (auto& c : h.checks)
 			{
 				i.box("bubble", 20, y, 600, 92);
-				i.text(c.name, true, 18, 44, y + 18, i.p.ink);
-				i.textR(c.value, true, 16, 596, y + 19, c.ok ? i.p.accent : i.p.ink);
-				i.wrap(c.help, 14, 44, y + 42, 552, 2, i.p.muted);
+				const float up = i.grow;	// (two bigger lines under the name: from a little higher)
+				i.text(c.name, true, 18, 44, y + 18 - up, i.p.ink);
+				i.textR(c.value, true, 16, 596, y + 19 - up, c.ok ? i.p.accent : i.p.ink);
+				i.wrap(c.help, 14, 44, y + 42 - up, 552, 2, i.p.muted);
 				y += 104;
 			}
 			return;
@@ -3114,8 +3273,14 @@ namespace banana::nds
 			const float x = HI::switchX(k), y = HI::switchY(k), sw = HI::switchW(k), r = x + sw;
 			i.box("slot", x, y, sw, HI::SWITCH_H);
 			if (h.focus == k) i.outline(x, y, sw, HI::SWITCH_H, 2 * i.px(), i.p.accent);
-			i.text(w.name, true, 16, x + 14, y + 8, i.p.ink, false, sw - 136);
-			i.text(w.note, false, 12, x + 14, y + 30, i.p.muted, false, sw - 116);
+			i.text(w.name, true, 16, x + 14, y + 8, i.p.ink, false, w.value.empty() ? sw - 136 : sw / 2 - 20);
+			i.text(w.note, false, 12, x + 14, y + 30, i.p.muted, false, w.value.empty() ? sw - 116 : sw / 2 - 20);
+			if (!w.value.empty())	// (one of several: its name in place of the switch)
+			{
+				const float vw = i.measure(w.value, true, 15, false, sw / 2 - 14);
+				i.text(w.value, true, 15, r - 14 - vw, y + 16, w.on ? i.p.accent : i.p.muted, false, sw / 2 - 14);
+				continue;
+			}
 			i.box("well", r - 60, y + 14, 48, 26);
 			i.box(w.on ? "pick" : "slot", w.on ? r - 36 : r - 58, y + 16, 22, 22);
 			i.textR(w.on ? "On" : "Off", true, 15, r - 68, y + 16, w.on ? i.p.accent : i.p.muted);
@@ -3164,7 +3329,7 @@ namespace banana::nds
 		const size_t n = h.pokemon.size() + h.others.size();
 		const std::string l = !h.problem.empty() ? tr(h.problem.c_str()) : h.looking ? tr("Looking for your games") : n ? std::to_string(n) + " " + tr(n == 1 ? "game" : "games") : "";
 		i.text(l, false, 14, 24, 449, i.p.muted, true, 380);
-		i.textR(h.focus < 0 || h.focus >= (int)h.switches.size() ? "B: Back" : h.switches[h.focus].on ? "A: Turn off   B: Back" : "A: Turn on   B: Back", false, 14, 616, 449, i.p.muted);
+		i.textR(h.focus < 0 || h.focus >= (int)h.switches.size() ? "B: Back" : !h.switches[h.focus].value.empty() ? "A: Change   B: Back" : h.switches[h.focus].on ? "A: Turn off   B: Back" : "A: Turn on   B: Back", false, 14, 616, 449, i.p.muted);
 	}
 	int Pages::season() const
 	{

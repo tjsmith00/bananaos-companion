@@ -58,8 +58,20 @@ namespace banana
 
 	void Input::open(const std::string& bottomTouch, int panelW, int panelH)
 	{
-		close();
 		pw = panelW; ph = panelH;
+		stickOnly = false;
+		openDevices(bottomTouch);
+	}
+
+	void Input::openStick()
+	{
+		stickOnly = true;
+		openDevices("");
+	}
+
+	void Input::openDevices(const std::string& bottomTouch)
+	{
+		close();
 		watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
 		if (watch >= 0) inotify_add_watch(watch, "/dev/input", IN_CREATE | IN_DELETE | IN_ATTRIB);
 		DIR* d = opendir("/dev/input");
@@ -79,6 +91,7 @@ namespace banana
 			// graphics tablet: BTN_LEFT on ABS_X/Y, and not a pad's stick)
 			bool mt = testBit(abs, ABS_MT_POSITION_X) && testBit(abs, ABS_MT_POSITION_Y);
 			bool st = !mt && testBit(abs, ABS_X) && testBit(abs, ABS_Y) && (testBit(keys, BTN_TOUCH) || (testBit(keys, BTN_LEFT) && !testBit(keys, BTN_SOUTH)));
+			if (stickOnly && (mt || st)) { ::close(fd); continue; }
 			if (mt || st)
 			{
 				dv.touch = true;
@@ -112,15 +125,16 @@ namespace banana
 						dv.stickMid[a] = (ai.minimum + ai.maximum) / 2;
 						dv.stickHalf[a] = std::max(1, (ai.maximum - ai.minimum) / 2);
 					}
+				if (stickOnly && !dv.stick) { ::close(fd); continue; }
 				// only what read() looks at reaches us: the buttons, the d-pad hat and the left stick. The RG DS Plus's
 				// right stick (ABS_RX/RY) jitters at rest, ~110 events a second, each a wake of the idle menu for
 				// nothing; the kernel drops a report left empty, so no wake (no EVIOCSMASK, an old kernel: all, as before)
-				unsigned long types = (1ul << EV_SYN) | (1ul << EV_KEY) | (1ul << EV_ABS);
+				unsigned long types = (1ul << EV_SYN) | (stickOnly ? 0 : 1ul << EV_KEY) | (1ul << EV_ABS);
 				input_mask tm = { 0, sizeof types, (uint64_t)(uintptr_t)&types };
 				ioctl(fd, EVIOCSMASK, &tm);
 				unsigned long want[ABS_MAX / (8 * sizeof(long)) + 1] = {};
 				auto set = [&](int c) { want[c / (8 * sizeof(long))] |= 1ul << (c % (8 * sizeof(long))); };
-				set(ABS_HAT0X); set(ABS_HAT0Y);
+				if (!stickOnly) { set(ABS_HAT0X); set(ABS_HAT0Y); }
 				if (dv.stick) { set(ABS_X); set(ABS_Y); }
 				input_mask am = { EV_ABS, sizeof want, (uint64_t)(uintptr_t)want };
 				ioctl(fd, EVIOCSMASK, &am);
@@ -157,8 +171,7 @@ namespace banana
 		if (fd == watch)
 		{
 			char buf[4096];
-			while (::read(fd, buf, sizeof buf) > 0) {}
-			rescan = true;
+			while (::read(fd, buf, sizeof buf) > 0) rescan = true;
 			return;
 		}
 		Dev* dv = nullptr;
@@ -199,6 +212,7 @@ namespace banana
 					}
 					continue;
 				}
+				if (stickOnly && (e.type != EV_ABS || (e.code != ABS_X && e.code != ABS_Y))) continue;	// (an old kernel sends all)
 				if (e.type == EV_KEY && e.value != 2)
 				{
 					Key k = mapKey(e.code);

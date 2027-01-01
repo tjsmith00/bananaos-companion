@@ -76,7 +76,7 @@ int main(int argc, char** argv)
 		gcomp::Engine e;
 		e.openDef(d);
 		nds::Pages pages(&be, 1, 640, 480, assets, light);
-		pages.setBackLabel("Menu");
+		pages.setBackLabel("Close");
 		pages.setGame(&e);
 		pages.render();		// (nothing answered yet)
 		CHECK(colours(be, 0, 56) > 3 && colours(be, 420, 480) > 3, "%s: a header and tabs before the game answers", file.c_str());
@@ -112,7 +112,7 @@ int main(int argc, char** argv)
 		std::string why;
 		e.openDef(gcomp::loadDef(games + "/golden-sun.json", &why));
 		nds::Pages pages(&b2, 1, W, W * 3 / 4, assets, W != 640);
-		pages.setBackLabel("Menu");
+		pages.setBackLabel("Close");
 		pages.setGame(&e);
 		pages.opened(1);
 		pages.render();
@@ -127,11 +127,28 @@ int main(int argc, char** argv)
 			pages.render();
 			shot(b2, out + "/games-" + sz + "-" + gcomp::pageIdName(i) + ".ppm");
 		}
-		// taps: a tab, a list's row and back out of it, Menu
+		// taps: a tab, a list's row and back out of it, Close
 		auto tap = [&](float x, float y) { pages.touchDown((int)(x * s), (int)(y * s), 10); const auto a = pages.touchUp((int)(x * s), (int)(y * s), 60); pages.render(); return a; };
 		tap(40, 448);
 		CHECK(pages.gamePage() == gcomp::P_STATUS, "the first tab: %d", pages.gamePage());
-		CHECK(tap(600, 28) == nds::Pages::Action::CLOSE, "Menu");
+		// the left stick: the tabs the game has, and round at the ends
+		auto push = [&](int x) { pages.stick(x, 0, 100); pages.render(); pages.stick(0, 0, 110); };
+		push(1);
+		CHECK(pages.gamePage() == gcomp::P_DETAIL, "right: the next tab (%d)", pages.gamePage());
+		push(-1); push(-1);
+		CHECK(pages.gamePage() == gcomp::P_PROGRESS, "left past the first: the last (%d)", pages.gamePage());
+		// the bigger font sizes
+		for (const auto z : { nds::TextSize::LARGE, nds::TextSize::LARGEST })
+		{
+			pages.setTextSize(z);
+			for (int i = 0; i < gcomp::NUM_PAGES; i++)
+			{
+				pages.showGamePage(i);
+				pages.render();
+				shot(b2, out + "/games-" + sz + (z == nds::TextSize::LARGE ? "-large-" : "-largest-") + gcomp::pageIdName(i) + ".ppm");
+			}
+		}
+		CHECK(tap(600, 28) == nds::Pages::Action::CLOSE, "Close");
 	}
 	// ---- a fight shows its page and leaves it ----
 	if (part == 0)
