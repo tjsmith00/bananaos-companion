@@ -2,35 +2,19 @@
 // built from pokeemerald-expansion (src/gba/expansion.cpp), whose item ids are their own: the player's own Emerald's
 // names with Gen III's ids in Gen IV's numbering (gen3items.inc), and the Gen IV items the DS companion's logic knows
 // by number (logic.cpp's I_ ids: balls, Plates, held items). No names are written out: a hash and the number only.
-//   make tests/gba-expitems-gen && tests/gba-expitems-gen <Emerald.gba> > src/gba/expitems.inc
+//   make build/tests/gba-expitems-gen && build/tests/gba-expitems-gen <Emerald.gba> > src/gba/expitems.inc
 #include "gba/gen3rom.h"
+#include "item-names.h"
 #include "pokemon.h"
-#include <cctype>
-#include <cstdio>
-#include <fstream>
-#include <iterator>
+#include "test.h"
 #include <map>
 
 using namespace banana;
 
-static std::string norm(const std::string& s)
-{
-	std::string o;
-	for (size_t i = 0; i < s.size(); i++)
-	{
-		unsigned char c = (unsigned char)s[i];
-		if (c == 0xc3 && i + 1 < s.size() && ((unsigned char)s[i + 1] == 0xa9 || (unsigned char)s[i + 1] == 0x89)) { o += 'e'; i++; continue; }
-		if (isalnum(c)) o += (char)tolower(c);
-	}
-	return o;
-}
-static uint32_t fnv(const std::string& s) { uint32_t h = 2166136261u; for (unsigned char c : s) { h ^= c; h *= 16777619u; } return h; }
-
 int main(int argc, char** argv)
 {
 	if (argc < 2) { fprintf(stderr, "usage: %s <Emerald.gba>\n", argv[0]); return 2; }
-	std::ifstream f(argv[1], std::ios::binary);
-	std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	const std::vector<uint8_t> b = readFile(argv[1]);
 	pkmn::RomTables t = pkmn::findTables(b.data(), b.size(), pkmn::detectGame(b.data(), b.size()));
 	if (t.items.size() < 300) { fprintf(stderr, "no items in %s\n", argv[1]); return 1; }
 	std::map<uint32_t, uint16_t> out;
