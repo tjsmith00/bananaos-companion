@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Validate game companion defs against SCHEMA.md (schema 1; schema 2 = any system by its systems/<id>.json map).
+"""Validate the game files (docs/GAMES.md: schema 1; schema 2 = any system by its games/systems/<id>.json map).
 
-  python3 validate.py              every definition the image ships (system/rootfs/usr/share/banana/companions/*.json)
-  python3 validate.py a.json ...   those files
-  -q                               only failures and the summary
-  --json                           one JSON line per file (for scripts)
+  python3 games-validate.py              every games/*.json
+  python3 games-validate.py a.json ...   those files
+  -q                                     only failures and the summary
+  --json                                 one JSON line per file (for scripts)
 
 Exit status 0 when every file is valid. Warnings never fail a file.
 The companion idea is PokeDaisy's (Lidor Itzhari).

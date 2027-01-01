@@ -66,10 +66,9 @@ GBA Pokémon games use the DS pages: a change in `src/nds/pages.cpp`, `logic.cpp
 - **`quality` in a game file or guide is a claim.** `live-verified` is only for what was seen in a running game.
 - **Text on a page is looked up in `lang/*.tsv` by its English words.** Changing the English loses its translations.
 
-`docs/GAMES.md` and `docs/GUIDES.md` have the data formats. They came from BananaOS and still name its paths and settings:
-`tools/companions/validate.py` is `tools/games-validate.py` here, `ui/src` is `src`, `ui/tests` is `tests`, and
-`/usr/share/banana/companions` is `games` and `guides`. Comments that name `docs/superpowers` or `COMPANION-SPEC.md` mean
-files that aren't in this repo.
+`docs/GAMES.md` and `docs/GUIDES.md` have the data formats, and how to add a game. The code came from BananaOS, and some of
+its comments still name files that aren't in this repo: `ui/src` is `src` here, `/usr/share/banana/companions` is `games`
+and `guides`, and `docs/superpowers`, `docs/COMPANIONS.md` and `COMPANION-SPEC.md` are BananaOS's.
 
 ## Style
 
