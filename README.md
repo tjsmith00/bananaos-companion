@@ -38,12 +38,13 @@ handheld and start a game it knows; what it says is in `/data/banana/logs/compan
 
 ## A release
 
-Raise `VERSION` and merge it, then tag that commit `v<version>` and push the tag. GitHub tests it, builds the zip and
-makes a draft release with it (`.github/workflows/build.yml`): write its notes and publish it. The Store follows the
-releases by itself once its catalog has the app; `store/entry.json` is the entry to propose, with `store/icon.png`
-(drawn by `tools/icon.py`), `store/screen.png` and `store/screen-top.png` (the app's own page, its bottom and top
-screen: `companion --home-picture <out> 640x480`, at half size). Its `requires` is 0.8.2, the BananaOS companion apps
-are meant for: if they come in a later one, put that one's version there.
+Work goes into `dev`, by pull requests. For a release, raise `VERSION` in `dev` and merge `dev` into `main`: GitHub
+tests it, builds the zip and makes a draft release with it (`.github/workflows/build.yml`). Write its notes and publish
+it; that makes the tag `v<version>`. The Store follows the releases by itself once its catalog has the app;
+`store/entry.json` is the entry to propose, with `store/icon.png` (drawn by `tools/icon.py`), `store/screen.png` and
+`store/screen-top.png` (the app's own page, its bottom and top screen: `companion --home-picture <out> 640x480`, at half
+size). Its `requires` is 0.8.2, the BananaOS companion apps are meant for: if they come in a later one, put that one's
+version there.
 
 ## Where things are
 

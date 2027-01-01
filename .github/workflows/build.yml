@@ -1,11 +1,11 @@
 # Tests the app and builds the handhelds' zip, for each pull request and by hand (the zip is with the run).
-# A tag v<version> also gets a draft release with that zip: write its notes, then publish it.
+# Work goes into dev. Merging dev into main also makes a draft release with the zip: write its notes, then publish it.
 name: Build
 
 on:
   pull_request:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -21,11 +21,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: The tag is the version
-        if: github.ref_type == 'tag'
+      - name: The version is a new one
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
         run: |
-          if [ "$GITHUB_REF_NAME" != "v$(cat VERSION)" ]; then
-            echo "::error::The tag is $GITHUB_REF_NAME, but VERSION says $(cat VERSION)"
+          version=$(cat VERSION)
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [ -n "$tag" ]; then
+            echo "::error::$version is released already: raise VERSION in dev before merging it into main"
             exit 1
           fi
 
@@ -59,28 +61,27 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    concurrency: release
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package
+          path: dist
 
       - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "::notice::$GITHUB_REF_NAME has a release already: it is left as it is"
-            exit 0
-          fi
-          version=${GITHUB_REF_NAME#v}
-          zip=bananaos-companion-$version.zip
-          sum=$(sha256sum "$zip" | cut -d' ' -f1)
-          gh release create "$GITHUB_REF_NAME" "$zip" --verify-tag --draft \
-            --title "BananaOS Companion $version" --generate-notes --notes "sha256: \`$sum\`"
+          version=$(cat VERSION)
+          sh tools/draft-release.sh "$version" "$GITHUB_SHA" "dist/bananaos-companion-$version.zip"
