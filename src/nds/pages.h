@@ -5,9 +5,10 @@
 // screen of an off-screen rnds::Backend at the bottom panel's size (the overlay owns it: a banana::SoftBackend, whose
 // pixels go into the shared image BananaDS shows instead of the game's bottom screen).
 //
-// Touch only: the game keeps every button while the companion is open, so tabs, rows, scrolling (drag), the
-// Normal/Shiny switch and Back to game are taps and drags. Back to game covers the corner where BananaDS draws the
-// icon, so the same spot opens and closes.
+// Made for touch: the game keeps every button while the companion is open, so tabs, rows, scrolling (drag), the
+// Normal/Shiny switch and Back to game are taps and drags. (stick(): the left stick for the tabs, lists and scrolling, when
+// the player turned that on.) Back to game covers the corner where BananaDS draws the icon, so the same spot opens and
+// closes.
 //
 // Layout in CSS px of a 640x480 screen, scaled to the panel (x1.6 on the RG DS Plus), as the rest of banana-ui.
 // Everything of the games (names, sprites, text) comes from RomData/Live, read from the player's own ROM and RAM.
@@ -40,6 +41,9 @@ namespace banana::nds
 		std::vector<std::string> seenNotices;	// notice ids the player has already seen (no count on the tabs for them)
 	};
 
+	// the player's font size on every page (the app's own setting)
+	enum class TextSize : uint8_t { NORMAL, LARGE, LARGEST, COUNT };
+
 	// the app's own screen (its tile on the Apps shelf: app/home.cpp), drawn in the pages' look
 	struct HomeInfo
 	{
@@ -47,20 +51,22 @@ namespace banana::nds
 		struct Check { std::string name, value, help; bool ok = false; };
 		std::vector<Check> checks;		// the top screen: what has to be on, and whether it is
 		struct Game { std::string name; bool ds = false; };
-		struct Switch { std::string name, note; bool on = false; };
-		std::vector<Switch> switches;	// the bottom one: the switches, two in a row, the third the width of both
+		struct Switch { std::string name, note; bool on = false; std::string value; };	// value: of more than on and off, the one it is
+		std::vector<Switch> switches;	// the bottom one: the switches, in rows of two, one and two
+		TextSize textSize = TextSize::NORMAL;
 		int focus = 0;					// the one A turns (-1: the buttons are on the list)
 		std::string problem;			// (a switch that couldn't be kept)
 		std::vector<Game> pokemon, others;	// under them the games on the card it knows
 		bool pokemonOn = true, othersOn = true;	// (whether it starts with them: quieter when not)
 		bool looking = false;			// (still going through them)
 		float scroll = 0;				// CSS px
-		static constexpr float ROW = 42, HEAD = 34, SWITCH_Y = 58, SWITCH_W = 296, SWITCH_H = 54, SWITCH_STEP = 62, LIST_Y = 188, LIST_H = 246;
+		static constexpr float ROW = 42, HEAD = 34, SWITCH_Y = 58, SWITCH_H = 54, SWITCH_STEP = 62, LIST_Y = 250, LIST_H = 184;
 		float listH() const { return (pokemon.empty() ? 0 : HEAD + pokemon.size() * ROW) + (others.empty() ? 0 : HEAD + others.size() * ROW); }
 		float scrollMax() const { return std::max(0.0f, listH() - LIST_H); }
-		static float switchW(int i) { return i == 2 ? 600.0f : SWITCH_W; }
-		static float switchX(int i) { return i % 2 ? 324.0f : 20.0f; }
-		static float switchY(int i) { return SWITCH_Y + (i / 2) * SWITCH_STEP; }
+		static float switchW(int i) { return i == 2 ? 600.0f : i < 2 ? 296.0f : i == 3 ? 236.0f : 356.0f; }
+		static float switchX(int i) { return i == 1 ? 324.0f : i == 4 ? 264.0f : 20.0f; }
+		static int switchRow(int i) { return i < 2 ? 0 : i == 2 ? 1 : 2; }
+		static float switchY(int i) { return SWITCH_Y + switchRow(i) * SWITCH_STEP; }
 		int switchAt(float x, float y) const	// -1 none
 		{
 			for (int i = 0; i < (int)switches.size(); i++)
@@ -95,12 +101,13 @@ namespace banana::nds
 		// its showing finds its texts and pictures ready; false when all are (or there is no save to draw yet). For idle
 		// moments
 		bool warmNext();
+		void setTextSize(TextSize t);	// (NORMAL unless set)
 		void setLook(bool light);		// the theme changed (the host has applied it): everything drawn anew
 		// the icon's rectangle on the bottom panel (device px): Back to game covers it. Default: the bottom-right
 		// 48x48 CSS px
 		void setCorner(int x, int y, int w, int h);
 		// the corner button's label: "" Back to game (the DS: the game's bottom screen again), else this (the GBA game
-		// panel's "Menu": its tiles)
+		// panel's "Close": its tiles again)
 		void setBackLabel(const std::string& label) { backLabel = label; }
 
 		// the companion opened: lands on the page an unseen notice is for, else Battle in a battle, else where it was
@@ -114,6 +121,9 @@ namespace banana::nds
 		Action touchDown(int x, int y, double nowMs);
 		Action touchMove(int x, int y, double nowMs);
 		Action touchUp(int x, int y, double nowMs);
+		// the left stick, which way it is held (-1, 0, 1 each), at every turn of the loop while it is: left and right the
+		// tabs (and a list's details), up and down through a list or to scroll. Nothing closes or is tapped by it
+		Action stick(int x, int y, double nowMs);
 
 		// animation: true when something moved since the last render; nextWake: ms until it next will (-1 never)
 		bool update(double nowMs);

@@ -23,8 +23,18 @@ To try it on a BananaOS that has them, unpack the zip of the
 - **GBA games:** the pages are on the second screen.
 - **DS games (in BananaDS):** tap the icon in the corner of the bottom screen to open them.
 
-The app's own tile, on the Apps shelf, has switches for Pokémon games, other games and challenge mode, and lists the
-games on your card that it knows. If something goes wrong, look in `/data/banana/logs/companion-app.log`.
+Beside a GBA game, **Close** shows the game's own menu there, and the icon in the corner brings the pages back. In a DS
+game, **Back to game** closes them.
+
+The app's own tile, on the Apps shelf, lists the games on your card that it knows, and has the settings:
+
+- **Pokémon games**, **Other games** and **Challenge mode:** on or off.
+- **Font size:** Normal, Large or Extra large, on every page. Text with no room for it stays smaller.
+- **Left stick:** off at first. When on, left and right change the page, and up and down scroll it. In the Party and Dex
+  lists, up and down pick, right goes into the details and left comes back. The game gets the stick too, so it also moves
+  there in games that use it.
+
+If something goes wrong, look in `/data/banana/logs/companion-app.log`.
 
 ## Games
 

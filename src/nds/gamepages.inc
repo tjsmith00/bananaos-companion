@@ -246,15 +246,23 @@ void Pages::Impl::gamePage()
 	endScroll(id, y + 6);
 }
 
-void Pages::Impl::gameDock()
+// the pages the game has (Battle only in a fight, when the game can tell)
+std::vector<int> Pages::Impl::gameTabs() const
 {
-	// the pages the game has (Battle only in a fight, when the game can tell), then Menu in the corner
 	const gcomp::Def& d = *game->game();
-	const float end = backTop() ? 628 : backArea().x0 - 8;
-	box("dock", 12, 424, end - 12, 48);
 	std::vector<int> show;
 	for (int i = 0; i < gcomp::NUM_PAGES; i++)
 		if (d.pages[i].present && (i != gcomp::P_BATTLE || !d.pages[i].when.set || game->pageOn(i))) show.push_back(i);
+	return show;
+}
+
+void Pages::Impl::gameDock()
+{
+	// the game's pages, then Close in the corner
+	const gcomp::Def& d = *game->game();
+	const float end = backTop() ? 628 : backArea().x0 - 8;
+	box("dock", 12, 424, end - 12, 48);
+	const std::vector<int> show = gameTabs();
 	static const char* const GENERIC[gcomp::NUM_PAGES] = { "Status", "Detail", "Battle", "Map", "Bag", "Collect", "Progress" };
 	const float cell = (end - 24) / std::max<size_t>(1, show.size()), size = show.size() > 6 ? 13 : 14;
 	for (size_t n = 0; n < show.size(); n++)
@@ -267,7 +275,7 @@ void Pages::Impl::gameDock()
 		std::string l = pg.tab.empty() ? pg.title : pg.tab;
 		if (pg.tab.empty() && measure(l, true, size) > cell - 8) l = GENERIC[i];
 		if (on) box("tab", tx + 1, 430, cell - 2, 36);
-		const float lw = std::min(cell - 6, measure(l, true, size));
+		const float lw = measure(l, true, size, false, cell - 6);
 		text(l, true, size, tx + cell / 2 - lw / 2, 439, on ? p.onPick : dim ? p.line : p.ink, false, cell - 6);
 		hit(tx, 424, cell, 52, [this, i] { gameShow(i); });
 	}

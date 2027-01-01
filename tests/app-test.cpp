@@ -3,6 +3,7 @@
 //   app-test <companion> <folder with pokemon-test's poke.gba and poke-party.txt>
 #include "bcomp.h"
 #include "bovl.h"
+#include "input.h"
 #include "nds-romgen.h"
 #include "test.h"
 #include <csignal>
@@ -163,6 +164,18 @@ struct Game
 	std::string said() const { return readText(log); }
 };
 
+// the left stick's reader: with nothing new in /dev/input nothing is due (it was, at every turn: the pad was opened anew
+// each time, and a stick held down forgotten)
+static void testStickReader()
+{
+	banana::Input in;
+	in.openStick();
+	int fd[16];
+	const int n = in.fds(fd, 16);
+	for (int i = 0; i < n; i++) in.read(fd[i], [](const banana::InputEvent&) {});
+	CHECK(!in.rescanDue(), "a quiet /dev/input");
+}
+
 static void testWhichGames()
 {
 	CHECK(takes("gba", EMERALD), "a made-up Emerald");
@@ -199,6 +212,20 @@ static void testSwitches()
 	keep("games = off\npokemon = off\nchallenge = on\n");
 	CHECK(taken(false, false), "both off: BananaOS's own companions have the games");
 	CHECK(shell("BANANA_DATA='" + d + "' sh '" + d + "/remove.sh'") && taken(true, true), "removed and installed again: on");
+	// its font size and the left stick, on its own screen: kept there too, and told apart (another word: the normal size)
+	auto screen = [&](const char* t)
+	{
+		keep(t);
+		const int st = run({ "--home-picture", DIR + "/app-size", "640x480" }, { { "BANANA_ROMS", "/nowhere" }, { "BANANA_DATA", DIR + "/app-home" },
+			{ "COMPANION_DIR", d } }, "/dev/null");
+		CHECK(st == 0, "its screen drawn with \"%s\"", t);
+		return readText(DIR + "/app-size-bot.ppm");
+	};
+	CHECK(shell("ln -s \"$PWD/assets\" '" + d + "/assets'"), "its fonts");
+	const std::string normal = screen(""), large = screen("font = large\n"), largest = screen("font = largest\n"), stick = screen("stick = on\n");
+	CHECK(!normal.empty() && normal != large && large != largest && normal != largest, "three font sizes");
+	CHECK(screen("font = normal\nstick = off\n") == normal && screen("font = huge\n") == normal, "the normal one, and the stick off, when nothing else is kept");
+	CHECK(stick != normal, "the stick's switch");
 }
 
 // its tile's screen: the games on the card it knows, folders in it too, and nothing else's
@@ -262,10 +289,10 @@ static void testPokemonGame(int w)
 		if (m != mem.end()) memcpy(to, m->second.data(), std::min(m->second.size(), n));
 	}, 2000);
 	CHECK(answered >= 3, "asks for the memory about four times a second: %d", answered);
-	// the pages' own Menu: asks to be closed
+	// the pages' own Close: asks to be closed
 	g.tap(600 * w / 640, 28 * w / 640);
 	uint32_t want = 9;
-	CHECK(g.until([&] { return bovl_take_request(g.o, &want) != 0; }, 1000) && want == 0, "Menu asks to close");
+	CHECK(g.until([&] { return bovl_take_request(g.o, &want) != 0; }, 1000) && want == 0, "Close asks to close");
 	bovl_set_open(g.o, 0);
 	usleep(50000);
 	bovl_set_open(g.o, 1);
@@ -312,6 +339,7 @@ int main(int argc, char** argv)
 	if (argc < 3) { fprintf(stderr, "FAIL usage: app-test <companion> <folder with poke.gba>\n"); return 2; }
 	APP = argv[1]; DIR = argv[2];
 	makeGames();
+	testStickReader();
 	testWhichGames();
 	testSwitches();
 	testHomeScreen();

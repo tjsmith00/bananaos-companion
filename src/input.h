@@ -31,6 +31,8 @@ namespace banana
 		~Input() { close(); }
 		// bottomTouch: a fragment of the bottom touchscreen's device path ("fe5e0000.i2c")
 		void open(const std::string& bottomTouch, int panelW, int panelH);
+		// the pads' left sticks alone, as LEFT, RIGHT, UP and DOWN (beside a game: the buttons and the touch are its own)
+		void openStick();
 		void close();
 		// a device came or went in /dev/input (watched with inotify): open() again to take it
 		bool rescanDue() { bool r = rescan; rescan = false; return r; }
@@ -55,7 +57,9 @@ namespace banana
 			bool stick = false;
 			int stickMid[2] = { 0, 0 }, stickHalf[2] = { 1, 1 }, stickDir[2] = { 0, 0 };
 		};
+		void openDevices(const std::string& bottomTouch);
 		std::vector<Dev> devs;
+		bool stickOnly = false;
 		int pw = 640, ph = 480;
 		int watch = -1;
 		bool rescan = false;
