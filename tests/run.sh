@@ -17,6 +17,7 @@ run complink $T/complink-test
 run soft-base $T/soft-base-test
 # the other games: their files, the engine that reads them, and every page of every one drawn (in four parts)
 run games-files python3 -I tools/games-validate.py -q
+run games-list python3 -I tools/games-list.py --check
 run gamecomp $T/gamecomp-test "$OUT" "$PWD/tests/games" "$PWD/games"
 for i in 0 1 2 3; do run games-$i $T/games-test "$OUT" assets/rnds tests/themes games $i 4; done
 # GBA
