@@ -1,19 +1,13 @@
-// the DS Pokémon companion's RAM reader (nds/ram.h) on synthetic RAM: Pokémon made with the games' own encryption,
-// placed where each game keeps them, read through the same request/answer sets as on the handheld. With a folder
-// argument it also reads the RAM snapshots recorded on the handhelds (~/nds-companion/ram-kit/out: the owner's games,
-// never in git) and checks the values seen on the panels.
+// The DS Pokémon companion's RAM reader (nds/ram.h) on synthetic RAM: Pokémon made with the games' own encryption,
+// placed where each game keeps them, read through the same request/answer sets as on the handheld. With a folder (or
+// NDS_RAM_DUMPS) it also reads the RAM snapshots recorded on the handhelds (the owner's games, never in git) and checks
+// the values seen on the panels.
+//   nds-ram-test [dumps-dir]
 #include "nds/ram.h"
-#include <cstdio>
+#include "test.h"
 #include <cstring>
-#include <string>
-#include <vector>
 
 using namespace banana::nds;
-static int fails;
-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
-
-static void p16(uint8_t* p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
-static void p32(uint8_t* p, uint32_t v) { p16(p, (uint16_t)v); p16(p + 2, (uint16_t)(v >> 16)); }
 
 // a main-RAM image (0x02000000, 4 MB) that answers RamReader's sets as BananaDS's export would
 struct Ram
@@ -31,11 +25,15 @@ struct Ram
 		return out;
 	}
 };
+// one set asked for and answered: whether it gave a new Live
+static bool step(RamReader& rr, Ram& ram, double now) { return rr.deliver(ram.answer(rr.wants()), now, 1762000000); }
+// so many, four a second
+static void go(RamReader& rr, Ram& ram, double& now, int sets) { for (int i = 0; i < sets; i++, now += 250) step(rr, ram, now); }
 // run sets until one is used (the first ones find the pointers)
 static bool settle(RamReader& rr, Ram& ram, int sets = 4)
 {
 	for (int i = 0; i < sets; i++)
-		if (rr.deliver(ram.answer(rr.wants()), i * 250.0, 1762000000)) return true;
+		if (step(rr, ram, i * 250.0)) return true;
 	return false;
 }
 
@@ -44,29 +42,51 @@ static void makeMon(Gen g, uint8_t* plain, size_t n, uint32_t pid, uint16_t spec
 	uint16_t sid, uint16_t move0)
 {
 	memset(plain, 0, n);
-	p32(plain, pid);
-	p16(plain + 0x08, species);
-	p16(plain + 0x0C, tid);
-	p16(plain + 0x0E, sid);
-	p32(plain + 0x10, 1000);
+	put32(plain, pid);
+	put16(plain + 0x08, species);
+	put16(plain + 0x0C, tid);
+	put16(plain + 0x0E, sid);
+	put32(plain + 0x10, 1000);
 	plain[0x14] = 70;
 	plain[0x15] = 65;
 	plain[0x18] = 4;	// HP EVs
-	p16(plain + 0x28, move0);
+	put16(plain + 0x28, move0);
 	plain[0x30] = 35;
-	p32(plain + 0x38, 31u | 30u << 5 | 29u << 10 | 28u << 15 | 27u << 20 | 26u << 25);
+	put32(plain + 0x38, 31u | 30u << 5 | 29u << 10 | 28u << 15 | 27u << 20 | 26u << 25);
 	plain[0x40] = 1 << 1;	// female
 	if (g == Gen::V) plain[0x41] = 7;	// Relaxed
-	for (int i = 0; i < 11; i++) p16(plain + 0x48 + 2 * i, 0xFFFF);
-	if (g == Gen::IV) { p16(plain + 0x48, 0x012B); p16(plain + 0x4A, 0x012C); }	// "AB"
-	else { p16(plain + 0x48, 'A'); p16(plain + 0x4A, 'b'); }
+	for (int i = 0; i < 11; i++) put16(plain + 0x48 + 2 * i, 0xFFFF);
+	if (g == Gen::IV) { put16(plain + 0x48, 0x012B); put16(plain + 0x4A, 0x012C); }	// "AB"
+	else { put16(plain + 0x48, 'A'); put16(plain + 0x4A, 'b'); }
 	if (n > 136)
 	{
 		plain[0x8C] = level;
-		p16(plain + 0x8E, 20);
-		p16(plain + 0x90, 25);
-		for (int i = 0; i < 5; i++) p16(plain + 0x92 + 2 * i, (uint16_t)(10 + i));
+		put16(plain + 0x8E, 20);
+		put16(plain + 0x90, 25);
+		for (int i = 0; i < 5; i++) put16(plain + 0x92 + 2 * i, (uint16_t)(10 + i));
 	}
+}
+
+// the cipher itself, as it is documented (Bulbapedia, "Pokémon data structure (Generation IV)"), and not by what the
+// reader undoes of its own: each word is XORed with a random number's high half, from the checksum on or the personality
+static void testCipher()
+{
+	uint8_t plain[236], enc[236];
+	makeMon(Gen::IV, plain, 236, 0x1111, 25, 12, 1234, 5678, 33);	// (this personality keeps the blocks in their order)
+	encryptMon(plain, 236, enc);
+	auto word = [](const uint8_t* p) { return p[0] | p[1] << 8; };
+	uint32_t sum = 0;
+	for (int at = 8; at < 136; at += 2) sum += (uint32_t)word(plain + at);
+	EQ(word(enc + 6), sum & 0xffff);
+	int wrong = 0;
+	uint32_t x = sum & 0xffff;
+	for (int at = 8; at < 236; at += 2)
+	{
+		if (at == 136) x = 0x1111;
+		x = x * 0x41C64E6Du + 0x6073u;
+		wrong += word(enc + at) != (word(plain + at) ^ (int)(x >> 16));
+	}
+	EQ(wrong, 0);
 }
 
 static void testCrypto()
@@ -99,12 +119,17 @@ static void testCrypto()
 	makeMon(Gen::IV, plain, 236, 0x1111, 1, 5, 1, 2, 33);
 	uint16_t s = 0;
 	for (int i = 0; i < 64; i++) s = (uint16_t)(s + (plain[8 + 2 * i] | plain[9 + 2 * i] << 8));
-	p16(plain + 6, s);
-	p16(plain + 4, 3);
+	put16(plain + 6, s);
+	put16(plain + 4, 3);
 	// (stored shuffled: shuffle by hand through encrypt with the flags then undo the cipher: simplest is a pid whose
 	// order is ABCD: (pid >> 13) & 31 == 0)
 	CHECK(decryptMon(plain, 236, back));
 	CHECK(back[8] == 1);
+}
+
+// the clock's and the types' numbers, as each generation has them
+static void testNumbers()
+{
 	CHECK(timeOfDay(3) == TimeOfDay::NIGHT && timeOfDay(4) == TimeOfDay::MORNING && timeOfDay(10) == TimeOfDay::DAY &&
 		timeOfDay(19) == TimeOfDay::DAY && timeOfDay(20) == TimeOfDay::NIGHT);
 	CHECK(season(1) == 0 && season(2) == 1 && season(4) == 3 && season(5) == 0 && season(12) == 3);
@@ -118,42 +143,79 @@ static Game game(GameId id, Gen g)
 	Game x; x.id = id; x.gen = g; x.code = CODES[(int)id]; return x;
 }
 
-// Platinum: SaveData* at 0x02101D40, body 0x14 past it
-static void testPlatinum()
+// a Platinum save at S (body S + 0x14): a named trainer, two Pokémon; the pointer at P (0: none)
+static void ptSave(Ram& ram, uint32_t S, uint32_t P)
 {
-	Ram ram;
-	const uint32_t S = 0x0227E118, B = S + 0x14;
-	p32(ram.at(0x02101D40), S);
-	p32(ram.at(B + 0x98), 6);
-	p32(ram.at(B + 0x9C), 2);
+	const uint32_t B = S + 0x14;
+	if (P) put32(ram.at(P), S);
+	put32(ram.at(B + 0x98), 6);
+	put32(ram.at(B + 0x9C), 2);
 	uint8_t plain[236];
 	makeMon(Gen::IV, plain, 236, 0x9F5452B2, 396, 2, 34691, 38453, 33);
 	encryptMon(plain, 236, ram.at(B + 0xA0));
 	makeMon(Gen::IV, plain, 236, 0x01020304, 387, 9, 34691, 38453, 75);
 	encryptMon(plain, 236, ram.at(B + 0xA0 + 236));
-	p16(ram.at(B + 0x68), 0x0134); p16(ram.at(B + 0x6A), 0xFFFF);	// "J"
-	p16(ram.at(B + 0x78), 34691); p16(ram.at(B + 0x7A), 38453);
-	p32(ram.at(B + 0x7C), 100);
+	put16(ram.at(B + 0x68), 0x0134); put16(ram.at(B + 0x6A), 0xFFFF);	// "J"
+	put16(ram.at(B + 0x78), 34691); put16(ram.at(B + 0x7A), 38453);
+	put32(ram.at(B + 0x7C), 100);
+	put32(ram.at(B + 0x1280), 420);
+	put16(ram.at(0x0224A55A), 0x2800);		// (not in a battle)
+}
+// a Black 2 save at M (its image M + 0x920): a named trainer with a Krookodile; the pointer at P (0: none)
+static void b2Save(Ram& ram, uint32_t M, uint32_t P)
+{
+	const uint32_t V = M + 0x920;
+	if (P) put32(ram.at(P), M);
+	ram.at(V + 0x18E04)[0] = 1;
+	uint8_t plain[236];
+	makeMon(Gen::V, plain, 220, 0x698B86B2, 553, 49, 33054, 28192, 44);
+	encryptMon(plain, 220, ram.at(V + 0x18E08));
+	const char16_t* name = u"Joar";
+	for (int i = 0; i < 4; i++) put16(ram.at(V + 0x19404 + 2 * i), name[i]);
+	put16(ram.at(V + 0x19404 + 8), 0xFFFF);
+	put16(ram.at(V + 0x19414), 33054); put16(ram.at(V + 0x19416), 28192);
+	put32(ram.at(V + 0x21100), 52832);
+	put16(ram.at(M + 0x41B5C), 96);
+	put16(ram.at(0x021B5138), 0x2800);		// (not in a battle)
+}
+// a Gen IV BattleMon: a Pokémon in a battle, as the game keeps it there
+static void battleMon4(uint8_t* p, uint16_t species, uint8_t level, uint32_t pid, uint8_t t1, uint8_t t2, uint8_t atkStage = 6)
+{
+	put16(p, species);
+	for (int i = 0; i < 5; i++) put16(p + 2 + 2 * i, 10);
+	put16(p + 0x0C, 33);
+	for (int i = 0; i < 8; i++) p[0x18 + i] = 6;
+	p[0x19] = atkStage;
+	p[0x24] = t1; p[0x25] = t2;
+	p[0x34] = level;
+	put32(p + 0x4C, 13); put32(p + 0x50, 13);
+	put32(p + 0x68, pid);
+}
+
+// Platinum: SaveData* at 0x02101D40, body 0x14 past it
+static void testPlatinum()
+{
+	Ram ram;
+	const uint32_t S = 0x0227E118, B = S + 0x14;
+	ptSave(ram, S, 0x02101D40);
 	ram.at(B + 0x82)[0] = 0x05;
-	p16(ram.at(B + 0x8A), 1); ram.at(B + 0x8C)[0] = 2; ram.at(B + 0x8D)[0] = 3;
-	p32(ram.at(B + 0x1280), 420);
-	p32(ram.at(B + 0x1288), 70); p32(ram.at(B + 0x128C), 80);
+	put16(ram.at(B + 0x8A), 1); ram.at(B + 0x8C)[0] = 2; ram.at(B + 0x8D)[0] = 3;
+	put32(ram.at(B + 0x1288), 70); put32(ram.at(B + 0x128C), 80);
 	ram.at(B + 0x1328 + 4)[0] = 0x03;		// caught: 1, 2
 	ram.at(B + 0x1328 + 4 + 61)[0] = 0xFF;	// (493 = 61 * 8 + 5: the bits past it are padding)
 	ram.at(B + 0x1328 + 0x44)[0] = 0x07;
-	p16(ram.at(B + 0x630 + 0x6BC), 4); p16(ram.at(B + 0x630 + 0x6BE), 16);	// 16 Poké Balls
-	p16(ram.at(B + 0x630 + 0x35C), 354); p16(ram.at(B + 0x630 + 0x35E), 1);	// a TM
+	put16(ram.at(B + 0x630 + 0x6BC), 4); put16(ram.at(B + 0x630 + 0x6BE), 16);	// 16 Poké Balls
+	put16(ram.at(B + 0x630 + 0x35C), 354); put16(ram.at(B + 0x630 + 0x35E), 1);	// a TM
 	// a roamer (Mesprit) on map 30
-	p32(ram.at(B + 0x7FF4), 30); p16(ram.at(B + 0x7FF4 + 0xC), 481); ram.at(B + 0x7FF4 + 0x10)[0] = 50;
+	put32(ram.at(B + 0x7FF4), 30); put16(ram.at(B + 0x7FF4 + 0xC), 481); ram.at(B + 0x7FF4 + 0x10)[0] = 50;
 	ram.at(B + 0x7FF4 + 0x12)[0] = 1;
-	p16(ram.at(0x0224A55A), 0x2800);
 
 	{	// a fresh game at its title or before the player is named: the save block is there but empty (no name, no
 		// party). Not a playthrough yet: no pages, no badge (Diamond on the Plus showed Twinleaf Town and a badge at
 		// the title of a game with no save)
 		Ram fresh;
-		p32(fresh.at(0x02101D40), S);
-		p32(fresh.at(B + 0x98), 6);
+		put32(fresh.at(0x02101D40), S);
+		put32(fresh.at(B + 0x98), 6);
 		RamReader fr(game(GameId::PLATINUM, Gen::IV));
 		settle(fr, fresh);
 		CHECK(!fr.live()->valid);
@@ -176,41 +238,29 @@ static void testPlatinum()
 	CHECK(l->flags.size() == 0xB60 / 8);
 	// nothing changed: no new Live
 	const uint64_t g0 = rr.generation();
-	CHECK(!rr.deliver(ram.answer(rr.wants()), 1000, 1762000000));
+	CHECK(!step(rr, ram, 1000));
 	CHECK(rr.generation() == g0);
 	// a Pokémon being written (bad checksum) keeps its last good reading
 	ram.at(B + 0xA0 + 236 + 20)[0] ^= 0x55;
-	p32(ram.at(B + 0x7C), 101);
-	CHECK(rr.deliver(ram.answer(rr.wants()), 1250, 1762000000));
+	put32(ram.at(B + 0x7C), 101);
+	CHECK(step(rr, ram, 1250));
 	CHECK(rr.live()->party.size() == 2 && rr.live()->party[1].species == 387 && rr.live()->money == 101);
 	// the save moved (a reset): the set is dropped, the next one reads the new place
 	Ram moved = ram;
 	const uint32_t S2 = S + 0x40;
 	memmove(moved.at(S2), moved.at(S), 0x9000);
-	p32(moved.at(0x02101D40), S2);
+	put32(moved.at(0x02101D40), S2);
 	ram.at(B + 0xA0 + 236 + 20)[0] ^= 0x55;
-	CHECK(!rr.deliver(moved.answer(rr.wants()), 1500, 1762000000));
+	CHECK(!step(rr, moved, 1500));
 	CHECK(rr.lastProblem() == "pointer moved");
-	CHECK(rr.deliver(moved.answer(rr.wants()), 1750, 1762000000));
+	CHECK(step(rr, moved, 1750));
 
 	// a wild battle: the "in battle" word, BattleMon[0] ours, [1] the foe (plain), the foe's party copy encrypted
-	p16(ram.at(0x0224A55A), 0x2100);
+	put16(ram.at(0x0224A55A), 0x2100);
 	const uint32_t bm = S + 0x47620 - 0x68;
-	auto mon4 = [&](uint32_t a, uint16_t sp, uint8_t lv, uint32_t pid, uint8_t t1, uint8_t t2, uint8_t atkStage)
-	{
-		uint8_t* p = ram.at(a);
-		p16(p, sp);
-		for (int i = 0; i < 5; i++) p16(p + 2 + 2 * i, 10);
-		p16(p + 0x0C, 33);
-		for (int i = 0; i < 8; i++) p[0x18 + i] = 6;
-		p[0x19] = atkStage;
-		p[0x24] = t1; p[0x25] = t2;
-		p[0x34] = lv;
-		p32(p + 0x4C, 13); p32(p + 0x50, 13);
-		p32(p + 0x68, pid);
-	};
-	mon4(bm, 396, 2, 0x9F5452B2, 0, 2, 6);
-	mon4(bm + 0xC0, 167, 2, 0x61E1FAD6, 6, 3, 5);
+	battleMon4(ram.at(bm), 396, 2, 0x9F5452B2, 0, 2);
+	battleMon4(ram.at(bm + 0xC0), 167, 2, 0x61E1FAD6, 6, 3, 5);
+	uint8_t plain[236];
 	makeMon(Gen::IV, plain, 236, 0x61E1FAD6, 167, 2, 34691, 38453, 40);
 	encryptMon(plain, 236, ram.at(S + 0x4BE5C));
 	CHECK(settle(rr, ram));
@@ -221,11 +271,11 @@ static void testPlatinum()
 	CHECK(l->battle.foes[0].types[0] == BUG && l->battle.foes[0].types[1] == POISON);
 	CHECK(!l->battle.foes[1].present && l->battle.foeParty.empty());
 	// a trainer
-	p16(ram.at(S + 0x4189E), 12);
+	put16(ram.at(S + 0x4189E), 12);
 	CHECK(settle(rr, ram));
 	CHECK(rr.live()->battle.kind == BattleKind::TRAINER && rr.live()->battle.trainerId == 12 && rr.live()->battle.foeParty.size() == 1);
 	// over: the word says the field, the leftovers in the battle copies are not a battle
-	p16(ram.at(0x0224A55A), 0x2800);
+	put16(ram.at(0x0224A55A), 0x2800);
 	CHECK(settle(rr, ram));
 	CHECK(rr.live()->battle.kind == BattleKind::NONE);
 }
@@ -235,24 +285,15 @@ static void testBlack2()
 {
 	Ram ram;
 	const uint32_t M = 0x02204CC4, V = M + 0x920;
-	p32(ram.at(0x02000024), M);
-	ram.at(V + 0x18E04)[0] = 1;
-	uint8_t plain[236];
-	makeMon(Gen::V, plain, 220, 0x698B86B2, 553, 49, 33054, 28192, 44);
-	encryptMon(plain, 220, ram.at(V + 0x18E08));
-	const char16_t* name = u"Joar";
-	for (int i = 0; i < 4; i++) p16(ram.at(V + 0x19404 + 2 * i), name[i]);
-	p16(ram.at(V + 0x19404 + 8), 0xFFFF);
-	p16(ram.at(V + 0x19414), 33054); p16(ram.at(V + 0x19416), 28192);
-	p16(ram.at(V + 0x19424), 9); ram.at(V + 0x19426)[0] = 1; ram.at(V + 0x19427)[0] = 54;
-	p16(ram.at(V + 0x19580), 95); p16(ram.at(V + 0x19586), 1); p16(ram.at(V + 0x1958A), 2);	// (the saved spot)
-	p16(ram.at(M + 0x41B5C), 96); p16(ram.at(M + 0x38CE8 + 0x2E), 177); p16(ram.at(M + 0x38CE8 + 0x32), 434);	// (now)
-	p32(ram.at(V + 0x21100), 52832); ram.at(V + 0x21104)[0] = 0x0F;
+	b2Save(ram, M, 0x02000024);
+	put16(ram.at(V + 0x19424), 9); ram.at(V + 0x19426)[0] = 1; ram.at(V + 0x19427)[0] = 54;
+	put16(ram.at(V + 0x19580), 95); put16(ram.at(V + 0x19586), 1); put16(ram.at(V + 0x1958A), 2);	// (the saved spot)
+	put16(ram.at(M + 0x38CE8 + 0x2E), 177); put16(ram.at(M + 0x38CE8 + 0x32), 434);	// (now)
+	ram.at(V + 0x21104)[0] = 0x0F;
 	ram.at(V + 0x21400 + 8)[0] = 0x01;
 	ram.at(V + 0x21400 + 0x5C + 0x54)[0] = 0x02;	// seen as a female only
-	p16(ram.at(V + 0x18400), 4); p16(ram.at(V + 0x18402), 16);	// Poké Balls among the items
-	p16(ram.at(V + 0x18404), 50); p16(ram.at(V + 0x18406), 1);
-	p16(ram.at(0x021B5138), 0x2800);
+	put16(ram.at(V + 0x18400), 4); put16(ram.at(V + 0x18402), 16);	// Poké Balls among the items
+	put16(ram.at(V + 0x18404), 50); put16(ram.at(V + 0x18406), 1);
 	RamReader rr(game(GameId::BLACK2, Gen::V));
 	CHECK(settle(rr, ram));
 	auto l = rr.live();
@@ -263,28 +304,30 @@ static void testBlack2()
 	CHECK(l->dexCaught[0] == 1 && l->dexSeen[0] == 3 && l->dexCaught.size() == 82);
 	CHECK(l->bag.at(POCKET_BALLS).size() == 1 && l->bag.at(POCKET_ITEMS).size() == 1);
 	// a battle: table -> battler objects -> their Pokémon
-	p16(ram.at(0x021B5138), 0x2101);
+	put16(ram.at(0x021B5138), 0x2101);
 	const uint32_t T = M + 0x526A8, ob = 0x02300000, fb = 0x02300400, om = 0x02301000, fm = 0x02301100;
-	p32(ram.at(T), ob); p32(ram.at(T + 0x1C), fb);
-	p32(ram.at(ob), om); p32(ram.at(fb), fm);
+	put32(ram.at(T), ob); put32(ram.at(T + 0x1C), fb);
+	put32(ram.at(ob), om); put32(ram.at(fb), fm);
+	uint8_t plain[236];
+	makeMon(Gen::V, plain, 220, 0x698B86B2, 553, 49, 33054, 28192, 44);
 	encryptMon(plain, 220, ram.at(om));
 	makeMon(Gen::V, plain, 220, 0x55555555, 524, 10, 1, 2, 88);
 	encryptMon(plain, 220, ram.at(fm));
 	for (uint32_t b : { ob, fb })
 	{
-		p16(ram.at(b + 0x0E), 30); p16(ram.at(b + 0x10), 21); ram.at(b + 0x18)[0] = b == ob ? 49 : 10;
+		put16(ram.at(b + 0x0E), 30); put16(ram.at(b + 0x10), 21); ram.at(b + 0x18)[0] = b == ob ? 49 : 10;
 		for (int i = 0; i < 7; i++) ram.at(b + 0xFC + i)[0] = 6;
-		p16(ram.at(b + 0x104), 99); ram.at(b + 0x106)[0] = 7;
+		put16(ram.at(b + 0x104), 99); ram.at(b + 0x106)[0] = 7;
 	}
 	ram.at(fb + 0x100)[0] = 8;	// the foe's Speed +2
 	// (three sets: the table, then the battlers it points at, then their Pokémon)
-	for (int i = 0; i < 3; i++) rr.deliver(ram.answer(rr.wants()), 2000 + 250 * i, 1762000000);
+	for (int i = 0; i < 3; i++) step(rr, ram, 2000 + 250 * i);
 	l = rr.live();
 	CHECK(l->battle.kind == BattleKind::WILD);
 	CHECK(l->battle.ours[0].present && l->battle.ours[0].mon.species == 553 && l->battle.ours[0].mon.hp == 21);
 	CHECK(l->battle.foes[0].present && l->battle.foes[0].mon.species == 524 && l->battle.foes[0].stages[3] == 2);
 	CHECK(l->battle.foes[0].mon.moves[0] == 99 && l->battle.foes[0].mon.pp[0] == 7);
-	p16(ram.at(0x021B5138), 0x2800);
+	put16(ram.at(0x021B5138), 0x2800);
 	CHECK(settle(rr, ram));
 	CHECK(rr.live()->battle.kind == BattleKind::NONE);
 }
@@ -294,26 +337,8 @@ static void testBlack2()
 static int settleLong(RamReader& rr, Ram& ram, double& now, int sets = 400)
 {
 	for (int i = 0; i < sets; i++, now += 250)
-		if (rr.deliver(ram.answer(rr.wants()), now, 1762000000)) return i + 1;
+		if (step(rr, ram, now)) return i + 1;
 	return 0;
-}
-// a Platinum save at S (body S + 0x14): a named trainer, two Pokémon; the pointer at P (0: none)
-static void ptSave(Ram& ram, uint32_t S, uint32_t P)
-{
-	const uint32_t B = S + 0x14;
-	if (P) p32(ram.at(P), S);
-	p32(ram.at(B + 0x98), 6);
-	p32(ram.at(B + 0x9C), 2);
-	uint8_t plain[236];
-	makeMon(Gen::IV, plain, 236, 0x9F5452B2, 396, 2, 34691, 38453, 33);
-	encryptMon(plain, 236, ram.at(B + 0xA0));
-	makeMon(Gen::IV, plain, 236, 0x01020304, 387, 9, 34691, 38453, 75);
-	encryptMon(plain, 236, ram.at(B + 0xA0 + 236));
-	p16(ram.at(B + 0x68), 0x0134); p16(ram.at(B + 0x6A), 0xFFFF);	// "J"
-	p16(ram.at(B + 0x78), 34691); p16(ram.at(B + 0x7A), 38453);
-	p32(ram.at(B + 0x7C), 100);
-	p32(ram.at(B + 0x1280), 420);
-	p16(ram.at(0x0224A55A), 0x2800);
 }
 static bool ptRead(const RamReader& rr)
 {
@@ -359,8 +384,8 @@ static void testFindGen4()
 		Ram ram;
 		ptSave(ram, 0x0228A000, 0x02101E40);
 		const uint32_t mp = 0x02000BA0;
-		p32(ram.at(mp + 8), 0x02101E20);		// the first static .bss word
-		p32(ram.at(mp + 0x1C), 0xDEC00621);		// (the SDK's nitro code after the parameters)
+		put32(ram.at(mp + 8), 0x02101E20);		// the first static .bss word
+		put32(ram.at(mp + 0x1C), 0xDEC00621);		// (the SDK's nitro code after the parameters)
 		RamReader rr(game(GameId::PLATINUM, Gen::IV));
 		const int n = settleLong(rr, ram, now, 60);
 		CHECK(n > 0 && n < 30 && ptRead(rr) && rr.savePointer() == 0x02101E40);
@@ -381,21 +406,21 @@ static void testFindGen4()
 		const uint32_t S = 0x02291234 & ~3u;
 		ptSave(ram, S, 0x02105F00);
 		// (a battle's copy of a party: a party structure with no trainer before it - not the save)
-		p32(ram.at(0x02300000), 6); p32(ram.at(0x02300004), 2);
+		put32(ram.at(0x02300000), 6); put32(ram.at(0x02300004), 2);
 		memcpy(ram.at(0x02300008), ram.at(S + 0x14 + 0xA0), 2 * 236);
 		// (a heap object pointing at the save too: above it, not the static one)
-		p32(ram.at(S + 0x40000), S);
+		put32(ram.at(S + 0x40000), S);
 		RamReader rr(game(GameId::PLATINUM, Gen::IV));
 		const int n = settleLong(rr, ram, now);
 		CHECK(n > 0 && ptRead(rr) && rr.saveBase() == S);
 		fprintf(stderr, "found Platinum's save by searching in %d sets\n", n);
 		// then the static word is tried and kept
-		for (int i = 0; i < 12; i++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		go(rr, ram, now, 12);
 		CHECK(rr.saveChecked() && rr.savePointer() == 0x02105F00 && rr.anchors().find("ptr 2105f00") != std::string::npos);
 		// the save moves (a reset): followed through the pointer
 		Ram moved;
 		ptSave(moved, S + 0x80, 0x02105F00);
-		p32(moved.at(0x02101D40), 0x02350000);	// (a stale word at the known place: not a save there)
+		put32(moved.at(0x02101D40), 0x02350000);	// (a stale word at the known place: not a save there)
 		CHECK(settleLong(rr, moved, now, 6) && ptRead(rr) && rr.saveBase() == S + 0x80);
 	}
 	{	// two copies of the save (the game's loading buffer stays as loaded, at a LOWER address here, no word points at
@@ -407,7 +432,7 @@ static void testFindGen4()
 		RamReader rr(game(GameId::PLATINUM, Gen::IV));
 		rr.searchFromScratch(now);
 		settleLong(rr, ram, now);
-		for (int i = 0; i < 12; i++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		go(rr, ram, now, 12);
 		CHECK(rr.saveChecked() && rr.saveBase() == S && rr.savePointer() == 0x02105F00);
 	}
 	{	// HeartGold-like start: only the game's loading copy of the save has the party (no pointer to it), the known
@@ -419,8 +444,8 @@ static void testFindGen4()
 		const int n = settleLong(rr, ram, now);
 		CHECK(n > 0 && ptRead(rr) && rr.saveBase() == 0x02390000 && !rr.anchorsChanged());
 		ptSave(ram, 0x0227E118, 0x02101D40);
-		p32(ram.at(0x0227E118 + 0x14 + 0x7C), 250);
-		for (int i = 0; i < 12; i++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		put32(ram.at(0x0227E118 + 0x14 + 0x7C), 250);
+		go(rr, ram, now, 12);
 		CHECK(rr.savePointer() == 0x02101D40 && rr.saveChecked() && rr.live()->money == 250);
 		CHECK(rr.anchors().find("ptr 2101d40") != std::string::npos && rr.anchors().find("direct 0") != std::string::npos);
 	}
@@ -431,11 +456,11 @@ static void testFindGen4()
 		rr.searchFromScratch(now);
 		CHECK(settleLong(rr, ram, now) && rr.saveBase() == 0x02390000);
 		ptSave(ram, 0x0227E118, 0x02101D40);
-		p32(ram.at(0x0227E118 + 0x14 + 0x7C), 250);
+		put32(ram.at(0x0227E118 + 0x14 + 0x7C), 250);
 		int sets = 0;
-		for (; sets < 600 && !(rr.savePointer() == 0x02101D40 && rr.saveChecked()); sets++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		for (; sets < 600 && !(rr.savePointer() == 0x02101D40 && rr.saveChecked()); sets++, now += 250) step(rr, ram, now);
 		CHECK(rr.savePointer() == 0x02101D40 && rr.saveChecked());
-		for (int i = 0; i < 4; i++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		go(rr, ram, now, 4);
 		CHECK(rr.live()->money == 250);
 		fprintf(stderr, "from a stand-in to the game's pointer in %d sets\n", sets);
 		// an old anchors file with a save and no pointer is not used for a game that keeps one
@@ -449,7 +474,7 @@ static void testFindGen4()
 		RamReader rr(game(GameId::PLATINUM, Gen::IV));
 		rr.searchFromScratch(now);
 		CHECK(rr.scanning() && settleLong(rr, ram, now) > 16 && ptRead(rr));
-		for (int i = 0; i < 12; i++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		go(rr, ram, now, 12);
 		CHECK(rr.saveChecked() && rr.savePointer() == 0x02101D40);
 	}
 	{	// a title screen (no save in it yet, nothing anywhere): no Live; the search isn't run again and again
@@ -459,7 +484,7 @@ static void testFindGen4()
 		bool was = false;
 		for (int i = 0; i < 4 * 120; i++, now += 250)	// 2 minutes
 		{
-			rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+			step(rr, ram, now);
 			if (rr.scanning() && !was) scans++;
 			was = rr.scanning();
 		}
@@ -470,22 +495,6 @@ static void testFindGen4()
 static void testFindGen5()
 {
 	double now = 0;
-	auto b2Save = [](Ram& ram, uint32_t M, uint32_t P)
-	{
-		const uint32_t V = M + 0x920;
-		if (P) p32(ram.at(P), M);
-		ram.at(V + 0x18E04)[0] = 1;
-		uint8_t plain[236];
-		makeMon(Gen::V, plain, 220, 0x698B86B2, 553, 49, 33054, 28192, 44);
-		encryptMon(plain, 220, ram.at(V + 0x18E08));
-		const char16_t* name = u"Joar";
-		for (int i = 0; i < 4; i++) p16(ram.at(V + 0x19404 + 2 * i), name[i]);
-		p16(ram.at(V + 0x19404 + 8), 0xFFFF);
-		p16(ram.at(V + 0x19414), 33054);
-		p32(ram.at(V + 0x21100), 52832);
-		p16(ram.at(M + 0x41B5C), 96);
-		p16(ram.at(0x021B5138), 0x2800);
-	};
 	{	// Black 2 with its pointer elsewhere: found by the search, then the pointer
 		Ram ram;
 		b2Save(ram, 0x02210000, 0x02000040);
@@ -493,7 +502,7 @@ static void testFindGen5()
 		const int n = settleLong(rr, ram, now);
 		auto l = rr.live();
 		CHECK(n > 0 && l->valid && l->party.size() == 1 && l->party[0].species == 553 && l->trainerName == "Joar" && l->money == 52832 && l->zone == 96);
-		for (int i = 0; i < 12; i++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		go(rr, ram, now, 12);
 		CHECK(rr.savePointer() == 0x02000040 && rr.saveBase() == 0x02210000);
 	}
 	{	// Black: the save image 0x1000 from the known one; its battle data and field offsets go with it
@@ -503,9 +512,9 @@ static void testFindGen5()
 		uint8_t plain[236];
 		makeMon(Gen::V, plain, 220, 0x12345678, 495, 5, 111, 222, 33);
 		encryptMon(plain, 220, ram.at(V + 0x18E08));
-		p16(ram.at(V + 0x19404), 'A'); p16(ram.at(V + 0x19406), 0xFFFF);
-		p16(ram.at(V + 0x19414), 111);
-		p16(ram.at(V + (0x022592B2 - 0x0221BBAC)), 123);	// the live zone
+		put16(ram.at(V + 0x19404), 'A'); put16(ram.at(V + 0x19406), 0xFFFF);
+		put16(ram.at(V + 0x19414), 111);
+		put16(ram.at(V + (0x022592B2 - 0x0221BBAC)), 123);	// the live zone
 		RamReader rr(game(GameId::BLACK, Gen::V));
 		CHECK(settleLong(rr, ram, now) && rr.live()->party.size() == 1 && rr.live()->party[0].species == 495);
 		CHECK(rr.saveBase() == V && rr.savePointer() == 0 && rr.live()->zone == 123);
@@ -527,8 +536,8 @@ static void testFindBattle()
 	rr.setHints(h);
 	CHECK(settleLong(rr, ram, now, 4) && ptRead(rr) && rr.live()->battle.kind == BattleKind::NONE);
 	// the word says battle but the overlay's bytes aren't there: not a battle (the hints win)
-	p16(ram.at(0x0224A55A), 0x2100);
-	p32(ram.at(S + 0x7C + 0x14), 101);	// (money: a change, so a new Live)
+	put16(ram.at(0x0224A55A), 0x2100);
+	put32(ram.at(S + 0x7C + 0x14), 101);	// (money: a change, so a new Live)
 	CHECK(settleLong(rr, ram, now, 4) && rr.live()->battle.kind == BattleKind::NONE);
 	// a wild battle with everything 0x40 (copies) / 0x80 (battle Pokémon) further than in Rev 0
 	memcpy(ram.at(0x0223B200), h.battleBytes.data(), 16);
@@ -539,19 +548,10 @@ static void testFindBattle()
 	makeMon(Gen::IV, plain, 236, 0x61E1FAD6, 167, 2, 34691, 38453, 40);
 	encryptMon(plain, 236, ram.at(S + 0x4BE5C + sh));
 	const uint32_t bm = S + 0x47620 - 0x68 + msh;
-	auto mon4 = [&](uint32_t a, uint16_t sp, uint8_t lv, uint32_t pid)
-	{
-		uint8_t* p = ram.at(a);
-		p16(p, sp);
-		for (int i = 0; i < 8; i++) p[0x18 + i] = 6;
-		p[0x34] = lv;
-		p32(p + 0x4C, 13); p32(p + 0x50, 13);
-		p32(p + 0x68, pid);
-	};
-	mon4(bm, 396, 2, 0x9F5452B2);
-	mon4(bm + 0xC0, 167, 2, 0x61E1FAD6);
+	battleMon4(ram.at(bm), 396, 2, 0x9F5452B2, 0, 2);
+	battleMon4(ram.at(bm + 0xC0), 167, 2, 0x61E1FAD6, 6, 3);
 	int sets = 0;
-	for (; sets < 200 && rr.live()->battle.kind != BattleKind::WILD; sets++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+	for (; sets < 200 && rr.live()->battle.kind != BattleKind::WILD; sets++, now += 250) step(rr, ram, now);
 	auto l = rr.live();
 	CHECK(l->battle.kind == BattleKind::WILD && l->battle.foes[0].mon.species == 167 && l->battle.ours[0].mon.species == 396);
 	fprintf(stderr, "found Platinum's moved battle copies in %d sets\n", sets);
@@ -562,24 +562,21 @@ static void testFindBattle()
 
 	{	// Black 2: the battle's copies, table and flags 0x40 further than Ironmon's
 		Ram b;
-		const uint32_t M = 0x02204CC4, V = M + 0x920;
-		p32(b.at(0x02000024), M);
-		b.at(V + 0x18E04)[0] = 1;
-		makeMon(Gen::V, plain, 220, 0x698B86B2, 553, 49, 33054, 28192, 44);
-		encryptMon(plain, 220, b.at(V + 0x18E08));
-		p16(b.at(V + 0x19404), 'J'); p16(b.at(V + 0x19406), 0xFFFF);
-		p16(b.at(0x021B5138), 0x2101);
+		const uint32_t M = 0x02204CC4;
+		b2Save(b, M, 0x02000024);
+		put16(b.at(0x021B5138), 0x2101);
 		const uint32_t T = M + 0x526A8 + 0x40, ob = 0x02300000, fb = 0x02300400, om = 0x02301000, fm = 0x02301100;
+		makeMon(Gen::V, plain, 220, 0x698B86B2, 553, 49, 33054, 28192, 44);
 		encryptMon(plain, 220, b.at(M + 0x53610 + 0x40));
-		p32(b.at(T), ob); p32(b.at(T + 0x1C), fb);
-		p32(b.at(ob), om); p32(b.at(fb), fm);
+		put32(b.at(T), ob); put32(b.at(T + 0x1C), fb);
+		put32(b.at(ob), om); put32(b.at(fb), fm);
 		encryptMon(plain, 220, b.at(om));
 		makeMon(Gen::V, plain, 220, 0x55555555, 524, 10, 1, 2, 88);
 		encryptMon(plain, 220, b.at(fm));
-		for (uint32_t x : { ob, fb }) { p16(b.at(x + 0x0E), 30); p16(b.at(x + 0x10), 21); b.at(x + 0x18)[0] = x == ob ? 49 : 10; }
+		for (uint32_t x : { ob, fb }) { put16(b.at(x + 0x0E), 30); put16(b.at(x + 0x10), 21); b.at(x + 0x18)[0] = x == ob ? 49 : 10; }
 		RamReader r5(game(GameId::BLACK2, Gen::V));
 		int n = 0;
-		for (; n < 200 && r5.live()->battle.kind != BattleKind::WILD; n++, now += 250) r5.deliver(b.answer(r5.wants()), now, 1762000000);
+		for (; n < 200 && r5.live()->battle.kind != BattleKind::WILD; n++, now += 250) step(r5, b, now);
 		CHECK(r5.live()->battle.kind == BattleKind::WILD && r5.live()->battle.foes[0].mon.species == 524 && r5.battleOffset() == 0x40);
 		fprintf(stderr, "found Black 2's moved battle data in %d sets\n", n);
 	}
@@ -598,8 +595,8 @@ static void testLink()
 // the snapshots recorded on the handhelds (ndsram dumps of main RAM): the values seen on the panels
 static std::vector<uint8_t> load(const std::string& f)
 {
-	std::vector<uint8_t> v;
-	if (FILE* fp = fopen(f.c_str(), "rb")) { v.resize(0x400000); v.resize(fread(v.data(), 1, v.size(), fp)); fclose(fp); }
+	std::vector<uint8_t> v = readFile(f);
+	if (v.size() > 0x400000) v.resize(0x400000);
 	return v;
 }
 static bool snap(const std::string& f, GameId id, Gen g, std::shared_ptr<const Live>& out)
@@ -650,7 +647,7 @@ static void testSnapshots(const std::string& dir)
 		if (ram.m.size() == 0x400000)
 		{
 			RamReader rr(game(GameId::BLACK2, Gen::V));
-			for (int i = 0; i < 5; i++) rr.deliver(ram.answer(rr.wants()), i * 250.0, 1762000000);
+			for (int i = 0; i < 5; i++) step(rr, ram, i * 250.0);
 			auto b = rr.live();
 			CHECK(b->valid && b->battle.kind == BattleKind::WILD);
 			CHECK(b->battle.foes[0].present && b->battle.foes[0].mon.species == 590 && b->battle.foes[0].mon.level == 26);
@@ -674,39 +671,37 @@ static void testSnapshots(const std::string& dir)
 // the snapshots with the known places broken (as another revision or language would have them): still found
 static void testSnapshotsMoved(const std::string& dir)
 {
-	auto run = [](Ram& ram, GameId id, Gen g, int sets) { RamReader rr(game(id, g)); double now = 0; settleLong(rr, ram, now, sets); return rr.live(); };
 	Ram ram;
 	ram.m = load(dir + "/plus-pta/ow.bin");
 	if (ram.m.size() == 0x400000)
 	{
 		const uint32_t S = ram.at(0x02101D40)[0] | ram.at(0x02101D40)[1] << 8 | ram.at(0x02101D40)[2] << 16 | ram.at(0x02101D40)[3] << 24;
-		p32(ram.at(0x02101D40), 0);	// the known word: as if elsewhere - the module parameters (in RAM) give it
-		auto l = run(ram, GameId::PLATINUM, Gen::IV, 0);
+		put32(ram.at(0x02101D40), 0);	// the known word: as if elsewhere - the module parameters (in RAM) give it
 		Ram r2 = ram;
 		RamReader rr(game(GameId::PLATINUM, Gen::IV));
 		double now = 0;
 		CHECK(!settleLong(rr, r2, now, 30));	// (the word is 0 now, and the module params point at it: nothing)
 		// the save moved to where no word points at it but the static one at 0x021C0794 (the search finds it + that)
-		p32(r2.at(0x02101D40), 0);
-		for (uint32_t a = 0x02000B80; a < 0x02000BE0; a += 4) p32(r2.at(a), 0);	// (no module params either)
+		put32(r2.at(0x02101D40), 0);
+		for (uint32_t a = 0x02000B80; a < 0x02000BE0; a += 4) put32(r2.at(a), 0);	// (no module params either)
 		RamReader r3(game(GameId::PLATINUM, Gen::IV));
 		const int n = settleLong(r3, r2, now);
-		l = r3.live();
+		auto l = r3.live();
 		CHECK(n > 0 && l->party.size() == 1 && l->party[0].species == 396 && l->trainerName == "JOAR" && l->zone == 420 && r3.saveBase() == S);
-		for (int i = 0; i < 12; i++, now += 250) r3.deliver(r2.answer(r3.wants()), now, 1762000000);
+		go(r3, r2, now, 12);
 		CHECK(r3.saveChecked() && r3.savePointer() == 0x021C0794);
 		fprintf(stderr, "plus-pta without its known pointer: found in %d sets, pointer %x\n", n, r3.savePointer());
 	}
 	ram.m = load(dir + "/plus-b2a/ow.bin");
 	if (ram.m.size() == 0x400000)
 	{
-		p32(ram.at(0x02000024), 0);
+		put32(ram.at(0x02000024), 0);
 		RamReader rr(game(GameId::BLACK2, Gen::V));
 		double now = 0;
 		const int n = settleLong(rr, ram, now);
 		auto l = rr.live();
 		CHECK(n > 0 && l->party.size() == 5 && l->party[0].species == 553 && l->trainerName == "Joar" && l->money == 52832 && l->zone == 96);
-		for (int i = 0; i < 12; i++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		go(rr, ram, now, 12);
 		fprintf(stderr, "plus-b2a without 0x02000024: found in %d sets, pointer %x base %x\n", n, rr.savePointer(), rr.saveBase());
 		CHECK(rr.saveBase() == 0x02204CC4 && rr.savePointer() == 0x021FEA70);
 	}
@@ -714,12 +709,12 @@ static void testSnapshotsMoved(const std::string& dir)
 	if (ram.m.size() == 0x400000)
 	{
 		// HeartGold in a battle with its known pointer broken: found, and the battle read
-		p32(ram.at(0x02111880), 0);
-		for (uint32_t a = 0x02000B80; a < 0x02000BE0; a += 4) p32(ram.at(a), 0);
+		put32(ram.at(0x02111880), 0);
+		for (uint32_t a = 0x02000B80; a < 0x02000BE0; a += 4) put32(ram.at(a), 0);
 		RamReader rr(game(GameId::HEARTGOLD, Gen::IV));
 		double now = 0;
 		settleLong(rr, ram, now);
-		for (int i = 0; i < 12; i++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		go(rr, ram, now, 12);
 		auto l = rr.live();
 		CHECK(l->valid && l->party.size() == 1 && l->party[0].species == 155 && l->battle.kind == BattleKind::WILD && l->battle.foes[0].mon.species == 167);
 	}
@@ -746,22 +741,22 @@ static void testHgEngineSave()
 {
 	Ram ram;
 	const uint32_t S = 0x0227A000, B = S + 0x10;
-	p32(ram.at(0x02111880), S);
-	p32(ram.at(B + 0x90), 6);	// (the party's capacity, then its count)
-	p32(ram.at(B + 0x94), 1);
+	put32(ram.at(0x02111880), S);
+	put32(ram.at(B + 0x90), 6);	// (the party's capacity, then its count)
+	put32(ram.at(B + 0x94), 1);
 	uint8_t plain[236];
 	makeMon(Gen::IV, plain, 236, 0x01020304, 873, 17, 34691, 38453, 33);	// Frosmoth
 	encryptMon(plain, 236, ram.at(B + 0x98));
-	p16(ram.at(B + 0x64), 0x0134); p16(ram.at(B + 0x66), 0xFFFF);
-	p16(ram.at(B + 0x74), 34691); p16(ram.at(B + 0x76), 38453);
-	p32(ram.at(B + 0x78), 10748);
-	p32(ram.at(B + 0x1324), 33); p32(ram.at(B + 0x1324 + 4), 0xFFFFFFFF);	// Route 29, at 1047 / 97
-	p32(ram.at(B + 0x1324 + 8), 1047); p32(ram.at(B + 0x1324 + 12), 97);
-	p32(ram.at(B + 0x13A8), 0xBEEFCAFE);
+	put16(ram.at(B + 0x64), 0x0134); put16(ram.at(B + 0x66), 0xFFFF);
+	put16(ram.at(B + 0x74), 34691); put16(ram.at(B + 0x76), 38453);
+	put32(ram.at(B + 0x78), 10748);
+	put32(ram.at(B + 0x1324), 33); put32(ram.at(B + 0x1324 + 4), 0xFFFFFFFF);	// Route 29, at 1047 / 97
+	put32(ram.at(B + 0x1324 + 8), 1047); put32(ram.at(B + 0x1324 + 12), 97);
+	put32(ram.at(B + 0x13A8), 0xBEEFCAFE);
 	ram.at(B + 0x13A8 + 4 + 872 / 8)[0] = 1 << (872 % 8);					// caught: 873
 	ram.at(B + 0x13A8 + 0xCC + 872 / 8)[0] = 1 << (872 % 8);					// seen: 873
 	ram.at(B + 0x13A8 + 0xCC)[0] = 1;											// seen: 1
-	p16(ram.at(B + 0x644 + 0x788), 4); p16(ram.at(B + 0x644 + 0x78A), 5);	// 5 Poké Balls
+	put16(ram.at(B + 0x644 + 0x788), 4); put16(ram.at(B + 0x644 + 0x78A), 5);	// 5 Poké Balls
 	Game g = game(GameId::HEARTGOLD, Gen::IV);
 	g.dexSize = 1025; g.hack = "origin-heartgold";
 	RamReader rr(g);
@@ -797,17 +792,17 @@ static void testBattleSearchCap()
 	auto battle = [&](double seconds)
 	{
 		memcpy(ram.at(0x0223B200), h.battleBytes.data(), 16);	// (in a battle; no copies, no battle Pokémon anywhere)
-		p16(ram.at(0x0224A55A), 0x2100);
+		put16(ram.at(0x0224A55A), 0x2100);
 		// (the game's RAM changes every frame in a battle - its animations -: so does the save's money here)
 		uint32_t k = 0;
 		for (double end = now + seconds * 1000; now < end; now += 250)
 		{
-			p32(ram.at(S + 0x7C + 0x14), 1000 + (k++ & 1));
-			rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+			put32(ram.at(S + 0x7C + 0x14), 1000 + (k++ & 1));
+			step(rr, ram, now);
 		}
 		memset(ram.at(0x0223B200), 0, 16);
-		p16(ram.at(0x0224A55A), 0x2800);
-		for (int i = 0; i < 8; i++, now += 250) rr.deliver(ram.answer(rr.wants()), now, 1762000000);
+		put16(ram.at(0x0224A55A), 0x2800);
+		go(rr, ram, now, 8);
 	};
 	battle(300);	// five minutes
 	const uint32_t first = rr.battleSearches();
@@ -819,7 +814,9 @@ static void testBattleSearchCap()
 
 int main(int argc, char** argv)
 {
+	testCipher();
 	testCrypto();
+	testNumbers();
 	testHackSpecies();
 	testHgEngineSave();
 	testBattleSearchCap();
@@ -830,8 +827,7 @@ int main(int argc, char** argv)
 	testFindGen5();
 	testFindBattle();
 	testLink();
-	if (argc > 1) { testSnapshots(argv[1]); testSnapshotsMoved(argv[1]); }
-	if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
-	fprintf(stderr, "nds-ram-test: all passed\n");
-	return 0;
+	const std::string dumps = folderOf(argc, argv, 1, "NDS_RAM_DUMPS");
+	if (!dumps.empty()) { testSnapshots(dumps); testSnapshotsMoved(dumps); }
+	return report("nds-ram-test");
 }

@@ -1,81 +1,47 @@
 // The DS Pokémon companion's ROM reader (src/nds/nitro.cpp, src/nds/rom.cpp) on data made here from the documented
 // layouts (no game data in it), and, when a folder of the player's own ROMs is given, on those: counts and spot
 // values every game must show.
-//   make tests/nds-rom-test && tests/nds-rom-test [roms-dir [cache-dir]]
+//   nds-rom-test [roms-dir [cache-dir]]   (or NDS_ROMS; NDS_RAM_DUMPS: see checkHints)
 #include "nds/nitro.h"
 #include "nds/rom.h"
 #include "nds-romgen.h"
-#include <algorithm>
-#include <chrono>
-#include <cstdio>
+#include "test.h"
 #include <cstring>
-#include <dirent.h>
 #include <map>
 #include <set>
 #include <sys/resource.h>
 #include <sys/time.h>
 #include <unistd.h>
-#include <string>
-#include <vector>
 
 using namespace banana::nds;
 using nitro::Bytes;
 
-static int fails = 0, checks = 0;
-#define CHECK(c) do { checks++; if (!(c)) { fails++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
-#define EQ(a, b) do { checks++; auto _a = (a); auto _b = (b); if (!(_a == _b)) { fails++; fprintf(stderr, "FAIL %s:%d: %s == %s (%s vs %s)\n", __FILE__, __LINE__, #a, #b, str(_a).c_str(), str(_b).c_str()); } } while (0)
-static std::string str(const std::string& s) { return "\"" + s + "\""; }
-static std::string str(const char* s) { return str(std::string(s)); }
-template <class T> static std::string str(T v) { return std::to_string(v); }
-
-static void put16(Bytes& b, size_t o, uint16_t v) { if (b.size() < o + 2) b.resize(o + 2); b[o] = (uint8_t)v; b[o + 1] = (uint8_t)(v >> 8); }
-static void put32(Bytes& b, size_t o, uint32_t v) { if (b.size() < o + 4) b.resize(o + 4); for (int i = 0; i < 4; i++) b[o + i] = (uint8_t)(v >> (8 * i)); }
-static void add16(Bytes& b, uint16_t v) { put16(b, b.size(), v); }
-static void add32(Bytes& b, uint32_t v) { put32(b, b.size(), v); }
 static Bytes bytes(const std::string& s) { return Bytes(s.begin(), s.end()); }
 
 // ---- SHA-1 (FIPS 180's examples) ---------------------------------------------------------------------------------
 static void testSha1()
 {
-	EQ(nitro::sha1Hex((const uint8_t*)"abc", 3), std::string("a9993e364706816aba3e25717850c26c9cd0d89d"));
-	EQ(nitro::sha1Hex(nullptr, 0), std::string("da39a3ee5e6b4b0d3255bfef95601890afd80709"));
+	EQ(nitro::sha1Hex((const uint8_t*)"abc", 3), "a9993e364706816aba3e25717850c26c9cd0d89d");
+	EQ(nitro::sha1Hex(nullptr, 0), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
 	std::string m = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
-	EQ(nitro::sha1Hex((const uint8_t*)m.data(), m.size()), std::string("84983e441c3bd26ebaae4aa1f95129e5e54670f1"));
+	EQ(nitro::sha1Hex((const uint8_t*)m.data(), m.size()), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
 	// in pieces of odd sizes, as the ROM reader feeds it
 	nitro::Sha1 h;
 	for (size_t i = 0; i < m.size(); i += 7) h.add((const uint8_t*)m.data() + i, std::min<size_t>(7, m.size() - i));
-	EQ(h.hex(), std::string("84983e441c3bd26ebaae4aa1f95129e5e54670f1"));
+	EQ(h.hex(), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
 }
 
 // ---- NARC ------------------------------------------------------------------------------------------------------
-static Bytes makeNarc(const std::vector<Bytes>& members)
-{
-	Bytes img;
-	std::vector<std::pair<uint32_t, uint32_t>> fat;
-	for (auto& m : members) { while (img.size() % 4) img.push_back(0xff); fat.push_back({ (uint32_t)img.size(), (uint32_t)(img.size() + m.size()) }); img.insert(img.end(), m.begin(), m.end()); }
-	while (img.size() % 4) img.push_back(0xff);
-	Bytes b;
-	b.insert(b.end(), { 'N', 'A', 'R', 'C', 0xfe, 0xff, 0x00, 0x01 });
-	add32(b, 0); add16(b, 16); add16(b, 3);
-	b.insert(b.end(), { 'B', 'T', 'A', 'F' }); add32(b, 12 + 8 * (uint32_t)fat.size()); add32(b, (uint32_t)fat.size());
-	for (auto& f : fat) { add32(b, f.first); add32(b, f.second); }
-	b.insert(b.end(), { 'B', 'T', 'N', 'F' }); add32(b, 16); add32(b, 4); add16(b, 0); add16(b, 1);
-	b.insert(b.end(), { 'G', 'M', 'I', 'F' }); add32(b, 8 + (uint32_t)img.size());
-	b.insert(b.end(), img.begin(), img.end());
-	put32(b, 8, (uint32_t)b.size());
-	return b;
-}
-
 static void testNarc()
 {
-	Bytes n = makeNarc({ bytes("first"), bytes(""), bytes("third member") });
+	Bytes n = romgen::narc({ bytes("first"), bytes(""), bytes("third member") });
 	nitro::Narc a;
 	CHECK(a.parse(n));
-	EQ(a.size(), (size_t)3);
-	EQ(std::string((const char*)a[0].p, a[0].n), std::string("first"));
-	EQ(a[1].n, (size_t)0);
-	EQ(std::string((const char*)a[2].p, a[2].n), std::string("third member"));
-	EQ(a[7].n, (size_t)0);	// (past the end: empty, not a crash)
+	EQ(a.size(), 3);
+	EQ(std::string((const char*)a[0].p, a[0].n), "first");
+	EQ(a[1].n, 0);
+	EQ(std::string((const char*)a[2].p, a[2].n), "third member");
+	EQ(a[7].n, 0);	// (past the end: empty, not a crash)
 	// a member past the archive's end, or the wrong magic: refused
 	Bytes bad = n; put32(bad, 0x10 + 12 + 8 * 2 + 4, 4000);
 	CHECK(!nitro::Narc().parse(bad));
@@ -127,7 +93,7 @@ static void testFileSystem()
 {
 	nitro::Rom r;
 	CHECK(r.openMemory(makeRom()));
-	EQ(r.fileCount(), (size_t)3);
+	EQ(r.fileCount(), 3);
 	EQ(r.fileId("top.txt"), 0);
 	EQ(r.fileId("a/x.bin"), 1);
 	EQ(r.fileId("a/b/y"), 2);
@@ -135,13 +101,13 @@ static void testFileSystem()
 	EQ(r.fileId("a"), -1);
 	Bytes b;
 	CHECK(r.file("a/b/y", b));
-	EQ(std::string(b.begin(), b.end()), std::string("deep y"));
+	EQ(std::string(b.begin(), b.end()), "deep y");
 	CHECK(r.read(0, b));
-	EQ(std::string(b.begin(), b.end()), std::string("top file"));
+	EQ(std::string(b.begin(), b.end()), "top file");
 	CHECK(!r.read(3, b));
 	CHECK(r.arm9(b));
-	EQ(std::string(b.begin(), b.end()), std::string("ARM9DATA"));
-	EQ(std::string((const char*)r.header() + 12, 4), std::string("CPUE"));
+	EQ(std::string(b.begin(), b.end()), "ARM9DATA");
+	EQ(std::string((const char*)r.header() + 12, 4), "CPUE");
 	// too small to be a ROM
 	CHECK(!nitro::Rom().openMemory(Bytes(0x100, 0)));
 	// a FAT pointing past the end
@@ -162,7 +128,7 @@ static void testFileSystem()
 	CHECK(!st.readPart(0, 0, 1, &one) && !st.readPart(1, 0, 1, &one));
 	CHECK(!nitro::NarcFile().open(st, "a/x.bin"));
 	CHECK(st.file("a/b/y", b));
-	EQ(std::string(b.begin(), b.end()), std::string("deep y"));
+	EQ(std::string(b.begin(), b.end()), "deep y");
 	// table and ARM9 sizes far past the image: refused, nothing huge allocated
 	Bytes huge = makeRom(); put32(huge, 0x44, 0xfffffff0);
 	CHECK(!nitro::Rom().openMemory(huge));
@@ -180,16 +146,18 @@ static void testNarcFile()
 	struct rlimit was, lim;
 	getrlimit(RLIMIT_AS, &was);
 	lim = was; lim.rlim_cur = (rlim_t)2 << 30;
+#ifndef __SANITIZE_ADDRESS__	// (the sanitizer takes far more for itself)
 	setrlimit(RLIMIT_AS, &lim);
-	Bytes narc = makeNarc({ bytes("first"), bytes("the second member") });
+#endif
+	Bytes narc = romgen::narc({ bytes("first"), bytes("the second member") });
 	{
 		nitro::Rom r; nitro::NarcFile f;
 		CHECK(r.openMemory(makeRom(bytes("ARM9DATA"), 0x02000000, narc)));
 		CHECK(f.open(r, "a/x.bin"));
-		EQ(f.size(), (size_t)2);
+		EQ(f.size(), 2);
 		nitro::Span m = f[1];
-		EQ(std::string((const char*)m.p, m.n), std::string("the second member"));
-		EQ(f[2].n, (size_t)0);
+		EQ(std::string((const char*)m.p, m.n), "the second member");
+		EQ(f[2].n, 0);
 	}
 	{
 		// the member table's length and count far past the file
@@ -210,8 +178,8 @@ static void testNarcFile()
 		bool threw = false; size_t n = 1;
 		try { n = f[1].n; } catch (const std::bad_alloc&) { threw = true; }
 		CHECK(!threw);
-		EQ(n, (size_t)0);
-		EQ(f[0].n, (size_t)5);
+		EQ(n, 0);
+		EQ(f[0].n, 5);
 	}
 	setrlimit(RLIMIT_AS, &was);
 }
@@ -244,25 +212,25 @@ static void testMapHeaders()
 		arm9.resize(arm9.size() + 0x40, 0x22);
 		Gen4Headers h;
 		CHECK(gen4MapHeaders(id, arm9, 8, {}, NAMES, ENCS, h));
-		EQ(h.at, (size_t)0x40);
+		EQ(h.at, 0x40);
 		CHECK(h.table.empty());
-		EQ(h.zone.size(), (size_t)8);
+		EQ(h.zone.size(), 8);
 		EQ(h.zone[0].first, 1); EQ(h.zone[0].second, -1);
 		EQ(h.zone[7].first, 8); EQ(h.zone[7].second, 7);
 		// more maps than the ARM9's table has (what the hack's longer mapname.bin says) and no archive: none
 		CHECK(!gen4MapHeaders(id, arm9, 10, {}, NAMES, ENCS, h));
-		EQ(h.at, (size_t)SIZE_MAX);
+		EQ(h.at, SIZE_MAX);
 		CHECK(!gen4MapHeaders(id, arm9, 0, {}, NAMES, ENCS, h));
 		// the file the game itself has under the archive's name (not headers: other sizes, or bytes that aren't one's):
 		// the ARM9's table still
-		CHECK(gen4MapHeaders(id, arm9, 8, makeNarc({ bytes("something else"), Bytes(24, 0) }), NAMES, ENCS, h));
-		EQ(h.at, (size_t)0x40); CHECK(h.table.empty());
-		CHECK(gen4MapHeaders(id, arm9, 8, makeNarc({ Bytes(24, 0), Bytes(24, 0xff), Bytes(24, 7), own[1] }), NAMES, ENCS, h));
-		EQ(h.at, (size_t)0x40); CHECK(h.table.empty());
+		CHECK(gen4MapHeaders(id, arm9, 8, romgen::narc({ bytes("something else"), Bytes(24, 0) }), NAMES, ENCS, h));
+		EQ(h.at, 0x40); CHECK(h.table.empty());
+		CHECK(gen4MapHeaders(id, arm9, 8, romgen::narc({ Bytes(24, 0), Bytes(24, 0xff), Bytes(24, 7), own[1] }), NAMES, ENCS, h));
+		EQ(h.at, 0x40); CHECK(h.table.empty());
 		CHECK(gen4MapHeaders(id, arm9, 8, bytes("not an archive at all"), NAMES, ENCS, h));
-		EQ(h.at, (size_t)0x40);
-		CHECK(gen4MapHeaders(id, arm9, 8, makeNarc({}), NAMES, ENCS, h));
-		EQ(h.at, (size_t)0x40);
+		EQ(h.at, 0x40);
+		CHECK(gen4MapHeaders(id, arm9, 8, romgen::narc({}), NAMES, ENCS, h));
+		EQ(h.at, 0x40);
 		// a hack's archive: the game's 8 maps changed (map 2 with other wild Pokémon), 2 of the hack's own after them,
 		// one with a name and a wild file the ROM doesn't have. It counts over the ARM9's (which the game no longer
 		// reads), for 10 maps, with or without the ARM9's table
@@ -270,17 +238,17 @@ static void testMapHeaders()
 		hack[2] = mapHeader(hg, 9, 3);
 		hack.push_back(mapHeader(hg, 4, 15));
 		hack.push_back(mapHeader(hg, 200, 250));
-		const Bytes archive = makeNarc(hack);
+		const Bytes archive = romgen::narc(hack);
 		for (int with = 0; with < 2; with++)
 		{
 			CHECK(gen4MapHeaders(id, with ? arm9 : Bytes(0x200, 0x11), 10, archive, NAMES, ENCS, h));
-			EQ(h.at, (size_t)0);
-			EQ(h.table.size(), (size_t)240);
-			EQ(h.zone.size(), (size_t)10);
+			EQ(h.at, 0);
+			EQ(h.table.size(), 240);
+			EQ(h.zone.size(), 10);
 			EQ(h.zone[2].first, 3); EQ(h.zone[2].second, 9);
 			EQ(h.zone[8].first, 15); EQ(h.zone[8].second, 4);
 			EQ(h.zone[9].first, 0); EQ(h.zone[9].second, -1);		// (not the ROM's: the first name, no wild Pokémon)
-			EQ((int)h.table[24 * 8 + 16], 15);							// (the table as the town map reads it: header 8's bytes)
+			EQ(h.table[24 * 8 + 16], 15);							// (the table as the town map reads it: header 8's bytes)
 			CHECK(memcmp(&h.table[24 * 2], hack[2].data(), 24) == 0);
 		}
 	}
@@ -291,8 +259,8 @@ static void testMapHeaders()
 		Gen4Headers h;
 		CHECK(gen4MapHeaders(GameId::DIAMOND, e, 1, {}, 400, 10, h));
 		EQ(h.zone[0].first, 300);
-		CHECK(gen4MapHeaders(GameId::DIAMOND, {}, 1, makeNarc({ e }), 400, 10, h));
-		EQ(h.zone[0].first, 300); EQ(h.table.size(), (size_t)24);
+		CHECK(gen4MapHeaders(GameId::DIAMOND, {}, 1, romgen::narc({ e }), 400, 10, h));
+		EQ(h.zone[0].first, 300); EQ(h.table.size(), 24);
 	}
 }
 
@@ -386,12 +354,12 @@ static void testLz()
 	Bytes a = { 0x10, 10, 0, 0, 0x10, 'a', 'b', 'c', (6 - 3) << 4, 3 - 1, 'X' };
 	Bytes out;
 	CHECK(nitro::lzDecompress(a.data(), a.size(), out));
-	EQ(std::string(out.begin(), out.end()), std::string("abcabcabcX"));
+	EQ(std::string(out.begin(), out.end()), "abcabcabcX");
 	// 0x11: 'z', then a copy of 20 from 1 back (the 3-byte form: indicator 0, length-17 in the next 8 bits), then
 	// one of 3 (the 2-byte form: indicator = length-1)
 	Bytes b = { 0x11, 24, 0, 0, 0x60, 'z', 0x00, 0x30, 0x00, 0x20, 0x00 };
 	CHECK(nitro::lzDecompress(b.data(), b.size(), out));
-	EQ(out.size(), (size_t)24);
+	EQ(out.size(), 24);
 	EQ(std::string(out.begin(), out.end()), std::string(24, 'z'));
 	// a copy from before the start, a truncated stream, and a size no sprite has: refused
 	Bytes c = { 0x10, 10, 0, 0, 0x80, 0x30, 5 };
@@ -451,22 +419,22 @@ static void testGen4Text()
 	std::vector<uint16_t> accented = { 0x13a, 0x153, 0x14f, 0x188, 0x151, 0x153, 0x152, 0xffff };	// Pokémon
 	Bytes bank = gen4Bank({ g4("Bulbasaur"), g4("Line one\nLine two."), withCommand, g4Packed("BARRY"), accented, g4("") }, 0x5a3c);
 	auto s = nitro::gen4Text(bank.data(), bank.size());
-	EQ(s.size(), (size_t)6);
+	EQ(s.size(), 6);
 	if (s.size() == 6)
 	{
-		EQ(s[0], std::string("Bulbasaur"));
-		EQ(s[1], std::string("Line one\nLine two."));
-		EQ(s[2], std::string("Hi you"));
-		EQ(s[3], std::string("BARRY"));
-		EQ(s[4], std::string("Pokémon"));
-		EQ(s[5], std::string(""));
+		EQ(s[0], "Bulbasaur");
+		EQ(s[1], "Line one\nLine two.");
+		EQ(s[2], "Hi you");
+		EQ(s[3], "BARRY");
+		EQ(s[4], "Pokémon");
+		EQ(s[5], "");
 	}
-	EQ(std::string(nitro::gen4Char(0x1bb)), std::string("♂"));
+	EQ(std::string(nitro::gen4Char(0x1bb)), "♂");
 	// an entry pointing past the bank: empty, the rest still read
 	Bytes broken = bank; uint32_t k0 = (0x5a3c * 765u) & 0xffff; put32(broken, 4, 0xffff0 ^ (k0 | k0 << 16));
 	auto t = nitro::gen4Text(broken.data(), broken.size());
-	EQ(t.size(), (size_t)6);
-	if (t.size() == 6) { EQ(t[0], std::string("")); EQ(t[1], std::string("Line one\nLine two.")); }
+	EQ(t.size(), 6);
+	if (t.size() == 6) { EQ(t[0], ""); EQ(t[1], "Line one\nLine two."); }
 	CHECK(nitro::gen4Text(bank.data(), 3).empty());
 }
 
@@ -496,13 +464,13 @@ static void testGen5Text()
 {
 	Bytes bank = gen5Bank({ u"Snivy", u"Pokémon\nCenter", u"", u"⑭⑮" });
 	auto s = nitro::gen5Text(bank.data(), bank.size());
-	EQ(s.size(), (size_t)4);
+	EQ(s.size(), 4);
 	if (s.size() == 4)
 	{
-		EQ(s[0], std::string("Snivy"));
-		EQ(s[1], std::string("Pokémon\nCenter"));
-		EQ(s[2], std::string(""));
-		EQ(s[3], std::string("♂♀"));
+		EQ(s[0], "Snivy");
+		EQ(s[1], "Pokémon\nCenter");
+		EQ(s[2], "");
+		EQ(s[3], "♂♀");
 	}
 	CHECK(nitro::gen5Text(bank.data(), 8).empty());
 }
@@ -540,41 +508,41 @@ static void checkHack(const RomData& r)
 	const Game& g = r.game;
 	fprintf(stderr, "  %s: %zu species, %zu moves, %zu items, %zu zones, %zu trainers\n", g.title.c_str(), r.species.size(), r.moves.size(), r.items.size(), r.zones.size(), r.trainers.size());
 	if (g.hack != "origin-heartgold") { fprintf(stderr, "  (no checks for the hack %s)\n", g.hack.c_str()); return; }
-	EQ(g.title, std::string("Origin HeartGold"));
-	EQ((int)g.id, (int)GameId::HEARTGOLD);
-	EQ(g.code, std::string("IPKJ"));
+	EQ(g.title, "Origin HeartGold");
+	EQ(g.id, GameId::HEARTGOLD);
+	EQ(g.code, "IPKJ");
 	EQ(g.dexSize, 1025);
 	CHECK(g.modern);
 	// names: the Pokédex's first and last, in the DS games' case as the hack writes them
-	EQ(r.species[1].name, std::string("Bulbasaur"));
-	EQ(r.species[1025].name, std::string("Pecharunt"));
-	EQ(r.species[1].category, std::string("Seed Pokémon"));
+	EQ(r.species[1].name, "Bulbasaur");
+	EQ(r.species[1025].name, "Pecharunt");
+	EQ(r.species[1].category, "Seed Pokémon");
 	CHECK(r.species[1].dexText.find("seed") != std::string::npos);
 	// types: Fairy (the hack's type 9) and the newer generations' charts
 	CHECK(r.species[35].types[0] == FAIRY && r.species[35].types[1] == FAIRY);		// Clefairy
 	CHECK(r.species[39].types[0] == NORMAL && r.species[39].types[1] == FAIRY);	// Jigglypuff
 	CHECK(r.species[700].types[0] == FAIRY);										// Sylveon
-	EQ(r.species[1].abilities[0], (uint16_t)65);	// Overgrow
-	EQ(r.species[133].abilities[2], (uint16_t)107);	// Eevee's hidden ability, Anticipation
-	EQ((int)r.species[1].height, 7);
-	EQ((int)r.species[1].weight, 69);
+	EQ(r.species[1].abilities[0], 65);	// Overgrow
+	EQ(r.species[133].abilities[2], 107);	// Eevee's hidden ability, Anticipation
+	EQ(r.species[1].height, 7);
+	EQ(r.species[1].weight, 69);
 	// moves: its own records (921 names), the split, Fairy, priority
 	CHECK(r.moves.size() >= 900);
-	EQ(r.moves[585].name, std::string("Moonblast"));
-	EQ((int)r.moves[585].type, (int)FAIRY);
-	EQ((int)r.moves[585].cat, (int)MoveCategory::SPECIAL);
-	EQ((int)r.moves[242].cat, (int)MoveCategory::PHYSICAL);	// Crunch
-	EQ((int)r.moves[52].cat, (int)MoveCategory::SPECIAL);		// Ember
-	EQ((int)r.moves[45].cat, (int)MoveCategory::STATUS);		// Growl
-	EQ((int)(int8_t)r.moves[98].priority, 1);					// Quick Attack
-	EQ((int)(int8_t)r.moves[182].priority, 4);					// Protect
+	EQ(r.moves[585].name, "Moonblast");
+	EQ(r.moves[585].type, FAIRY);
+	EQ(r.moves[585].cat, MoveCategory::SPECIAL);
+	EQ(r.moves[242].cat, MoveCategory::PHYSICAL);	// Crunch
+	EQ(r.moves[52].cat, MoveCategory::SPECIAL);		// Ember
+	EQ(r.moves[45].cat, MoveCategory::STATUS);		// Growl
+	EQ((int8_t)r.moves[98].priority, 1);					// Quick Attack
+	EQ((int8_t)r.moves[182].priority, 4);					// Protect
 	// level-up lists of (level, move): Bulbasaur's starts with Tackle at 1; evolutions, 10 a species
 	CHECK(!r.species[1].learnset.empty() && r.species[1].learnset[0].level == 1 && r.species[1].learnset[0].move == 33);
 	CHECK(!r.species[1].evolutions.empty() && r.species[1].evolutions[0].into == 2);
 	EQ(evoCount(r.species[133], evo::USE_ITEM), 4);		// Eevee: Fire, Water, Thunder, then Leaf and Ice Stones
 	// forms after the Pokédex, by name: Charizard's two Mega Evolutions, Deoxys' three formes
-	EQ((int)r.species[6].formCount, 3);
-	EQ((int)r.species[386].formCount, 4);
+	EQ(r.species[6].formCount, 3);
+	EQ(r.species[386].formCount, 4);
 	// wild Pokémon: real species (a form in the number's top bits split off), sane levels
 	int bad = 0;
 	for (auto& z : r.zones) for (auto& e : z.second.encounters) bad += e.species == 0 || e.species > g.dexSize || e.minLevel == 0 || e.minLevel > e.maxLevel || e.maxLevel > 100;
@@ -593,45 +561,44 @@ static void checkHack(const RomData& r)
 	// teams aren't read (their layout isn't known well enough: rom.cpp trainers)
 	size_t mons = 0;
 	for (auto& t : r.trainers) mons += t.second.team.size();
-	EQ(mons, (size_t)0);
+	EQ(mons, 0);
 }
 
-static void checkGame(const RomData& r)
+static bool isDppt(const Game& g) { return g.id == GameId::DIAMOND || g.id == GameId::PEARL || g.id == GameId::PLATINUM; }
+static bool isHgss(const Game& g) { return g.id == GameId::HEARTGOLD || g.id == GameId::SOULSILVER; }
+static bool isBw(const Game& g) { return g.id == GameId::BLACK || g.id == GameId::WHITE; }
+static bool isB2w2(const Game& g) { return g.id == GameId::BLACK2 || g.id == GameId::WHITE2; }
+
+static void checkSpecies(const RomData& r)
 {
 	const Game& g = r.game;
 	const bool g5 = g.gen == Gen::V;
-	const bool hgss = g.id == GameId::HEARTGOLD || g.id == GameId::SOULSILVER;
-	const bool b2w2 = g.id == GameId::BLACK2 || g.id == GameId::WHITE2;
-	fprintf(stderr, "  %s: %zu species, %zu moves, %zu items, %zu zones, %zu trainers\n", g.title.c_str(), r.species.size(), r.moves.size(), r.items.size(), r.zones.size(), r.trainers.size());
-	EQ(g.romHash.size(), (size_t)40);
-	CHECK(r.species.size() > (size_t)g.dexSize);
-	if (r.species.size() <= (size_t)g.dexSize) return;
 	// Bulbasaur
 	const Species& b = r.species[1];
 	// (Gen IV's English names are in capitals, as the games show them)
-	EQ(b.name, std::string(g5 ? "Bulbasaur" : "BULBASAUR"));
-	EQ((int)b.types[0], (int)GRASS); EQ((int)b.types[1], (int)POISON);
-	EQ((int)b.base[0], 45); EQ((int)b.base[1], 49); EQ((int)b.base[3], 45); EQ((int)b.base[4], 65);
-	EQ((int)b.catchRate, 45);
-	EQ((int)b.height, 7); EQ((int)b.weight, 69);	// 0.7 m, 6.9 kg
-	EQ((int)b.evYield[4], 1);	// one Sp. Atk point
-	EQ(b.category, std::string("Seed Pokémon"));
+	EQ(b.name, g5 ? "Bulbasaur" : "BULBASAUR");
+	EQ(b.types[0], GRASS); EQ(b.types[1], POISON);
+	EQ(b.base[0], 45); EQ(b.base[1], 49); EQ(b.base[3], 45); EQ(b.base[4], 65);
+	EQ(b.catchRate, 45);
+	EQ(b.height, 7); EQ(b.weight, 69);	// 0.7 m, 6.9 kg
+	EQ(b.evYield[4], 1);	// one Sp. Atk point
+	EQ(b.category, "Seed Pokémon");
 	CHECK(b.dexText.size() > 40 && b.dexText.find('\n') == std::string::npos);
-	if (b.abilities[0] < r.abilities.size()) EQ(r.abilities[b.abilities[0]], std::string("Overgrow"));
-	if (g5) { CHECK(b.abilities[2] < r.abilities.size()); if (b.abilities[2] < r.abilities.size()) EQ(r.abilities[b.abilities[2]], std::string("Chlorophyll")); }
+	if (b.abilities[0] < r.abilities.size()) EQ(r.abilities[b.abilities[0]], "Overgrow");
+	if (g5) { CHECK(b.abilities[2] < r.abilities.size()); if (b.abilities[2] < r.abilities.size()) EQ(r.abilities[b.abilities[2]], "Chlorophyll"); }
 	CHECK(learns(b, 33, 1));	// Tackle at level 1
-	EQ(b.evolutions.size(), (size_t)1);
-	if (!b.evolutions.empty()) { EQ((int)b.evolutions[0].method, (int)evo::LEVEL); EQ((int)b.evolutions[0].param, 16); EQ((int)b.evolutions[0].into, 2); }
+	EQ(b.evolutions.size(), 1);
+	if (!b.evolutions.empty()) { EQ(b.evolutions[0].method, evo::LEVEL); EQ(b.evolutions[0].param, 16); EQ(b.evolutions[0].into, 2); }
 	CHECK(std::find(b.tms.begin(), b.tms.end(), 6) != b.tms.end());	// TM06 Toxic
 	// Squirtle: Surf is HM03, after the 92 (Gen IV) or 95 (Gen V) TMs
 	const auto& sq = r.species[7].tms;
 	CHECK(std::find(sq.begin(), sq.end(), (g5 ? 95 : 92) + 3) != sq.end());
 	// Pikachu: Thunderstone; Eevee: three stones, two friendship, two places (Moss Rock, Ice Rock)
 	const Species& pika = r.species[25];
-	EQ(pika.name, std::string(g5 ? "Pikachu" : "PIKACHU"));
+	EQ(pika.name, g5 ? "Pikachu" : "PIKACHU");
 	CHECK(learns(pika, 84, 1));	// Thunder Shock
-	if (!pika.evolutions.empty()) { EQ((int)pika.evolutions[0].method, (int)evo::USE_ITEM); EQ((int)pika.evolutions[0].into, 26);
-		if (pika.evolutions[0].param < r.items.size()) EQ(r.items[pika.evolutions[0].param].name, std::string("Thunderstone")); }
+	if (!pika.evolutions.empty()) { EQ(pika.evolutions[0].method, evo::USE_ITEM); EQ(pika.evolutions[0].into, 26);
+		if (pika.evolutions[0].param < r.items.size()) EQ(r.items[pika.evolutions[0].param].name, "Thunderstone"); }
 	CHECK(!pika.evolutions.empty() && pika.evolutions[0].how.find("Thunderstone") != std::string::npos);
 	const Species& eevee = r.species[133];
 	EQ(evoCount(eevee, evo::USE_ITEM), 3);
@@ -639,7 +606,7 @@ static void checkGame(const RomData& r)
 	EQ(evoCount(eevee, evo::FRIENDSHIP_NIGHT), 1);
 	EQ(evoCount(eevee, evo::MOSS_ROCK), 1);
 	EQ(evoCount(eevee, evo::ICE_ROCK), 1);
-	EQ(r.species[133].category, std::string("Evolution Pokémon"));
+	EQ(r.species[133].category, "Evolution Pokémon");
 	// Magneton -> Magnezone at Mt. Coronet's (or Chargestone Cave's) magnetic field; Onix: trade holding Metal Coat
 	EQ(evoCount(r.species[82], evo::MAGNETIC_FIELD), 1);
 	EQ(evoCount(r.species[95], evo::TRADE_ITEM), 1);
@@ -652,55 +619,73 @@ static void checkGame(const RomData& r)
 	if (g.id == GameId::PLATINUM) CHECK(r.species[25].dexText.find("recharge") != std::string::npos);
 	if (g.id == GameId::HEARTGOLD) CHECK(r.species[25].dexText.find("roasts") != std::string::npos);	// (Gold's)
 	if (g.id == GameId::SOULSILVER) CHECK(r.species[25].dexText.find("raises its tail") != std::string::npos);	// (Silver's)
-	EQ(r.species[g.dexSize].name, std::string(g5 ? "Genesect" : "ARCEUS"));
+	EQ(r.species[g.dexSize].name, g5 ? "Genesect" : "ARCEUS");
+}
+
+static void checkMoves(const RomData& r)
+{
+	const Game& g = r.game;
+	const bool g5 = g.gen == Gen::V;
 	// moves: Pound; Tackle got stronger in Gen V; Curse is the ??? type in Gen IV
 	CHECK(r.moves.size() > (size_t)(g5 ? 559 : 467));
 	if (r.moves.size() > 174)
 	{
-		EQ(r.moves[1].name, std::string("Pound"));
-		EQ((int)r.moves[1].power, 40); EQ((int)r.moves[1].accuracy, 100); EQ((int)r.moves[1].pp, 35);
-		EQ((int)r.moves[1].cat, (int)MoveCategory::PHYSICAL);
-		EQ((int)r.moves[33].power, g5 ? 50 : 35);
-		EQ((int)r.moves[33].type, (int)NORMAL);
-		EQ((int)r.moves[53].type, (int)FIRE);	// Flamethrower
-		EQ((int)r.moves[53].cat, (int)MoveCategory::SPECIAL);
-		EQ((int)r.moves[129].accuracy, 0);	// Swift never misses
-		EQ((int)r.moves[174].type, (int)(g5 ? GHOST : NO_TYPE));
-		EQ((int)(int8_t)r.moves[98].priority, 1);	// Quick Attack
+		EQ(r.moves[1].name, "Pound");
+		EQ(r.moves[1].power, 40); EQ(r.moves[1].accuracy, 100); EQ(r.moves[1].pp, 35);
+		EQ(r.moves[1].cat, MoveCategory::PHYSICAL);
+		EQ(r.moves[33].power, g5 ? 50 : 35);
+		EQ(r.moves[33].type, NORMAL);
+		EQ(r.moves[53].type, FIRE);	// Flamethrower
+		EQ(r.moves[53].cat, MoveCategory::SPECIAL);
+		EQ(r.moves[129].accuracy, 0);	// Swift never misses
+		EQ(r.moves[174].type, (g5 ? GHOST : NO_TYPE));
+		EQ((int8_t)r.moves[98].priority, 1);	// Quick Attack
 		CHECK(!r.moves[1].description.empty());
 	}
+}
+
+static void checkItems(const RomData& r)
+{
+	const Game& g = r.game;
+	const bool g5 = g.gen == Gen::V;
 	// abilities, natures, items
 	CHECK(r.abilities.size() > (size_t)(g5 ? 164 : 123));
-	if (r.abilities.size() > 1) EQ(r.abilities[1], std::string("Stench"));
+	if (r.abilities.size() > 1) EQ(r.abilities[1], "Stench");
 	EQ(r.abilityText.size(), r.abilities.size());
-	EQ(r.natures.size(), (size_t)25);
-	if (r.natures.size() == 25) { EQ(r.natures[0], std::string("Hardy")); EQ(r.natures[24], std::string("Quirky")); }
+	EQ(r.natures.size(), 25);
+	if (r.natures.size() == 25) { EQ(r.natures[0], "Hardy"); EQ(r.natures[24], "Quirky"); }
 	CHECK(r.items.size() > 400);
 	if (r.items.size() > 17)
 	{
-		EQ(r.items[1].name, std::string("Master Ball"));
-		EQ(r.items[17].name, std::string("Potion"));
-		EQ((int)r.items[17].price, 300);
-		EQ((int)r.items[17].pocket, 1);	// medicine
+		EQ(r.items[1].name, "Master Ball");
+		EQ(r.items[17].name, "Potion");
+		EQ(r.items[17].price, 300);
+		EQ(r.items[17].pocket, 1);	// medicine
 		CHECK(!r.items[17].description.empty());
 	}
 	// TMs: TM01 Focus Punch (Gen IV) / Hone Claws (Gen V); Gen V's TM95 Snarl before HM01 Cut
-	EQ(r.tmMoves.size(), (size_t)(g5 ? 101 : 100));
+	EQ(r.tmMoves.size(), (g5 ? 101 : 100));
 	if (r.tmMoves.size() >= 100)
 	{
-		EQ((int)r.tmMoves[0], g5 ? 468 : 264);
-		EQ((int)r.tmMoves[g5 ? 95 : 92], 15);	// HM01 Cut
-		if (g5) EQ((int)r.tmMoves[94], 555);
+		EQ(r.tmMoves[0], g5 ? 468 : 264);
+		EQ(r.tmMoves[g5 ? 95 : 92], 15);	// HM01 Cut
+		if (g5) EQ(r.tmMoves[94], 555);
 	}
+}
+
+static void checkPlaces(const RomData& r)
+{
+	const Game& g = r.game;
+	const bool g5 = g.gen == Gen::V, dppt = isDppt(g), hgss = isHgss(g), bw = isBw(g), b2w2 = isB2w2(g);
 	// places
-	const char* home = g.id == GameId::DIAMOND || g.id == GameId::PEARL || g.id == GameId::PLATINUM ? "Twinleaf Town" : hgss ? "New Bark Town" : b2w2 ? "Aspertia City" : "Nuvema Town";
+	const char* home = dppt ? "Twinleaf Town" : hgss ? "New Bark Town" : b2w2 ? "Aspertia City" : "Nuvema Town";
 	CHECK(std::find(r.locationNames.begin(), r.locationNames.end(), home) != r.locationNames.end());
 	CHECK(zoneNamed(r, home, false) != nullptr);
 	if (g.id == GameId::PLATINUM) { CHECK(r.zones.count(200) && r.zones.at(200).name == "Valley Windworks"); }
 	if (hgss) { CHECK(r.zones.count(10) && r.zones.at(10).name == "Route 2"); }
 	if (b2w2) { CHECK(r.zones.count(200) && r.zones.at(200).name == "Twist Mountain"); }
 	// wild Pokémon on the first route
-	if (g.gen == Gen::IV && !hgss) { auto z = zoneNamed(r, "Route 201"); CHECK(hasEncounter(z, 396) && hasEncounter(z, 399)); }	// Starly, Bidoof
+	if (dppt) { auto z = zoneNamed(r, "Route 201"); CHECK(hasEncounter(z, 396) && hasEncounter(z, 399)); }	// Starly, Bidoof
 	if (hgss)
 	{
 		auto z = zoneNamed(r, "Route 29");
@@ -711,7 +696,7 @@ static void checkGame(const RomData& r)
 		EQ(swarms, 0);
 		CHECK(hasEncounter(zoneNamed(r, "Route 32"), 211, EncounterKind::SWARM));
 	}
-	if (g.id == GameId::BLACK || g.id == GameId::WHITE) { auto z = zoneNamed(r, "Route 1"); CHECK(hasEncounter(z, 504) && hasEncounter(z, 506)); }	// Patrat, Lillipup
+	if (bw) { auto z = zoneNamed(r, "Route 1"); CHECK(hasEncounter(z, 504) && hasEncounter(z, 506)); }	// Patrat, Lillipup
 	if (b2w2) { auto z = zoneNamed(r, "Route 19"); CHECK(hasEncounter(z, 504) && hasEncounter(z, 509)); }	// Patrat, Purrloin
 	// Black 2/White 2's Hidden Grottos: twenty, one in Floccesy Ranch with Herdier at 10-15
 	if (b2w2)
@@ -757,41 +742,6 @@ static void checkGame(const RomData& r)
 		for (int t = 1; t <= 3; t++) for (auto& kv : sum[t]) if (kv.second != 100) { if (off++ < 3) fprintf(stderr, "  %s zone %u kind %d season %d time %d: %d%%\n", g.title.c_str(), z.first, kv.first.first, kv.first.second, t, kv.second); }
 	}
 	EQ(off, 0);
-	// the first gym leader's team
-	if (g.id == GameId::DIAMOND || g.id == GameId::PEARL || g.id == GameId::PLATINUM)
-	{
-		auto t = trainerNamed(r, "Leader", "Roark");
-		CHECK(t && t->team.size() == 3);
-		if (t && t->team.size() == 3) { EQ((int)t->team[0].species, 74); EQ((int)t->team[0].level, 12); EQ((int)t->team[2].species, 408); EQ((int)t->team[2].level, 14); }
-	}
-	if (hgss)
-	{
-		auto t = trainerNamed(r, "Leader", "Falkner");
-		CHECK(t && t->team.size() == 2);
-		if (t && t->team.size() == 2) { EQ((int)t->team[0].species, 16); EQ((int)t->team[0].level, 9); EQ((int)t->team[1].species, 17); EQ((int)t->team[1].level, 13); }
-	}
-	if (g.id == GameId::BLACK || g.id == GameId::WHITE)
-	{
-		auto t = trainerNamed(r, "Leader", "Lenora");
-		CHECK(t && t->team.size() == 2);
-		if (t && t->team.size() == 2) { EQ((int)t->team[0].species, 507); EQ((int)t->team[0].level, 18); EQ((int)t->team[1].species, 505); EQ((int)t->team[1].level, 20); }
-	}
-	if (b2w2)
-	{
-		auto t = trainerNamed(r, "Leader", "Cheren");
-		CHECK(t && t->team.size() == 2);
-		if (t && t->team.size() == 2) { EQ((int)t->team[0].species, 504); EQ((int)t->team[0].level, 11); EQ((int)t->team[1].species, 506); EQ((int)t->team[1].level, 13); }
-	}
-	// every trainer's Pokémon knows something (from the ROM, or the game's own default from the learnset)
-	int noMoves = 0;
-	for (auto& t : r.trainers) for (auto& m : t.second.team) noMoves += m.moves[0] == 0;
-	EQ(noMoves, 0);
-	// Species.formsAt/formCount: Deoxys has four formes, the Attack Forme right at formsAt; Pikachu none
-	EQ((int)r.species[386].formCount, 4);
-	CHECK(r.species[386].formsAt > g.dexSize && r.species[386].formsAt < r.species.size());
-	if (r.species[386].formsAt < r.species.size()) EQ((int)r.species[r.species[386].formsAt].base[1], 180);
-	EQ((int)r.species[479].formCount, g.id == GameId::DIAMOND || g.id == GameId::PEARL ? 1 : 6);	// Rotom's appliances from Platinum on
-	EQ((int)r.species[25].formCount, 1); EQ((int)r.species[25].formsAt, 0);
 	// Encounter.condition: Platinum's Route 201 dual slot names its GBA game; HGSS's Route 32 fishing swarm says
 	// fishing (2); HGSS headbutt trees say their kind (0 common, 1 rare); Diamond's Route 201 swarm is grass (0)
 	if (g.id == GameId::PLATINUM)
@@ -812,15 +762,52 @@ static void checkGame(const RomData& r)
 		CHECK(fishSwarm); CHECK(common); CHECK(rare);
 	}
 	if (g.id == GameId::DIAMOND) { auto z = zoneNamed(r, "Route 201"); bool ok = false; if (z) for (auto& e : z->encounters) ok = ok || (e.kind == EncounterKind::SWARM && e.condition == 0); CHECK(ok); }
+}
+
+static void checkTrainers(const RomData& r)
+{
+	const Game& g = r.game;
+	const bool dppt = isDppt(g), hgss = isHgss(g), bw = isBw(g);
+	// the first gym leader's team
+	using Team = std::vector<std::pair<int, int>>;		// (species, level; 0: not checked)
+	const char* leader = dppt ? "Roark" : hgss ? "Falkner" : bw ? "Lenora" : "Cheren";
+	const Team want = dppt ? Team{ { 74, 12 }, { 0, 0 }, { 408, 14 } } : hgss ? Team{ { 16, 9 }, { 17, 13 } } : bw ? Team{ { 507, 18 }, { 505, 20 } } :
+		Team{ { 504, 11 }, { 506, 13 } };
+	auto t = trainerNamed(r, "Leader", leader);
+	CHECK(t && t->team.size() == want.size(), "%s: %s", g.title.c_str(), leader);
+	for (size_t i = 0; t && i < t->team.size() && i < want.size(); i++)
+		if (want[i].first) CHECK(t->team[i].species == want[i].first && t->team[i].level == want[i].second, "%s's %zu: %d, level %d", leader, i,
+			t->team[i].species, t->team[i].level);
+	// every trainer's Pokémon knows something (from the ROM, or the game's own default from the learnset)
+	int noMoves = 0;
+	for (auto& t : r.trainers) for (auto& m : t.second.team) noMoves += m.moves[0] == 0;
+	EQ(noMoves, 0);
+}
+
+static void checkForms(const RomData& r)
+{
+	const Game& g = r.game;
+	// Species.formsAt/formCount: Deoxys has four formes, the Attack Forme right at formsAt; Pikachu none
+	EQ(r.species[386].formCount, 4);
+	CHECK(r.species[386].formsAt > g.dexSize && r.species[386].formsAt < r.species.size());
+	if (r.species[386].formsAt < r.species.size()) EQ(r.species[r.species[386].formsAt].base[1], 180);
+	EQ(r.species[479].formCount, g.id == GameId::DIAMOND || g.id == GameId::PEARL ? 1 : 6);	// Rotom's appliances from Platinum on
+	EQ(r.species[25].formCount, 1); EQ(r.species[25].formsAt, 0);
 	// forms: Deoxys' Attack Forme has 180 Attack
 	uint16_t dx = speciesIndex(r, 386, 1);
 	CHECK(dx > g.dexSize && dx < r.species.size());
-	if (dx < r.species.size()) EQ((int)r.species[dx].base[1], 180);
-	EQ((int)speciesIndex(r, 25, 0), 25);
+	if (dx < r.species.size()) EQ(r.species[dx].base[1], 180);
+	EQ(speciesIndex(r, 25, 0), 25);
+}
+
+static void checkSprites(const RomData& r)
+{
+	const Game& g = r.game;
+	const bool g5 = g.gen == Gen::V;
 	// sprites: Gen IV two 80x80 frames, Gen V 96x96 (animated); normal and shiny palettes differ
 	auto t0 = std::chrono::steady_clock::now();
 	auto sp = r.sprite(25);
-	double spMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+	const double spMs = msSince(t0);
 	fprintf(stderr, "  sprite 25: %.1f ms, %zu frames\n", spMs, sp ? sp->frames.size() : 0);
 	CHECK(sp != nullptr);
 	if (sp)
@@ -856,6 +843,23 @@ static void checkGame(const RomData& r)
 	}
 }
 
+// what every one of the nine games must show
+static void checkGame(const RomData& r)
+{
+	const Game& g = r.game;
+	fprintf(stderr, "  %s: %zu species, %zu moves, %zu items, %zu zones, %zu trainers\n", g.title.c_str(), r.species.size(), r.moves.size(), r.items.size(), r.zones.size(), r.trainers.size());
+	EQ(g.romHash.size(), 40);
+	CHECK(r.species.size() > (size_t)g.dexSize);
+	if (r.species.size() <= (size_t)g.dexSize) return;
+	checkSpecies(r);
+	checkMoves(r);
+	checkItems(r);
+	checkPlaces(r);
+	checkTrainers(r);
+	checkForms(r);
+	checkSprites(r);
+}
+
 // everything RomData holds, flattened (to compare a decode with its cache)
 static std::string digestOf(const RomData& r)
 {
@@ -881,8 +885,8 @@ static std::string digestOf(const RomData& r)
 	return d;
 }
 
-// the battle overlay's bytes for the RAM reader: there, and (with NDS_RAM_DUMPS = ~/nds-companion/ram-kit/out, the RAM
-// recorded on the handhelds) in RAM during the recorded battles and not on the field
+// the battle overlay's bytes for the RAM reader: there, and (with NDS_RAM_DUMPS, a folder of the RAM recorded on the
+// handhelds: nds-ram-test's) in RAM during the recorded battles and not on the field
 static std::vector<uint8_t> dumpAt(const std::string& f, uint32_t addr, uint32_t len)
 {
 	std::vector<uint8_t> v(len);
@@ -916,31 +920,25 @@ static void checkHints(const RomData& r)
 
 static void testRoms(const std::string& dir, const std::string& cache)
 {
-	DIR* d = opendir(dir.c_str());
-	if (!d) { fprintf(stderr, "FAIL no ROM folder %s\n", dir.c_str()); fails++; return; }
-	std::vector<std::string> files;
-	while (dirent* e = readdir(d)) { std::string n = e->d_name; if (n.size() > 4 && n.compare(n.size() - 4, 4, ".nds") == 0) files.push_back(dir + "/" + n); }
-	closedir(d);
-	std::sort(files.begin(), files.end());
-	for (auto& f : files)
+	for (auto& f : gamesIn(dir, ".nds"))
 	{
-		// with a cache: drop this ROM's, decode (and write it), then read it back; both must say the same
+		// drop this ROM's cache, decode (and write it), then read it back; both must say the same
 		std::string digest[2];
-		for (int pass = 0; pass < (cache.empty() ? 1 : 2); pass++)
+		for (int pass = 0; pass < 2; pass++)
 		{
 			std::string err;
 			RomLoadInfo info;
 			auto r = loadRom(f, cache, &err, &info);
-			CHECK(r != nullptr);
-			if (!r) { fprintf(stderr, "FAIL %s: %s\n", f.c_str(), err.c_str()); break; }
+			CHECK(r, "%s: %s", f.c_str(), err.c_str());
+			if (!r) break;
 			if (pass == 0 && info.fromCache) { unlink(info.cacheFile.c_str()); r = loadRom(f, cache, &err, &info); if (!r) break; }
 			fprintf(stderr, "%s: %s in %.0f ms (cache %zu KiB)\n", r->game.code.c_str(), info.fromCache ? "cache read" : "decoded", info.ms, info.cacheBytes / 1024);
-			if (!cache.empty()) EQ(info.fromCache, pass == 1);
+			EQ(info.fromCache, pass == 1);
 			if (r->game.hack.empty()) checkGame(*r); else checkHack(*r);
 			digest[pass] = digestOf(*r);
 			if (pass == 0) checkHints(*r);
 		}
-		if (!cache.empty()) CHECK(!digest[0].empty() && digest[0] == digest[1]);
+		CHECK(!digest[0].empty() && digest[0] == digest[1]);
 	}
 	rusage ru;
 	getrusage(RUSAGE_SELF, &ru);
@@ -949,9 +947,7 @@ static void testRoms(const std::string& dir, const std::string& cache)
 
 static void writeRom(const std::string& p, const Bytes& b, time_t when)
 {
-	FILE* f = fopen(p.c_str(), "wb");
-	CHECK(f && fwrite(b.data(), 1, b.size(), f) == b.size());
-	if (f) fclose(f);
+	writeFile(p, b);
 	timeval t[2] = { { when, 0 }, { when, 0 } };
 	utimes(p.c_str(), t);
 }
@@ -960,8 +956,8 @@ static void writeRom(const std::string& p, const Bytes& b, time_t when)
 // same, is read again (its pages showed the first one's Pokémon)
 static void testCache()
 {
-	char tmpl[] = "/tmp/nds-rom-test-XXXXXX";
-	const std::string dir = mkdtemp(tmpl), p = dir + "/game.nds", cache = dir + "/cache";
+	const TempDir dir;
+	const std::string p = dir.path + "/game.nds", cache = dir.path + "/cache";
 	const time_t now = time(nullptr);
 	const Bytes a = romgen::platinum(45), b = romgen::platinum(200);
 	EQ(a.size(), b.size());
@@ -980,15 +976,14 @@ static void testCache()
 	writeRom(p, b, now);
 	EQ(hp(false), 200);
 	EQ(hp(true), 200);
-	if (system(("rm -rf '" + dir + "'").c_str()) != 0) {}
 }
 
 // an hg-engine build is told by its files, whatever its base's language: one of the American release was read as HeartGold
 // itself. (These have no texts, so what is said about them is the check; the game itself fails on its own missing files)
 static void testHgEngineBase()
 {
-	char tmpl[] = "/tmp/nds-rom-test-XXXXXX";
-	const std::string dir = mkdtemp(tmpl), p = dir + "/game.nds";
+	const TempDir dir;
+	const std::string p = dir.path + "/game.nds";
 	for (const char* code : { "IPKE", "IPGE", "IPKS", "IPKJ" })
 		for (bool hge : { false, true })
 		{
@@ -997,7 +992,6 @@ static void testHgEngineBase()
 			CHECK(!loadRom(p, "", &err));
 			EQ(err == "an hg-engine ROM whose texts weren't found", hge);
 		}
-	if (system(("rm -rf '" + dir + "'").c_str()) != 0) {}
 }
 
 int main(int argc, char** argv)
@@ -1013,7 +1007,9 @@ int main(int argc, char** argv)
 	testLz();
 	testGen4Text();
 	testGen5Text();
-	if (argc > 1) testRoms(argv[1], argc > 2 ? argv[2] : "");
-	fprintf(stderr, "nds-rom-test: %d checks, %d failed\n", checks, fails);
-	return fails ? 1 : 0;
+	const std::string roms = folderOf(argc, argv, 1, "NDS_ROMS");
+	const TempDir cache;
+	if (roms.empty()) fprintf(stderr, "no ROMs given (a folder, or NDS_ROMS): what the games themselves must show not checked\n");
+	else testRoms(roms, argc > 2 ? argv[2] : cache.path);
+	return report("nds-rom-test");
 }
