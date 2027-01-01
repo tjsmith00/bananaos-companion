@@ -60,6 +60,9 @@ GBA Pokémon games use the DS pages: a change in `src/nds/pages.cpp`, `logic.cpp
 - **The program may need only glibc 2.38 or older, and freetype, zlib and libdrm.** The `build` job checks this.
 - **A new file in `games` needs its line in `games/index.tsv`,** or the game isn't found. No tool here writes it; the
   columns are in its first line, and `makeIndex` in `src/gamecomp.cpp` is the form.
+- **`docs/SUPPORTED-GAMES.md` lists every game.** After a change in `games`, run `python3 tools/games-list.py`: a test fails
+  when the list is behind. Its Pokémon part is written by hand, from `src/nds/model.cpp`, `src/pokemon.cpp` and
+  `src/gba/hacks.cpp`.
 - **`quality` in a game file or guide is a claim.** `live-verified` is only for what was seen in a running game.
 - **Text on a page is looked up in `lang/*.tsv` by its English words.** Changing the English loses its translations.
 

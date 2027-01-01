@@ -28,12 +28,16 @@ games on your card that it knows. If something goes wrong, look in `/data/banana
 
 ## Games
 
+**[The full list of supported games](docs/SUPPORTED-GAMES.md)** has every game, with the versions it knows.
+
 | | |
 |---|---|
 | **Pokémon, GBA** | Ruby, Sapphire, Emerald, FireRed, LeafGreen |
 | **Pokémon, DS** | Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2, White 2 |
-| **ROM hacks, GBA** | Unbound, Gaia, Glazed, Heart & Soul, Lazarus, Seaglass, SoulGold (particular releases only) |
-| **Other GBA games** | 504, a file each in [`games`](games): 214 seen working in a running game, 168 not checked in one yet, 122 with notes only |
+| **Pokémon ROM hacks** | Gaia, Glazed, Golden Glazed, Heart & Soul, Lazarus, Seaglass, SoulGold, Unbound, Origin HeartGold (particular versions) |
+| **Other GBA games** | 504, among them Metroid Fusion, Golden Sun, Advance Wars 2 and Castlevania: Aria of Sorrow |
+
+The Pokémon games work in English and Spanish.
 
 To add or mend one of the other GBA games, see [`docs/GAMES.md`](docs/GAMES.md). A file in `/data/banana/companions` on
 the card is used before the app's own, so you can try yours without building anything.
