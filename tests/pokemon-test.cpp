@@ -214,22 +214,14 @@ static void testPlainParty()
 		CHECK(!decodeParty(partySlot(m, true, true).data(), d, MonCoding::PLAIN));
 		// Pokémon Unbound leaves the checksum 0: the slot counts by its "has a species" bit (0x13 bit 1)
 		auto z = plain; z[0x1c] = z[0x1d] = 0;
-		CHECK(decodeParty(z.data(), d, MonCoding::PLAIN) && d.species == 906);
+		CHECK(decodeParty(z.data(), d, MonCoding::PLAIN) && d.species == 906 && d.level == 23 && d.nick == "Sparky");
+		CHECK(!decodeParty(z.data(), d, MonCoding::ENCRYPTED));
+		CHECK(decodeParty(z.data(), d, MonCoding::EITHER) && d.species == 906);
 		z[0x13] = 0;
 		CHECK(!decodeParty(z.data(), d, MonCoding::PLAIN));
 		z[0x13] = 3;	// a bad egg
 		CHECK(!decodeParty(z.data(), d, MonCoding::PLAIN));
 	}
-	// the Larvitar Pokémon Unbound 2.1.1.1 gives at its start, as gpSP's EWRAM had it (gPlayerParty[0])
-	auto h = [](const char* x) { std::vector<uint8_t> v; for (; x[0] && x[1]; x += 2) v.push_back((uint8_t)strtoul(std::string(x, 2).c_str(), nullptr, 16)); return v; };
-	auto lv = h("4f5bf479a95be606c6d5e6eadde8d5e6ffef0202bbd5ffffffffff0000000000f6002c0030020000002303002b005800c9002c001e0f0a1900000000000000000000000000850a02397ecb1e00000000000000000aff20002000110012000f000f001100");
-	Mon d;
-	CHECK(lv.size() == 100 && decodeParty(lv.data(), d, MonCoding::PLAIN));
-	EQ(d.species, 246);
-	EQ(d.nick, "Larvitar");
-	EQ(d.level, 10);
-	CHECK(!decodeParty(lv.data(), d, MonCoding::ENCRYPTED));
-	CHECK(decodeParty(lv.data(), d, MonCoding::EITHER) && d.species == 246);
 }
 
 static void testNatures()
