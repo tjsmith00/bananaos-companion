@@ -1,71 +1,86 @@
 # BananaOS Companion
 
-Pages about the game you are playing, on the other screen. For the Pokémon games on the Game Boy Advance and the Nintendo
-DS: your party, the battle, the team, what can be caught here, the map, a guide, the Pokédex and a journey log. For 504
-other Game Boy Advance games: status, battle, map, items and progress, from a file for each game (214 seen working in a
-running game, 168 not yet, 122 notes only). It holds no emulator and no game data: names, sprites and tables are read from
-the player's own ROM, and the game's state from the emulator that runs it.
+Live pages about the game you are playing, on the other screen of an Anbernic RG DS or RG DS Plus. An app for
+[BananaOS](https://github.com/Bananalinux/BananaLinux).
 
-It is an app for [BananaOS](https://github.com/Bananalinux/BananaLinux) (Anbernic RG DS and RG DS Plus), where it began as
-built-in parts, and it is updated on its own. BananaOS starts it with a game it knows. Its tile on the Apps shelf has the
-switches (Pokémon games, other games, and challenge mode: notes for a
-Nuzlocke-style run of a Pokémon game), says whether all it needs is on, and
-lists the games on the card it knows. Games switched off are played without its pages. Beside a GBA game its
-pages have the second screen; in a DS game (BananaDS) they open from an icon over the bottom screen. It needs a BananaOS
-with companion apps (`docs/COMPANION-APPS.md` there).
+<img src="store/screen-top.png" alt="The app's own screen: the companion is on and ready for Game Boy Advance and DS games"> <img src="store/screen.png" alt="The app's switches, and the games it knows on the card">
+
+- **Pokémon games (GBA and DS):** your party, the battle, your team, what you can catch here, the map, a guide, the
+  Pokédex and a journey log. Challenge mode adds notes for a Nuzlocke-style run.
+- **504 other GBA games:** status, battle, map, items and progress.
+
+It comes with no emulator and no games. Names, sprites and tables are read from your own ROM, and the game's state from
+the emulator that runs it.
+
+## Using it
+
+**It needs a BananaOS with companion apps, which no BananaOS release has yet**, and it isn't in the BananaOS Store yet.
+
+To try it on a BananaOS that has them, unpack the zip of the
+[latest release](https://github.com/tjsmith00/bananaos-companion/releases/latest) into
+`/data/store/apps/bananaos-companion` on the handheld. Then start a game it knows:
+
+- **GBA games:** the pages are on the second screen.
+- **DS games (in BananaDS):** tap the icon in the corner of the bottom screen to open them.
+
+The app's own tile, on the Apps shelf, has switches for Pokémon games, other games and challenge mode, and lists the
+games on your card that it knows. If something goes wrong, look in `/data/banana/logs/companion-app.log`.
 
 ## Games
 
-- GBA: Ruby, Sapphire, Emerald, FireRed, LeafGreen, and the ROM hacks Unbound, Gaia, Glazed, Heart & Soul, Lazarus,
-  Seaglass and SoulGold (each known by its exact release)
-- DS: Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2, White 2
-- Other GBA games: a file each in `games` (how they are written: `docs/GAMES.md`). One in `/data/banana/companions` on the
-  card is used before ours, to try one out
+| | |
+|---|---|
+| **Pokémon, GBA** | Ruby, Sapphire, Emerald, FireRed, LeafGreen |
+| **Pokémon, DS** | Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2, White 2 |
+| **ROM hacks, GBA** | Unbound, Gaia, Glazed, Heart & Soul, Lazarus, Seaglass, SoulGold (particular releases only) |
+| **Other GBA games** | 504, a file each in [`games`](games): 214 seen working in a running game, 168 not checked in one yet, 122 with notes only |
 
-The game files and what reads them came from BananaOS, whose own copy goes with its built-in companions: mend them here.
+To add or mend one of the other GBA games, see [`docs/GAMES.md`](docs/GAMES.md). A file in `/data/banana/companions` on
+the card is used before the app's own, so you can try yours without building anything.
 
 ## Building
 
-`make` builds the app, `build/companion`; `make test` builds and runs the tests (g++, freetype, zlib, python3; add `-j6`
-or so). `GBA_ROMS`, `GBA_HACKS` and `NDS_ROMS` name folders of your own games for more checks. Never commit a ROM.
+You need g++, make, pkg-config, python3, and the development files of freetype, zlib and libdrm.
 
-For the handheld, with the compiler of a BananaOS build:
+```sh
+make -j6            # the app, for this computer: build/companion
+make -j6 test       # build and run the tests
+```
 
-    CROSS=<BananaLinux>/output/rgds-plus/host/bin/aarch64-linux- make package
+Some checks need real games, and are skipped without them. `GBA_ROMS`, `GBA_HACKS` and `NDS_ROMS` name folders of your
+own. Never commit a ROM.
 
-makes `dist/bananaos-companion-<version>.zip`. To try it, unpack it into `/data/store/apps/bananaos-companion` on the
-handheld and start a game it knows; what it says is in `/data/banana/logs/companion-app.log`.
+The zip for the handheld needs an aarch64 compiler, such as the one of a BananaOS build:
 
-## A release
+```sh
+CROSS=<BananaLinux>/output/rgds-plus/host/bin/aarch64-linux- make package    # dist/bananaos-companion-<version>.zip
+```
 
-Work goes into `dev`, by pull requests. For a release, raise `VERSION` in `dev` and merge `dev` into `main`: GitHub
-tests it, builds the zip and makes a draft release with it (`.github/workflows/build.yml`). Write its notes and publish
-it; that makes the tag `v<version>`. The Store follows the releases by itself once its catalog has the app;
-`store/entry.json` is the entry to propose, with `store/icon.png` (drawn by `tools/icon.py`), `store/screen.png` and
-`store/screen-top.png` (the app's own page, its bottom and top screen: `companion --home-picture <out> 640x480`, at half
-size). Its `requires` is 0.8.2, the BananaOS companion apps are meant for: if they come in a later one, put that one's
-version there.
+Without one, GitHub can build it: Actions > Build > Run workflow.
 
-## Where things are
+## Contributing
 
-| Path | What |
-|---|---|
-| `app` | the program: which games it takes, its start and end, `companion.conf` for BananaOS |
-| `src/nds` | the shared part - the model, the advice, the pages, the guide's loader - and the DS games' ROM and memory readers |
-| `src/gba`, `src/pokemon.cpp`, `src/pokemap.cpp` | the GBA games' readers, handing the shared part what it needs |
-| `src/complink.*`, `src/bcomp.*` | reading a running game's memory from an emulator (BananaFront, BananaDS) |
-| `src/bovl.*`, `src/nds/overlay.*` | handing the pages to a program that shows them over a game's screen (BananaDS) |
-| `src/soft.*`, `src/glass.*`, `src/theme.*`, `rnds` | the drawing and BananaOS's themes |
-| `src/gamecomp.*`, `src/expr.*`, `games`, `src/nds/gamepages.inc` | the other games: the reader, their files, their pages |
-| `guides` | our own guide for each game (`tools/nds-validate.py` checks them) |
-| `lang` | the translations, BananaOS's own files (their translators are named in them) |
-| `tests/themes` | five of BananaOS's themes, for the pages' test |
+Open pull requests into `dev`; GitHub runs the tests on each. [`CLAUDE.md`](CLAUDE.md) says where things are in the code
+and what to look out for.
+
+## Releasing
+
+1. Raise `VERSION` in `dev`.
+2. Merge `dev` into `main` by a pull request. GitHub tests it, builds the zip and makes a draft release with it.
+3. Write the draft's notes and publish it, which also makes the tag `v<version>`.
+
+Once the app is in the BananaOS Store, the Store follows these releases by itself. It offers pre-releases to everyone too,
+so keep a test version as a draft. `store` has the entry to propose for its catalog, with its pictures.
 
 ## Licence and credits
 
-MIT (`LICENSE`). The companion is by JorreFog and the BananaOS contributors; the git history here is theirs, taken from
-BananaOS with each change's author (the game files' is in BananaOS, up to commit c997331). The idea is [PokeDaisy](https://github.com/lidor30/pokedaisy)'s, by Lidor Itzhari.
-Fonts: Pixelify Sans, Fusion Pixel, Inter and Nunito, each SIL OFL 1.1 (their licences are beside them); `third_party`:
-stb, public domain or MIT.
+MIT, see [`LICENSE`](LICENSE).
+
+- The companion is by JorreFog and the BananaOS contributors. It began as a part of BananaOS, and the git history here is
+  theirs, with each change's author. The game files' earlier history is in BananaOS, up to commit c997331.
+- The idea is [PokeDaisy](https://github.com/lidor30/pokedaisy)'s, by Lidor Itzhari.
+- The translations are BananaOS's; each file in [`lang`](lang) names its translators.
+- Fonts: Pixelify Sans, Fusion Pixel, Inter and Nunito, each under the SIL OFL 1.1, with their licences beside them.
+- `third_party`: stb, public domain or MIT.
 
 Not affiliated with Nintendo, Game Freak or The Pokémon Company.
