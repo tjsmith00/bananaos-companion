@@ -1,16 +1,11 @@
-// the companion's shared-memory link (complink.h): RetroArch's READ_CORE_MEMORY lines answered through the universal
-// companion export (bcomp, ~/banana-emu/common/COMPANION-SPEC.md) - a producer in this process stands in for
-// BananaFront
+// The companion's shared-memory link (complink.h): RetroArch's READ_CORE_MEMORY lines answered through the universal
+// companion export (bcomp.h). A producer in this process stands in for the emulator.
 #include "complink.h"
 #include "bcomp.h"
 #include "hexbytes.h"
-#include <cstdio>
+#include "test.h"
 #include <cstring>
-#include <string>
 #include <unistd.h>
-
-static int fails;
-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
 // the answers' bytes as text and back
 static void testHexBytes()
@@ -22,8 +17,8 @@ static void testHexBytes()
 	CHECK(t.size() == 1 + 3 * 256 && t.compare(0, 7, "x 00 01") == 0 && t.compare(t.size() - 3, 3, " ff") == 0);
 	banana::takeHexBytes(t.data() + 1, t.data() + t.size(), back);
 	CHECK(back == all);
-	auto take = [](const std::string& s) { std::vector<uint8_t> v; banana::takeHexBytes(s.data(), s.data() + s.size(), v); return v; };
-	typedef std::vector<uint8_t> V;
+	using V = std::vector<uint8_t>;
+	auto take = [](const std::string& s) { V v; banana::takeHexBytes(s.data(), s.data() + s.size(), v); return v; };
 	CHECK(take("01 FF 0a") == (V{ 1, 255, 10 }));
 	CHECK(take("  5   b ") == (V{ 5, 11 }));		// (one digit, spaces around)
 	CHECK(take("").empty() && take("   ").empty() && take("-1 no memory").empty());
@@ -31,21 +26,21 @@ static void testHexBytes()
 	CHECK(take("12 3z 13") == (V{ 0x12, 3 }));
 }
 
-int main()
+// requests out, answers back, through a producer in this process
+static void testLink()
 {
-	testHexBytes();
-	char path[256];
-	snprintf(path, sizeof path, "%s/complink-test-%d.shm", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid());
+	TempDir dir;
+	const std::string path = dir.path + "/link.shm";
 	banana::CompLink link;
 	CHECK(link.create(path));
 	CHECK(!link.attached());
-	CHECK(link.send("READ_CORE_MEMORY 2000010 4\n") == false);	// no producer: the caller keeps its pipe
+	CHECK(!link.send("READ_CORE_MEMORY 2000010 4\n"));	// no producer: the caller keeps its pipe
 
-	static uint8_t ewram[0x40000];
-	for (int i = 0; i < 0x40000; i++) ewram[i] = (uint8_t)(i * 3);
+	std::vector<uint8_t> ewram(0x40000);
+	for (size_t i = 0; i < ewram.size(); i++) ewram[i] = (uint8_t)(i * 3);
 	bcomp_producer p;
-	CHECK(bcomp_attach(&p, path) == 0);
-	bcomp_add_region(&p, "ewram", 0x02000000, 0x40000, BCOMP_R_RAM, 0x8000, ewram);
+	CHECK(bcomp_attach(&p, path.c_str()) == 0);
+	bcomp_add_region(&p, "ewram", 0x02000000, 0x40000, BCOMP_R_RAM, 0x8000, ewram.data());
 	bcomp_publish(&p);
 	CHECK(link.attached());
 
@@ -53,11 +48,10 @@ int main()
 	CHECK(link.receive().empty());		// not answered yet
 	CHECK(link.send("READ_CORE_MEMORY 2000020 1\n"));	// queued behind the set in flight
 	bcomp_service(&p, 7);
-	std::string r = link.receive();
-	CHECK(r == "READ_CORE_MEMORY 2000010 30 33 36 39\nREAD_CORE_MEMORY 3000000 -1 no memory\n");
+	EQ(link.receive(), "READ_CORE_MEMORY 2000010 30 33 36 39\nREAD_CORE_MEMORY 3000000 -1 no memory\n");
 	CHECK(link.receive().empty());		// the queued set goes out now
 	bcomp_service(&p, 8);
-	CHECK(link.receive() == "READ_CORE_MEMORY 2000020 60\n");
+	EQ(link.receive(), "READ_CORE_MEMORY 2000020 60\n");
 
 	// a set the producer never answers (a paused or stuck emulator) is given up after a second: the next goes out
 	CHECK(link.send("READ_CORE_MEMORY 2000030 1\n"));
@@ -66,7 +60,7 @@ int main()
 	CHECK(link.receive().empty() && !link.waiting());
 	CHECK(link.send("READ_CORE_MEMORY 2000031 1\n"));
 	bcomp_service(&p, 9);
-	CHECK(link.receive() == "READ_CORE_MEMORY 2000031 93\n");
+	EQ(link.receive(), "READ_CORE_MEMORY 2000031 93\n");
 
 	bcomp_ra_begin(&p);
 	p.shm->ra.state = BCOMP_RA_ACTIVE;
@@ -79,8 +73,12 @@ int main()
 
 	bcomp_detach(&p);
 	link.close();
-	CHECK(access(path, F_OK) != 0);		// removed with the link
-	if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
-	puts("complink-test: all passed");
-	return 0;
+	CHECK(access(path.c_str(), F_OK) != 0);		// removed with the link
+}
+
+int main()
+{
+	testHexBytes();
+	testLink();
+	return report("complink-test");
 }

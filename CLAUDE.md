@@ -15,10 +15,13 @@ build/companion --takes gba <rom>               # exit status 0: a game it knows
 build/companion --home-picture <out> 640x480    # the app's own screen: <out>-top.ppm, <out>-bot.ppm
 ```
 
-- For one test, `make build/tests/<name>-test`, then run it with the arguments and environment `tests/run.sh` gives it.
-  `app` also needs the made-up game `pokemon` leaves in `tests/out`.
-- `GBA_ROMS`, `GBA_HACKS` and `NDS_ROMS` (folders of real games) turn on more checks. GitHub has no ROMs, so it skips
-  them: say so when a change to a ROM or memory reader was only tested without.
+- For one test, `make build/tests/<name>-test && sh tests/run.sh <name>` (or more names). `app` needs `build/companion` and
+  `build/tests/pokemon-test` too: it runs beside the game `pokemon` makes. What the tests share is in `tests/test.h`:
+  `CHECK`, `EQ`, bytes, files, a temporary folder.
+- `GBA_ROMS`, `GBA_HACKS`, `NDS_ROMS` (folders of real games) and `NDS_RAM_DUMPS` (a DS's recorded RAM) turn on more checks:
+  `tests/run.sh` says which, and lists what it skipped. GitHub has no ROMs, so it skips them: say so when a change to a ROM
+  or memory reader was only tested without.
+- `make generators` builds the tools that read the player's ROMs: tables for `src/gba`, and dumps to look at by eye.
 - `make package` needs an aarch64 compiler (`CROSS`). GitHub's `build` job makes the same zip on an ARM machine.
 
 ## Branches and releases
