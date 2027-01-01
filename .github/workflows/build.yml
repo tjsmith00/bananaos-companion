@@ -1,5 +1,5 @@
-# Tests the app and builds the handhelds' zip, for each pull request and by hand (the zip is with the run).
-# Work goes into dev. Merging dev into main also makes a draft release with the zip: write its notes, then publish it.
+# Work goes into dev: a pull request into it is tested. One into main has the handhelds' zip built too (it is with the run).
+# Merging dev into main also makes a draft release with the zip: write its notes, then publish it.
 name: Build
 
 on:
@@ -12,7 +12,24 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ make pkg-config libfreetype-dev zlib1g-dev libdrm-dev
+
+      - name: Test
+        run: make -j"$(nproc)" test
+
   build:
+    if: github.event_name != 'pull_request' || github.base_ref != 'dev'
     # an ARM machine, as the handhelds are: no cross compiler
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -35,9 +52,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends g++ make pkg-config libfreetype-dev zlib1g-dev libdrm-dev
-
-      - name: Test
-        run: make -j"$(nproc)" test
 
       - name: Package
         run: make package
@@ -62,7 +76,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency: release
