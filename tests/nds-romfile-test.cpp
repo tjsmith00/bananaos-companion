@@ -1,28 +1,20 @@
-// the DS Pokémon companion's ROM file (nds/romfile.h): the header of a game kept in a .zip (stored and deflated, the DS
+// The DS Pokémon companion's ROM file (nds/romfile.h): the header of a game kept in a .zip (stored and deflated, the DS
 // game not the first member), and the wait for run-bananads' unpacked copy (not there, being unpacked, older than the
 // zip, another game's, whole; given up when the game ends); and a GBA game's bytes kept while it runs (gbafile.h: a file
 // mapped, an archive's member unpacked)
 #include "nds/romfile.h"
 #include "gbafile.h"
 #include "nds-romgen.h"
-#include <chrono>
-#include <cstdio>
+#include "test.h"
 #include <cstring>
-#include <fstream>
-#include <string>
+#include <functional>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <thread>
 #include <unistd.h>
-#include <vector>
 #include <zlib.h>
 
 using namespace banana::nds;
-static int fails;
-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
-
-static void p16(std::vector<uint8_t>& v, uint16_t x) { v.push_back((uint8_t)x); v.push_back((uint8_t)(x >> 8)); }
-static void p32(std::vector<uint8_t>& v, uint32_t x) { p16(v, (uint16_t)x); p16(v, (uint16_t)(x >> 16)); }
 
 // a .zip of the given members, each stored or deflated (raw deflate, as zip tools write it)
 struct Member { std::string name; std::vector<uint8_t> data; bool deflate; };
@@ -45,22 +37,22 @@ static std::vector<uint8_t> makeZip(const std::vector<Member>& ms)
 		}
 		const uint32_t crc = (uint32_t)crc32(0, m.data.data(), (uInt)m.data.size()), at = (uint32_t)out.size();
 		const uint16_t method = m.deflate ? 8 : 0;
-		p32(out, 0x04034b50); p16(out, 20); p16(out, 0); p16(out, method); p16(out, 0); p16(out, 0x21);
-		p32(out, crc); p32(out, (uint32_t)body.size()); p32(out, (uint32_t)m.data.size()); p16(out, (uint16_t)m.name.size()); p16(out, 0);
-		out.insert(out.end(), m.name.begin(), m.name.end());
-		out.insert(out.end(), body.begin(), body.end());
-		p32(cd, 0x02014b50); p16(cd, 20); p16(cd, 20); p16(cd, 0); p16(cd, method); p16(cd, 0); p16(cd, 0x21);
-		p32(cd, crc); p32(cd, (uint32_t)body.size()); p32(cd, (uint32_t)m.data.size()); p16(cd, (uint16_t)m.name.size());
-		p16(cd, 0); p16(cd, 0); p16(cd, 0); p16(cd, 0); p32(cd, 0); p32(cd, at);
-		cd.insert(cd.end(), m.name.begin(), m.name.end());
+		const std::vector<uint8_t> name(m.name.begin(), m.name.end());
+		add32(out, 0x04034b50); add16(out, 20); add16(out, 0); add16(out, method); add16(out, 0); add16(out, 0x21);
+		add32(out, crc); add32(out, (uint32_t)body.size()); add32(out, (uint32_t)m.data.size()); add16(out, (uint16_t)name.size()); add16(out, 0);
+		add(out, name);
+		add(out, body);
+		add32(cd, 0x02014b50); add16(cd, 20); add16(cd, 20); add16(cd, 0); add16(cd, method); add16(cd, 0); add16(cd, 0x21);
+		add32(cd, crc); add32(cd, (uint32_t)body.size()); add32(cd, (uint32_t)m.data.size()); add16(cd, (uint16_t)name.size());
+		add16(cd, 0); add16(cd, 0); add16(cd, 0); add16(cd, 0); add32(cd, 0); add32(cd, at);
+		add(cd, name);
 	}
 	const uint32_t cdAt = (uint32_t)out.size();
-	out.insert(out.end(), cd.begin(), cd.end());
-	p32(out, 0x06054b50); p16(out, 0); p16(out, 0); p16(out, (uint16_t)ms.size()); p16(out, (uint16_t)ms.size());
-	p32(out, (uint32_t)cd.size()); p32(out, cdAt); p16(out, 0);
+	add(out, cd);
+	add32(out, 0x06054b50); add16(out, 0); add16(out, 0); add16(out, (uint16_t)ms.size()); add16(out, (uint16_t)ms.size());
+	add32(out, (uint32_t)cd.size()); add32(out, cdAt); add16(out, 0);
 	return out;
 }
-static void writeFile(const std::string& p, const std::vector<uint8_t>& v) { std::ofstream(p, std::ios::binary).write((const char*)v.data(), v.size()); }
 static void setTime(const std::string& p, time_t t) { struct timeval tv[2] = { { t, 0 }, { t, 0 } }; utimes(p.c_str(), tv); }
 
 // a cartridge image: a header with a game code and title, then some bytes
@@ -100,34 +92,36 @@ static void testKeepGba(const std::string& dir)
 	for (const char* f : { "/empty.gba", "/none.gba", "/none.zip", "" }) { const auto r = banana::keepGba(dir + f, 32u << 20); CHECK(r && r->size() == 0); }
 }
 
-int main()
+// plain files, and names: a .zip by its ending in any case
+static void testPlain(const std::string& dir, const std::vector<uint8_t>& pt)
 {
-	char tmpl[] = "/tmp/nds-romfile-XXXXXX";
-	const std::string dir = mkdtemp(tmpl), unz = dir + "/unzipped";
-	mkdir(unz.c_str(), 0755);
-	testKeepGba(dir);
-	const auto pt = rom("CPUE"), hg = rom("IPKE");
 	uint8_t h[0x200];
-
-	// plain files, and names: a .zip by its ending in any case
 	writeFile(dir + "/plain.nds", pt);
 	CHECK(romHeader(dir + "/plain.nds", h) && !memcmp(h, pt.data(), 0x200));
 	CHECK(!romZipped(dir + "/plain.nds") && romZipped(dir + "/a.zip") && romZipped(dir + "/A.ZIP") && !romZipped(".zip"));
 	writeFile(dir + "/short.nds", std::vector<uint8_t>(0x100));
 	CHECK(!romHeader(dir + "/short.nds", h));
 	CHECK(!romHeader(dir + "/none.nds", h));
+	CHECK(!hgEngineRom(dir + "/plain.nds") && !hgEngineRom(dir + "/none.nds"));
+}
 
-	// zipped: the DS game's header, not the zip's bytes; after a text member; stored and deflated; no DS game in it
-	const std::string zs = dir + "/Pokemon - Platinum Version (USA) (Rev 1).zip", zd = dir + "/deflated.ZIP", zn = dir + "/none.zip";
-	writeFile(zs, makeZip({ { "readme.txt", { 'h', 'i' }, false }, { "Pokemon - Platinum Version (USA) (Rev 1).nds", pt, false } }));
+// zipped: the DS game's header, not the zip's bytes; after a text member; stored and deflated; no DS game in it
+static void testZipped(const std::string& dir, const std::vector<uint8_t>& pt, const std::vector<uint8_t>& hg)
+{
+	uint8_t h[0x200] = {};
+	const std::string zs = dir + "/stored.zip", zd = dir + "/deflated.ZIP", zn = dir + "/none.zip";
+	writeFile(zs, makeZip({ { "readme.txt", { 'h', 'i' }, false }, { "game.nds", pt, false } }));
 	writeFile(zd, makeZip({ { "game.NDS", hg, true } }));
 	writeFile(zn, makeZip({ { "readme.txt", { 'h', 'i' }, true } }));
-	memset(h, 0, sizeof h);
 	CHECK(romHeader(zs, h) && !memcmp(h, pt.data(), 0x200));
 	CHECK(romHeader(zd, h) && !memcmp(h, hg.data(), 0x200));
 	CHECK(!romHeader(zn, h));
+	CHECK(!hgEngineRom(zs) && !hgEngineRom(zn));
+}
 
-	// an hg-engine build, by its file names, plain and zipped; the game itself in the same language isn't one
+// an hg-engine build, by its file names, plain and zipped; the game itself in the same language isn't one
+static void testHgEngine(const std::string& dir)
+{
 	for (bool hge : { false, true })
 	{
 		const auto g = romgen::heartgold("IPKF", hge);
@@ -137,67 +131,106 @@ int main()
 		writeFile(f + "-d.zip", makeZip({ { "game.nds", g, true } }));
 		CHECK(hgEngineRom(f + ".nds") == hge && hgEngineRom(f + "-s.zip") == hge && hgEngineRom(f + "-d.zip") == hge);
 	}
-	CHECK(!hgEngineRom(dir + "/plain.nds") && !hgEngineRom(zs) && !hgEngineRom(zn) && !hgEngineRom(dir + "/none.nds"));
+}
 
+// the wait for run-bananads' unpacked copy of a .zip or .7z: each in a folder of its own, so that those that take seconds
+// can go on at the same time
+struct Unpacking
+{
+	TempDir dir;
+	std::atomic<bool> stop{ false };
+	const time_t now = time(nullptr);
+	const std::vector<uint8_t> game;
+	const std::string zip, unz = dir.path + "/unzipped", busy = unz + "/.unzip", copy;
+	std::string got;		// what wait gave
+	double ms = 0;			// and after how long
+	Unpacking(const std::string& name, const std::vector<uint8_t>& g) : game(g), zip(dir.path + "/" + name), copy(unzippedPath(zip, unz))
+	{
+		mkdir(unz.c_str(), 0755);
+		writeFile(zip, { 'z' });
+		setTime(zip, now - 100);
+	}
+	void put(const std::vector<uint8_t>& g, time_t t) { writeFile(copy, g); setTime(copy, t); }
+	void unpacking(bool on) { if (on) mkdir(busy.c_str(), 0755); else rmdir(busy.c_str()); }
+	const std::string& wait(int timeoutMs)
+	{
+		const auto t0 = std::chrono::steady_clock::now();
+		got = waitUnzipped(zip, unz, game.data(), stop, timeoutMs);
+		ms = msSince(t0);
+		return got;
+	}
+	// wait, while something else happens: each step after so many ms
+	void waitWhile(int timeoutMs, const std::vector<std::pair<int, std::function<void()>>>& steps)
+	{
+		std::thread t([&] { for (auto& s : steps) { std::this_thread::sleep_for(std::chrono::milliseconds(s.first)); s.second(); } });
+		wait(timeoutMs);
+		t.join();
+	}
+};
+
+static void testWait(const std::vector<uint8_t>& pt, const std::vector<uint8_t>& hg)
+{
 	// the unpacked copy's name (run-bananads': the zip's name without its ending)
-	CHECK(unzippedPath(zs, unz) == unz + "/Pokemon - Platinum Version (USA) (Rev 1).nds");
+	CHECK(unzippedPath("/roms/Pokemon - Platinum Version (USA) (Rev 1).zip", "/u") == "/u/Pokemon - Platinum Version (USA) (Rev 1).nds");
 	CHECK(unzippedPath("/x/a.b.zip", "/u") == "/u/a.b.nds");
 
-	std::atomic<bool> stop{ false };
-	const std::string copy = unzippedPath(zs, unz);
-	const time_t now = time(nullptr);
-	setTime(zs, now - 100);
 	// not there yet: waits, then gives up
-	auto t0 = std::chrono::steady_clock::now();
-	CHECK(waitUnzipped(zs, unz, pt.data(), stop, 300) == "");
-	CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(300));
+	Unpacking z("Platinum (USA).zip", pt);
+	CHECK(z.wait(300) == "");
+	CHECK(z.ms >= 300, "%.0f ms", z.ms);
 	// an older copy (about to be unpacked again), another game's copy under the name, a copy being unpacked: not used
-	writeFile(copy, pt); setTime(copy, now - 200);
-	CHECK(waitUnzipped(zs, unz, pt.data(), stop, 0) == "");
-	writeFile(copy, hg); setTime(copy, now);
-	CHECK(waitUnzipped(zs, unz, pt.data(), stop, 0) == "");
-	writeFile(copy, pt); setTime(copy, now);
-	mkdir((unz + "/.unzip").c_str(), 0755);
-	CHECK(waitUnzipped(zs, unz, pt.data(), stop, 0) == "");
+	z.put(pt, z.now - 200);
+	CHECK(z.wait(0) == "");
+	z.put(hg, z.now);
+	CHECK(z.wait(0) == "");
+	z.put(pt, z.now);
+	z.unpacking(true);
+	CHECK(z.wait(0) == "");
 	// the unpacking ends while it waits: the copy is taken
-	std::thread done([&] { usleep(250000); rmdir((unz + "/.unzip").c_str()); });
-	t0 = std::chrono::steady_clock::now();
-	CHECK(waitUnzipped(zs, unz, pt.data(), stop, 5000) == copy);
-	CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(2000));
-	done.join();
+	z.waitWhile(5000, { { 250, [&] { z.unpacking(false); } } });
+	CHECK(z.got == z.copy);
+	CHECK(z.ms < 2000, "%.0f ms", z.ms);
 	// the same second as the zip counts as not older (busybox's test -nt compares whole seconds)
-	setTime(copy, now - 100);
-	CHECK(waitUnzipped(zs, unz, pt.data(), stop, 0) == copy);
-	// a .7z's copy keeps the date the game has in the archive (7zz x), older than the archive: taken once it has stayed a
-	// while (it never was: no pages for a .7z game), not while it may still be last time's, about to be unpacked again
-	{
-		const std::string sz = dir + "/Platinum.7z", c7 = unzippedPath(sz, unz);
-		writeFile(sz, { '7', 'z' }); setTime(sz, now - 100);
-		writeFile(c7, pt); setTime(c7, now - 100000);
-		CHECK(waitUnzipped(sz, unz, pt.data(), stop, 1000) == "");
-		// last time's copy goes, the new one comes: 3 s from then
-		std::thread again([&]
-		{
-			usleep(500000); mkdir((unz + "/.unzip").c_str(), 0755); unlink(c7.c_str());
-			usleep(500000); writeFile(c7, pt); setTime(c7, now - 100000); rmdir((unz + "/.unzip").c_str());
-		});
-		t0 = std::chrono::steady_clock::now();
-		CHECK(waitUnzipped(sz, unz, pt.data(), stop, 10000) == c7);
-		CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(3500));
-		again.join();
-		writeFile(c7, hg); setTime(c7, now - 100000);
-		CHECK(waitUnzipped(sz, unz, pt.data(), stop, 3500) == "");	// (another game's under the name)
-	}
+	setTime(z.copy, z.now - 100);
+	CHECK(z.wait(0) == z.copy);
 	// the game ended (run-bananads failed: a full card): the wait stops at once instead of holding the menu
-	unlink(copy.c_str());
-	std::thread end([&] { usleep(200000); stop = true; });
-	t0 = std::chrono::steady_clock::now();
-	CHECK(waitUnzipped(zs, unz, pt.data(), stop, 120000) == "");
-	CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(1500));
-	end.join();
+	unlink(z.copy.c_str());
+	z.waitWhile(120000, { { 200, [&] { z.stop = true; } } });
+	CHECK(z.got == "");
+	CHECK(z.ms < 1500, "%.0f ms", z.ms);
+}
 
-	if (system(("rm -rf '" + dir + "'").c_str()) != 0) {}
-	if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
-	fprintf(stderr, "nds-romfile-test: all passed\n");
-	return 0;
+// a .7z's copy keeps the date the game has in the archive (7zz x), older than the archive: taken once it has stayed a
+// while (it never was: no pages for a .7z game), not while it may still be last time's, about to be unpacked again
+static void testWait7z(const std::vector<uint8_t>& pt, const std::vector<uint8_t>& hg)
+{
+	Unpacking fresh("Platinum.7z", pt), again("Platinum.7z", pt), other("Platinum.7z", pt);
+	const time_t old = fresh.now - 100000;
+	fresh.put(pt, old); again.put(pt, old); other.put(hg, old);
+	std::thread a([&] { fresh.wait(1000); });
+	// last time's copy goes, the new one comes: 3 s from then
+	std::thread b([&]
+	{
+		again.waitWhile(10000, { { 1000, [&] { again.unpacking(true); unlink(again.copy.c_str()); } },
+			{ 500, [&] { again.put(pt, old); again.unpacking(false); } } });
+	});
+	std::thread c([&] { other.wait(3500); });
+	a.join(); b.join(); c.join();
+	CHECK(fresh.got == "");
+	CHECK(again.got == again.copy);
+	CHECK(again.ms >= 4000, "%.0f ms", again.ms);
+	CHECK(other.got == "");	// (another game's under the name)
+}
+
+int main()
+{
+	TempDir dir;
+	const auto pt = rom("CPUE"), hg = rom("IPKE");
+	testKeepGba(dir.path);
+	testPlain(dir.path, pt);
+	testZipped(dir.path, pt, hg);
+	testHgEngine(dir.path);
+	testWait(pt, hg);
+	testWait7z(pt, hg);
+	return report("nds-romfile-test");
 }

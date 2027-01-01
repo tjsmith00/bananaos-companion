@@ -24,7 +24,7 @@ OBJ = $(SRC:%.cpp=$(B)/%.o) $(CSRC:%.c=$(B)/%.c.o)
 LIB = $(B)/libcompanion.a
 TESTS = pokemon nds-rom nds-townmap guide nds-pages nds-ram gba-rom gba-exp nds-romfile nds-logic gba-live complink soft-base gba-pages app gamecomp games
 # (made by hand when their data changes: they read the player's own ROMs)
-GENS = nds-rom-dump gba-hidden-items gba-items-gen gba-expitems-gen
+GENS = nds-rom-dump gba-map-dump gba-hidden-items gba-items-gen gba-expitems-gen
 
 all: $(LIB) $(B)/companion
 

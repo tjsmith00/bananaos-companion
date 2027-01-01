@@ -1,10 +1,10 @@
-// The hidden items of a GBA Pokémon ROM, for writing its guide (the "secrets" of companions/gba-pokemon/<game>.json):
+// The hidden items of a GBA Pokémon ROM, for writing its guide (the "secrets" of guides/gba-pokemon/<game>.json):
 // every map's background events of the hidden-item kind, with the map's region map section, how many maps that
 // section has (x/y say where only on a section of one map), the tile and the item. Read from the ROM itself (the
 // maps as pokemon.cpp's findMapGroups finds them: the five games, Pokémon Unbound, Gaia, Glazed - not the
 // pokeemerald-expansion builds), so a ROM hack's guide gets what the decompilations gave the five games'. Tab-separated on stdout:
 //   section  section name  maps in it  group.num  x  y  item
-//   make tests/gba-hidden-items && tests/gba-hidden-items <rom.gba>
+//   make build/tests/gba-hidden-items && build/tests/gba-hidden-items <rom.gba>
 #include "pokemon.h"
 #include <chrono>
 #include <cstdio>

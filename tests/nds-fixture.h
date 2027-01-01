@@ -1,5 +1,5 @@
 #pragma once
-// banana-ui tests: made-up data for the DS Pokémon companion's pages (nds/pages.h), shaped like what the ROM reader,
+// Made-up data for the DS Pokémon companion's pages (nds/pages.h), shaped like what the ROM reader,
 // the RAM reader, the guide loader and the logic give them. Two playthroughs: Platinum (Generation IV, at Eterna Gym
 // with one badge) and Black 2 (Generation V, at Floccesy Ranch, challenge mode on). Species, moves and places are the
 // games' facts written by hand for the test; the sprites are drawn here from a seed (pixel creatures in the species'
@@ -254,7 +254,8 @@ namespace ndsfx
 		return e;
 	}
 	// a Pokédex bit as Live keeps it: species n at bit n - 1 (ram.h)
-	inline void setBit(std::vector<uint8_t>& v, int n) { n--; if ((size_t)(n >> 3) >= v.size()) v.resize((n >> 3) + 1); v[n >> 3] |= 1 << (n & 7); }
+	// a species' bit in the Pokédex's (species n at bit n - 1)
+	inline void inDex(std::vector<uint8_t>& v, int n) { n--; if ((size_t)(n >> 3) >= v.size()) v.resize((n >> 3) + 1); v[n >> 3] |= 1 << (n & 7); }
 	inline Mon mon(uint16_t sp, int lv, const char* nick, std::array<uint16_t, 4> mv, std::array<uint8_t, 4> pp, int hp, int maxHp,
 		std::array<uint16_t, 5> st, uint8_t nature, uint16_t ability, bool female = false)
 	{
@@ -353,7 +354,7 @@ namespace ndsfx
 			enc(420, 10, 12, 30, EncounterKind::GRASS, TimeOfDay::MORNING), enc(420, 10, 12, 40, EncounterKind::GRASS, TimeOfDay::DAY),
 			enc(420, 10, 12, 10, EncounterKind::GRASS, TimeOfDay::NIGHT), enc(415, 10, 12, 10, EncounterKind::SPECIAL),
 			enc(41, 10, 12, 20, EncounterKind::SWARM) } };
-		zs[Z_R205] = { Z_R205, "Route 205", { enc(418, 12, 14, 30), enc(406, 12, 13, 20), enc(399, 12, 14, 30), enc(422 > 0 ? 418 : 418, 14, 14, 20, EncounterKind::SURF) } };
+		zs[Z_R205] = { Z_R205, "Route 205", { enc(418, 12, 14, 30), enc(406, 12, 13, 20), enc(399, 12, 14, 30), enc(418, 14, 14, 20, EncounterKind::SURF) } };
 		zs[Z_R204] = { Z_R204, "Route 204", { enc(396, 4, 6, 30), enc(406, 4, 6, 40), enc(265, 4, 6, 30) } };
 		zs[Z_R203] = { Z_R203, "Route 203", { enc(63, 6, 8, 20), enc(403, 5, 7, 40), enc(396, 5, 7, 40) } };
 		zs[Z_OREBURGH_GATE] = { Z_OREBURGH_GATE, "Oreburgh Gate", { enc(41, 5, 7, 70), enc(74, 6, 7, 30) } };
@@ -382,6 +383,19 @@ namespace ndsfx
 		}
 	};
 
+	inline MoveVerdict verdict(uint16_t m, int q, float lo, float hi, bool best, bool first, const char* note)
+	{
+		MoveVerdict v;
+		v.move = m; v.quarters = q; v.dmgLo = lo; v.dmgHi = hi; v.best = best; v.movesFirst = first; v.note = note;
+		return v;
+	}
+	inline LogEntry entry(LogKind k, uint32_t t, uint16_t sp, uint16_t z, const char* text)
+	{
+		LogEntry e;
+		e.kind = k; e.playSeconds = t; e.species = sp; e.zone = z; e.text = text;
+		return e;
+	}
+
 	inline Fixture platinum()
 	{
 		Fixture f;
@@ -406,9 +420,9 @@ namespace ndsfx
 		g.exp = 2744; g.friendship = 206;
 		lv->party = { a, b, c, d, e, g };
 		for (auto& m : lv->party) { if (!m.friendship) m.friendship = 70; for (int i = 0; i < 6; i++) if (!m.ivs[i]) m.ivs[i] = (uint8_t)((m.species * 7 + i * 11) % 32); }
-		for (int n : { 29, 387, 390, 391, 396, 397, 399, 400, 403, 404, 406, 63, 64, 41, 74, 95, 408, 265, 266, 420, 427, 401, 418, 407, 315 }) setBit(lv->dexSeen, n);
-		for (int n : { 390, 391, 396, 397, 399, 400, 403, 404, 406, 63, 64, 265 }) setBit(lv->dexCaught, n);
-		setBit(lv->dexSeen, 493);
+		for (int n : { 29, 387, 390, 391, 396, 397, 399, 400, 403, 404, 406, 63, 64, 41, 74, 95, 408, 265, 266, 420, 427, 401, 418, 407, 315 }) inDex(lv->dexSeen, n);
+		for (int n : { 390, 391, 396, 397, 399, 400, 403, 404, 406, 63, 64, 265 }) inDex(lv->dexCaught, n);
+		inDex(lv->dexSeen, 493);
 		lv->bag[3] = { { POKE_BALL, 12 }, { GREAT_BALL, 3 }, { DUSK_BALL, 2 } };
 		lv->bag[2] = { { TM40, 1 }, { TM39, 1 }, { TM76, 1 } };
 		// the battle: Gardenia's Roserade, her last
@@ -454,10 +468,8 @@ namespace ndsfx
 		f.guide = g2;
 
 		auto ad = std::make_shared<Advice>();
-		auto mv = [](uint16_t m, int q, float lo, float hi, bool best, bool first, const char* note)
-		{ MoveVerdict v; v.move = m; v.quarters = q; v.dmgLo = lo; v.dmgHi = hi; v.best = best; v.movesFirst = first; v.note = note; return v; };
-		ad->moves = { mv(FLAME_WHEEL, 8, 58, 69, true, true, ""), mv(MACH_PUNCH, 2, 10, 12, false, true, "always first"),
-			mv(FURY_SWIPES, 4, 6, 8, false, true, "2-5 times a turn"), mv(TAUNT, 4, 0, 0, false, true, "Stops Stun Spore and Leech Seed") };
+		ad->moves = { verdict(FLAME_WHEEL, 8, 58, 69, true, true, ""), verdict(MACH_PUNCH, 2, 10, 12, false, true, "always first"),
+			verdict(FURY_SWIPES, 4, 6, 8, false, true, "2-5 times a turn"), verdict(TAUNT, 4, 0, 0, false, true, "Stops Stun Spore and Leech Seed") };
 		ad->teamScore = 64;
 		ad->scoreParts = { { "Type coverage", 17, 25, {} }, { "Defense", 11, 25, {} }, { "Levels", 21, 25, {} }, { "Moves", 15, 25, {} } };
 		ad->next = &g2->milestones[1];
@@ -474,14 +486,13 @@ namespace ndsfx
 		f.advice = ad;
 
 		auto j = std::make_shared<Journey>();
-		auto le = [](LogKind k, uint32_t t, uint16_t sp, uint16_t z, const char* text) { LogEntry e; e.kind = k; e.playSeconds = t; e.species = sp; e.zone = z; e.text = text; return e; };
-		j->log = { le(LogKind::FIRST, 600, 390, 0, "Chose Chimchar"), le(LogKind::CATCH, 1500, 396, Z_R203, "Caught Starly"),
-			le(LogKind::CATCH, 2100, 399, Z_R203, "Caught Bidoof"), le(LogKind::CATCH, 4300, 403, Z_R203, "Caught Shinx"),
-			le(LogKind::EVOLVE, 5400, 391, Z_OREBURGH_GATE, "Chimchar evolved into Monferno"), le(LogKind::BADGE, 7200, 0, 0, "Coal Badge from Roark"),
-			le(LogKind::CATCH, 8000, 63, Z_R203, "Caught Abra"), le(LogKind::CATCH, 8900, 406, Z_R204, "Caught Budew"),
-			le(LogKind::EVOLVE, 9900, 404, Z_R205, "Shinx evolved into Luxio"), le(LogKind::EVOLVE, 11800, 64, Z_ETERNA_FOREST, "Abra evolved into Kadabra"),
-			le(LogKind::GIFT, 30000, 403, Z_ETERNA, "Received Shinx (a trade)"),
-			le(LogKind::FIRST, 34800, 0, Z_ETERNA, "Arrived in Eterna City") };
+		j->log = { entry(LogKind::FIRST, 600, 390, 0, "Chose Chimchar"), entry(LogKind::CATCH, 1500, 396, Z_R203, "Caught Starly"),
+			entry(LogKind::CATCH, 2100, 399, Z_R203, "Caught Bidoof"), entry(LogKind::CATCH, 4300, 403, Z_R203, "Caught Shinx"),
+			entry(LogKind::EVOLVE, 5400, 391, Z_OREBURGH_GATE, "Chimchar evolved into Monferno"), entry(LogKind::BADGE, 7200, 0, 0, "Coal Badge from Roark"),
+			entry(LogKind::CATCH, 8000, 63, Z_R203, "Caught Abra"), entry(LogKind::CATCH, 8900, 406, Z_R204, "Caught Budew"),
+			entry(LogKind::EVOLVE, 9900, 404, Z_R205, "Shinx evolved into Luxio"), entry(LogKind::EVOLVE, 11800, 64, Z_ETERNA_FOREST, "Abra evolved into Kadabra"),
+			entry(LogKind::GIFT, 30000, 403, Z_ETERNA, "Received Shinx (a trade)"),
+			entry(LogKind::FIRST, 34800, 0, Z_ETERNA, "Arrived in Eterna City") };
 		f.journey = j;
 		return f;
 	}
@@ -513,7 +524,6 @@ namespace ndsfx
 			{ 509, "Purrloin", "Devious Pokémon", DARK, DARK, { 41, 50, 37, 66, 50, 37 }, { 0, PRANKSTER }, 0, 255, 127, { 0, 0, 0, 1, 0, 0 }, 4, 101, nullptr },
 			{ 540, "Sewaddle", "Sewing Pokémon", BUG, GRASS, { 45, 53, 70, 42, 40, 60 }, { SWARM, CHLOROPHYLL }, 3, 255, 127, { 0, 0, 1, 0, 0, 0 }, 3, 25, nullptr },
 		});
-		for (auto& s : r->species) (void)s;
 		evo(*r, 495, 4, 17, 496, "Lv 17"); evo(*r, 496, 4, 36, 497, "Lv 36");
 		evo(*r, 506, 4, 16, 507, "Lv 16"); evo(*r, 298, 1, 0, 183, "Level up when friendly");
 		evo(*r, 447, 2, 0, 448, "Level up when friendly, in the day");
@@ -545,8 +555,8 @@ namespace ndsfx
 		Mon c = mon(519, 9, nullptr, { GUST, QUICK_ATTACK, LEER, NOMOVE }, { 30, 28, 30, 0 }, 26, 28, { 16, 15, 13, 11, 10 }, 13, BIG_PECKS, true);
 		lv->party = { a, b, c };
 		for (auto& m : lv->party) { if (!m.friendship) m.friendship = 70; for (int i = 0; i < 6; i++) m.ivs[i] = (uint8_t)((m.species * 5 + i * 13) % 32); }
-		for (int n : { 495, 504, 509, 506, 519, 298, 179, 447 }) setBit(lv->dexSeen, n);
-		for (int n : { 495, 504, 506, 519 }) setBit(lv->dexCaught, n);
+		for (int n : { 495, 504, 509, 506, 519, 298, 179, 447 }) inDex(lv->dexSeen, n);
+		for (int n : { 495, 504, 506, 519 }) inDex(lv->dexCaught, n);
 		lv->bag[3] = { { POKE_BALL, 9 }, { GREAT_BALL, 2 }, { QUICK_BALL, 1 } };
 		Battle& bt = lv->battle;
 		bt.kind = BattleKind::WILD; bt.turn = 1;
@@ -568,13 +578,9 @@ namespace ndsfx
 		g2->sources = { "Bulbapedia, Black 2 and White 2 walkthrough", "Serebii, Hidden Grottos" };
 		f.guide = g2;
 		auto ad = std::make_shared<Advice>();
-		auto mv = [](uint16_t m, int q, float lo, float hi, bool best, bool first, const char* note)
-		{ MoveVerdict v; v.move = m; v.quarters = q; v.dmgLo = lo; v.dmgHi = hi; v.best = best; v.movesFirst = first; v.note = note; return v; };
-		ad->moves = { mv(TACKLE, 4, 26, 31, false, true, ""), mv(LEER, 4, 0, 0, false, true, "Lowers its Defense"),
-			mv(VINE_WHIP, 4, 33, 40, true, true, "weakens it, no KO"), mv(WRAP, 4, 6, 8, false, true, "keeps it from fleeing") };
-		CatchSuggestion c1; c1.species = 447;
+		ad->moves = { verdict(TACKLE, 4, 26, 31, false, true, ""), verdict(LEER, 4, 0, 0, false, true, "Lowers its Defense"),
+			verdict(VINE_WHIP, 4, 33, 40, true, true, "weakens it, no KO"), verdict(WRAP, 4, 6, 8, false, true, "keeps it from fleeing") };
 		ad->catching = { { QUICK_BALL, 88, "First turn only: Quick Ball now." }, { GREAT_BALL, 41, "" }, { POKE_BALL, 28, "" } };
-		ad->catching[2].tip = "";
 		ad->teamScore = 41;
 		ad->scoreParts = { { "Type coverage", 9, 25, {} }, { "Defense", 10, 25, {} }, { "Levels", 14, 25, {} }, { "Moves", 8, 25, {} } };
 		ad->next = &g2->milestones[1];
@@ -584,10 +590,9 @@ namespace ndsfx
 		f.advice = ad;
 		auto j = std::make_shared<Journey>();
 		j->challenge = true;
-		auto le = [](LogKind k, uint32_t t, uint16_t sp, uint16_t z, const char* text) { LogEntry e; e.kind = k; e.playSeconds = t; e.species = sp; e.zone = z; e.text = text; return e; };
-		j->log = { le(LogKind::FIRST, 400, 495, Z_ASPERTIA, "Chose Snivy"), le(LogKind::CATCH, 1500, 506, Z_R19, "Caught Lillipup"),
-			le(LogKind::CATCH, 3100, 519, Z_R20, "Caught Pidove"), le(LogKind::LOST, 4800, 504, Z_R20, "Patrat fainted: out for good"),
-			le(LogKind::BADGE, 6900, 0, Z_ASPERTIA, "Basic Badge from Cheren") };
+		j->log = { entry(LogKind::FIRST, 400, 495, Z_ASPERTIA, "Chose Snivy"), entry(LogKind::CATCH, 1500, 506, Z_R19, "Caught Lillipup"),
+			entry(LogKind::CATCH, 3100, 519, Z_R20, "Caught Pidove"), entry(LogKind::LOST, 4800, 504, Z_R20, "Patrat fainted: out for good"),
+			entry(LogKind::BADGE, 6900, 0, Z_ASPERTIA, "Basic Badge from Cheren") };
 		RouteRecord r1; r1.zone = Z_R19; r1.species = 506; r1.outcome = RouteRecord::CAUGHT;
 		RouteRecord r2; r2.zone = Z_R20; r2.species = 519; r2.outcome = RouteRecord::CAUGHT;
 		RouteRecord r3; r3.zone = Z_FLOCCESY_TOWN; r3.species = 504; r3.outcome = RouteRecord::MISSED;

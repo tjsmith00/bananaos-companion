@@ -1,6 +1,6 @@
-// What the companion's ROM reader makes of a ROM, as text (and sprites as PNGs), for looking at by eye and for the
-// other workstreams' fixtures. Never commit what it prints: it is the game's own data.
-//   make tests/nds-rom-dump && tests/nds-rom-dump <rom.nds> species|moves|items|zones|zone <id>|trainers|sprite <n> <out.png> [shiny] [female] [form]
+// What the companion's ROM reader makes of a ROM, as text (and sprites as PNGs), for looking at by eye. Never commit what it prints: it is the game's own data.
+//   make build/tests/nds-rom-dump
+//   build/tests/nds-rom-dump <rom.nds> species|moves|items|zones|zone <id>|trainers|sprite <n> <out.png> [shiny] [female] [form]
 #include "nds/rom.h"
 #include <algorithm>
 #include <cstdio>
@@ -24,7 +24,7 @@ static std::string move(const RomData& r, uint16_t m) { return m < r.moves.size(
 
 int main(int argc, char** argv)
 {
-	if (argc < 3) { fprintf(stderr, "usage: %s rom.nds species|moves|items|zones|zone <id>|trainers|sprite <n> <out.png> [shiny]\n", argv[0]); return 2; }
+	if (argc < 3) { fprintf(stderr, "usage: %s rom.nds species|moves|items|zones|zone <id>|trainers|sprite <n> <out.png> [shiny] [female] [form]\n", argv[0]); return 2; }
 	std::string err;
 	RomLoadInfo info;
 	auto r = loadRom(argv[1], "", &err, &info);
