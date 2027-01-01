@@ -1,19 +1,29 @@
 # The guide files
 
-(From BananaOS's docs/COMPANIONS.md. In this repo the files are in `guides/nds-pokemon` and `guides/gba-pokemon`, the check is `tools/nds-validate.py`.)
+Each Pokémon game has a guide, a JSON file: `guides/nds-pokemon/<game>.json` for the DS games, `guides/gba-pokemon/<game>.json`
+for the GBA games and the ROM hacks. All have the same format. After a change:
 
-## DS Pokémon guide data (the DS Pokémon companion)
-The DS Pokémon companion (design: `docs/superpowers/specs/2026-11-02-nds-pokemon-companion-design.md`) reads names, trainer
-teams, encounter tables, learnsets, items and Pokédex text from the player's own ROM at run time. What a ROM can't say, the
-story order, level caps, what opens up when, secrets, how to evolve things in this game, version exclusives, is ours: one
-file per game in `/usr/share/banana/companions/nds-pokemon/<game>.json` (`diamond pearl platinum heartgold soulsilver
+```sh
+python3 tools/nds-validate.py guides/gba-pokemon/emerald.json    # with no file: all of them
+make -j6 test
+```
+
+The whole schema, field by field, is at the top of `tools/nds-validate.py`. (The other GBA games' files are another
+format: [GAMES.md](GAMES.md).)
+
+## The DS games
+
+The app reads names, trainer teams, encounter tables, learnsets, items and Pokédex text from the player's own ROM at run
+time. What a ROM can't say, the story order, level caps, what opens up when, secrets, how to evolve things in this game,
+version exclusives, is ours: one file per game in `guides/nds-pokemon` (`diamond pearl platinum heartgold soulsilver
 black white black2 white2`), written from facts in our own words, never copied. Every entry names its source on ONE line
 and has a quality: `reference-only` (written from web research) or `live-verified` (checked on a running game, with a
-`checked` line). The companion marks reference-only advice as such and drops anything a ROM or a running game contradicts.
+`checked` line). The companion marks reference-only advice as such and drops anything a ROM or a running game
+contradicts.
 
-Tools: `tools/companions/nds-validate.py` (the schema is in its header; `--stats` counts the entries and lists the places that
-still lack a game id), the loader `ui/src/nds/guide.{h,cpp}` into `GuideData` (`ui/src/nds/model.h`), its host test
-`ui/tests/guide-test.cpp` (`make test`). Files allow `//` and `/* */` comments and trailing commas.
+`tools/nds-validate.py --stats` counts the entries and lists the places that still lack a game id. The loader is
+`src/nds/guide.cpp`, into `GuideData` (`src/nds/model.h`), and its test `tests/guide-test.cpp`. Files allow `//` and `/*
+*/` comments and trailing commas.
 
 ### File
 ```
@@ -48,21 +58,14 @@ still lack a game id), the loader `ui/src/nds/guide.{h,cpp}` into `GuideData` (`
 
 ### Loader
 `loadGuide(game, out, &why, &resolver)` (or `loadGuideFile`). A file of another game or schema is refused; a broken entry is
-skipped and counted in `why`. `$BANANA_NDS_GUIDE` redirects the folder for tests.
+skipped and counted in `why`. `$BANANA_NDS_GUIDE` and `$BANANA_GBA_GUIDE`
+name other folders to read the guides from, for tests.
 
-### The GBA games (the GBA Pokémon companion)
-On the game panel the companion and the panel's menu (its tiles) switch as the DS companion and the game's bottom screen
-do: one button in the top-right corner - the DS companion's icon on the menu's header (with the red count of new
-notices), the pages' **Menu** in the same place - and the back button beside F (Settings > Other systems > Buttons > Game
-Boy Advance > Back, job **Companion**; L2/R2/L3/R3 can take it too). F always shows the menu, where its combos are
-printed. The companion shows first; a battle starting shows its Battle page while it is open. The Game companion
-(other GBA games) switches the same way.
+## The GBA games
 
-The GBA Pokémon companion reuses the DS pages (design: `docs/superpowers/specs/2026-11-03-gba-pokemon-companion-design.md`), so
-its guide data is the same schema (`"kind": "nds-pokemon-guide"`), one file per game in
-`/usr/share/banana/companions/gba-pokemon/<game>.json`: `ruby` (AXVE), `sapphire` (AXPE), `emerald` (BPEE), `firered` (BPRE),
-`leafgreen` (BPGE), English. `tools/companions/nds-validate.py` checks them too (national numbers up to 386; a game's file must
-sit in its own folder).
+The GBA games use the DS games' pages, so their guides have the same schema (`"kind": "nds-pokemon-guide"` too), one file
+per game in `guides/gba-pokemon`: `ruby` (AXVE), `sapphire` (AXPE), `emerald` (BPEE), `firered` (BPRE), `leafgreen` (BPGE).
+The Spanish releases use the same files. National numbers go up to 386.
 - **places**: the name is the region map section's name as the ROM has it, upper case (`"ROUTE 101"`, `"MT. MOON"`,
   `"POKéMON TOWER"`, `"DIGLETT’S CAVE"`), and `zone` / `zones` are the section ids (MAPSEC) that carry that name, read from
   the supported ROMs (duplicates such as FireRed's two `ROUTE 4` sections are both listed). Ruby/Sapphire's hideout section
@@ -77,16 +80,17 @@ sit in its own folder).
   same; the validator asks for them). The flags in `done_flags` and `flag:N` are pret's (`include/constants/flags.h`).
 - Levels, teams and place names were checked against the ROMs' own tables; the story facts are `reference-only`.
 
-### The GBA ROM hacks
-The pages read the hacks in `ui/src/gba/hacks.cpp`'s list, each told by its whole ROM's CRC-32 (one release of it: another
-version is another ROM, added once its guide is checked against it). Any other ROM hack isn't supported: the panel shows
-"Not supported" alone, and its tiles without the pages' tabs (2026-11-06, the owner). A milestone is done by its rule, or
-when its foe is beaten (the save's trainer flags, 0x500 + the trainer's id; `tests/gba-rom-test` with
-`BANANA_GBA_GUIDE` checks every guide's foes and places against its ROM).
+## The GBA ROM hacks
 
-A hack's guide is `gba-pokemon/<key>.json` with `"game": "<key>"` and its base game's code (`ui/src/gba/hacks.cpp`, the
-GAMES table in `ui/src/nds/guide.cpp`): `glazed`, `golden-glazed`, `glazed-unofficial`, `heart-and-soul`, `lazarus`,
-`seaglass`, `soulgold` (BPEE) and `gaia` (BPRE); national numbers up to 1500 (the validator checks names to 649), the
+The app knows the hacks in the list of `src/gba/hacks.cpp`, each told by its whole ROM's CRC-32 (one release of it:
+another version is another ROM, added once its guide is checked against it). No other GBA ROM hack is supported. A
+milestone is done by its rule, or when its foe is beaten (the save's trainer flags, 0x500 + the trainer's id;
+`tests/gba-rom-test.cpp` checks every guide's foes and places against its ROM, when `GBA_HACKS` names a folder that has
+it).
+
+A hack's guide is `guides/gba-pokemon/<key>.json` with `"game": "<key>"` and its base game's code (`src/gba/hacks.cpp`, and
+the GAMES table in `src/nds/guide.cpp`): `glazed`, `golden-glazed`, `glazed-unofficial`, `heart-and-soul`, `lazarus`,
+`seaglass`, `soulgold` (BPEE), `gaia` and `unbound` (BPRE); national numbers up to 1500 (the validator checks names to 649), the
 `fairy` theme allowed, badges 1-16 for the Glazed releases (Tunod + Johto) and Heart & Soul (Johto + Kanto).
 - **places** carry a `name` only: the loader resolves it against that ROM's region map section names (case and punctuation
   ignored). Every name was checked to be a section with at least one map in that ROM (the expansion builds' tables are

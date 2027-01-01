@@ -9,22 +9,22 @@ and the GBA games' (guides/gba-pokemon/<game>.json, the same schema: the GBA com
   --json                                  one JSON line per file (for scripts)
 
 Exit status 0 when every file is valid. Warnings never fail a file.
-The companion idea is PokeDaisy's (Lidor Itzhari). The loader is ui/src/nds/guide.cpp; the same rules are in
-docs/GUIDES.md, "DS Pokemon guide data".
+The companion idea is PokeDaisy's (Lidor Itzhari). The loader is src/nds/guide.cpp; the same rules are in
+docs/GUIDES.md.
 
 THE SCHEMA (schema 1, kind "nds-pokemon-guide"; one file per game, named <game>.json)
 =======================================================================================
 Everything is OUR OWN WORDS, written from facts; nothing is copied from a game or a guide. Names, sprites, Pokedex text,
 trainer teams, encounter tables and items are read from the player's own ROM at run time, so the guide only says
 what the ROM cannot: the story order, level caps, what opens when, secrets, how to evolve things in THIS game.
-Comments (// and /* */) and trailing commas are allowed (ui/src/json.cpp).
+Comments (// and /* */) and trailing commas are allowed (src/json.cpp).
 
 Top level
   schema        1
   kind          "nds-pokemon-guide"
   game          diamond | pearl | platinum | heartgold | soulsilver | black | white | black2 | white2 (nds-pokemon/)
                 ruby | sapphire | emerald | firered | leafgreen (gba-pokemon/, Gen III: national numbers up to 386)
-                the GBA ROM hacks (gba-pokemon/, ui/src/gba/hacks.cpp's keys): glazed | golden-glazed | glazed-unofficial |
+                the GBA ROM hacks (gba-pokemon/, src/gba/hacks.cpp's keys): glazed | golden-glazed | glazed-unofficial |
                 gaia | heart-and-soul | lazarus | seaglass | soulgold | unbound (national numbers up to 1500; names checked
                 to 649)
   code          the header's game code: ADAE APAE CPUE IPKE IPGE IRBO IRAO IREO IRDO; AXVE AXPE BPEE BPRE BPGE (must fit game);
@@ -102,7 +102,7 @@ GAMES = {
     # the GBA games (the GBA Pokemon companion, 2026-11-03): Gen III, 386 species
     "ruby": ("AXVE", 386), "sapphire": ("AXPE", 386), "emerald": ("BPEE", 386),
     "firered": ("BPRE", 386), "leafgreen": ("BPGE", 386),
-    # the GBA ROM hacks (ui/src/gba/hacks.cpp, the GAMES table in ui/src/nds/guide.cpp): the key is the file's name and its
+    # the GBA ROM hacks (src/gba/hacks.cpp, the GAMES table in src/nds/guide.cpp): the key is the file's name and its
     # "game", the code their base game's; their Pokédex can be far bigger (Generation IX species), "top" 1500 as the loader's
     "glazed": ("BPEE", 1500), "golden-glazed": ("BPEE", 1500), "glazed-unofficial": ("BPEE", 1500),
     "gaia": ("BPRE", 1500), "heart-and-soul": ("BPEE", 1500), "lazarus": ("BPEE", 1500),
@@ -199,7 +199,7 @@ def is_int(v):
 
 
 def strip_json_comments(text):
-    """the loader accepts // and /* */ comments and trailing commas (ui/src/json.cpp); so do we, outside strings"""
+    """the loader accepts // and /* */ comments and trailing commas (src/json.cpp); so do we, outside strings"""
     out, i, n, in_str = [], 0, len(text), False
     while i < n:
         c = text[i]
