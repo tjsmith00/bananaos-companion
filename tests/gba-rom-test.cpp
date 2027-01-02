@@ -552,6 +552,17 @@ static void testPagesRead(const std::string& path)
 		g.title.c_str(), gd.milestones.size(), found, foes, missing.empty() ? "" : (" not:" + missing + ",").c_str(), gd.steps.size(), gd.secrets.size(),
 		gd.notes.size(), gd.unresolved.size(), why.empty() ? "" : (" (" + why + ")").c_str());
 	EQ(found, foes);
+	// the numbers a hack's guide has by hand (all it has without the ROM's names): its first foe is the first of them
+	// (Lazarus's and Seaglass's were one too low)
+	GuideData byHand;
+	if (!g.hack.empty() && loadGuide(r->game, byHand))
+		for (auto& m : byHand.milestones)
+		{
+			if (m.trainerIds.empty()) continue;
+			const auto tr = r->trainers.find(m.trainerIds[0]);
+			CHECK(tr != r->trainers.end() && tr->second.name == m.foeName && tr->second.cls == m.foeClass, "%s: trainer %d isn't %s %s",
+				m.id.c_str(), m.trainerIds[0], m.foeClass.c_str(), m.foeName.c_str());
+		}
 	CHECK(gd.unresolved.empty());
 }
 

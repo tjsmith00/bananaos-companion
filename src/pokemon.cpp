@@ -1318,7 +1318,11 @@ namespace banana::pkmn
 			k += "/"; k.append(x.flags.begin(), x.flags.end());		// (the badges, the trainers beaten and the League in them)
 			return k;
 		};
-		if (key(s) != key(snap)) { changed = true; serialNo++; }	// (the play time alone isn't a change)
+		// (the play time alone isn't a change, but when it goes back: the game was reset. That and the reading after it, which
+		// says whether it was: the journey's log takes out what the reset undid)
+		const bool back = s.playSeconds < snap.playSeconds;
+		if (back || wentBack || key(s) != key(snap)) { changed = true; serialNo++; }
+		wentBack = back;
 		snap = s;
 	}
 }

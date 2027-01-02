@@ -565,8 +565,8 @@ namespace banana::nds
 			a.nextProblems.push_back("your strongest is Lv " + std::to_string(best) + ", " + who + "'s ace is Lv " + std::to_string(ace));
 	}
 
-	// can the player meet this encounter now? (the rod, Surf, the Poké Radar, Headbutt; swarms and the GBA slot not:
-	// which swarm is on isn't known, and BananaDS has no GBA cartridge in slot 2)
+	// can the player meet this encounter now? (the rod, Surf, the Poké Radar, Headbutt; swarms, the radio's sounds and the
+	// GBA slot not: which swarm is on and what the radio plays isn't known, and BananaDS has no GBA cartridge in slot 2)
 	static bool canMeet(const Encounter& e, const Live& l)
 	{
 		auto knows = [&](uint16_t mv) { for (auto& m : l.party) for (auto x : m.moves) if (x == mv) return true; return false; };
@@ -575,12 +575,13 @@ namespace banana::nds
 		{
 		case EncounterKind::OLD_ROD: return inBag(l, 445);
 		case EncounterKind::GOOD_ROD: return inBag(l, 446);
-		case EncounterKind::SUPER_ROD: return inBag(l, 447);
-		case EncounterKind::SURF: return inBag(l, 422);
+		case EncounterKind::SUPER_ROD: case EncounterKind::RIPPLE_FISH: return inBag(l, 447);	// (Gen V's only rod)
+		case EncounterKind::NIGHT_FISH: return inBag(l, 446) || inBag(l, 447);
+		case EncounterKind::SURF: case EncounterKind::RIPPLE_SURF: return inBag(l, 422);
 		case EncounterKind::ROCK_SMASH: return inBag(l, 425);
 		case EncounterKind::RADAR: return inBag(l, 431);
 		case EncounterKind::HEADBUTT: return knows(29);
-		case EncounterKind::SWARM: case EncounterKind::DUAL_SLOT: return false;
+		case EncounterKind::SWARM: case EncounterKind::DUAL_SLOT: case EncounterKind::HOENN_SOUND: case EncounterKind::SINNOH_SOUND: return false;
 		default: return true;
 		}
 	}

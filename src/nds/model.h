@@ -245,7 +245,9 @@ namespace banana::nds
 		uint16_t species = 0, zone = 0; std::string text; };								// text: our words, names filled
 	struct RouteRecord { uint16_t zone = 0, species = 0; enum Outcome : uint8_t { OPEN, CAUGHT, MISSED } outcome = OPEN; };
 	struct Journey { std::vector<LogEntry> log; bool challenge = false; std::vector<RouteRecord> routes;	// log: oldest first
-		std::vector<Mon> lost; };
+		std::vector<Mon> lost;
+		// how many times the game was reset to the save at play time resetAt (a hunt for a shiny: its counter)
+		int resets = 0; uint32_t resetAt = 0; };
 	// challenge mode's "route": two zones are one area when they are the same zone or carry the same place name (a cave's
 	// floors, a route's maps: Gen III keeps Granite Cave 1F/B1F/B2F as maps of one section, the DS games Mt. Coronet's
 	// floors as zones of one name) - one first encounter for the whole area, as a Nuzlocke counts it

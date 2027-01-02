@@ -800,10 +800,10 @@
     }
    ],
    "trainer_ids": [
-    22,
     23,
     24,
-    568
+    25,
+    569
    ],
    "done_when": "later",
    "opens": [
@@ -812,7 +812,7 @@
    ],
    "tips": "Aqua grunts on the way up: Arbok, Tentacruel (Lv 32), Mightyena and Carvanha, Wailmer and Cradily (Lv 30). Team Aqua leaves with the orb and you are given the Magma Emblem. Unown grow outside, Ditto at the foggy summit.",
    "quality": "reference-only",
-   "source": "ROM Seaglass 3.0 trainer table (ids 22-24, 568); Mewlax's Professor Oak Challenge guide, Seaglass 3.0 (Google Docs)"
+   "source": "ROM Seaglass 3.0 trainer table (ids 23-25, 569); Mewlax's Professor Oak Challenge guide, Seaglass 3.0 (Google Docs)"
   },
   {
    "id": "team-mt-pyre",

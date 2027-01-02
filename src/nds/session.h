@@ -73,6 +73,12 @@ namespace banana::nds
 		bool dirty = false;
 		int challengeWanted = -1;	// setChallenge's (the Settings row), applied again over the card's when it is read
 		int64_t lastWild = -1000;
+		// the play time and the clock at the last reading of this playthrough (-1: none yet; then the log's newest entry), and
+		// the play time a reading went back to (-1: it didn't; rewind)
+		int64_t lastPlay = -1, lastWall = 0, backTo = -1;
+		std::vector<LogEntry> undone;	// (what rewind took out of the log: a state from after it may be loaded again)
+		bool rewind(const Live& now, time_t wall);
+		bool logged(const LogEntry& e) const;
 		int missedRoute = -1;		// challenge mode: jr's route the last wild battle here was taken for a miss on (-1 none)
 		int seasonPick = -1;
 		bool redo = false;
