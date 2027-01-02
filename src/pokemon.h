@@ -49,6 +49,8 @@ namespace banana::pkmn
 		int size = 0x58;
 		int moves = 0x0c, types = 0x21, pp = 0x24, hp = 0x28, level = 0x2a, maxHp = 0x2c, item = 0x2e, nick = 0x30;
 		int ppBonuses = 0x3b, exp = 0x44, pid = 0x48, status = 0x4c;
+		int ability = 0x20;						// (a byte; a build's own decoder may read more)
+		int stages = 0x18;						// (eight bytes: HP's, never used, then Attack, Defense, Speed, Sp. Atk, Sp. Def, accuracy, evasion)
 		int stats = 0x02, ivs = 0x14;			// (Attack, Defense, Speed, Sp. Atk, Sp. Def; the IV word as a party slot's)
 		int eggByte = 0x17, eggBit = 0x40;		// (the IV word's egg bit)
 		// a build's own decoder (gba/expansion.cpp: pokeemerald-expansion), used instead of the fields above when set
@@ -77,7 +79,16 @@ namespace banana::pkmn
 		// the Pokédex there: seen[dexBytes], then caught[dexBytes] at dexSb1 (0: SaveBlock2's at dexOwned)
 		uint32_t pos = 0, dexSb1 = 0; int dexBytes = 0;
 		int trainers = 864;						// how many trainer flags (from TRAINER_FLAGS_START, 0x500)
+		// what the Here page shows, in SaveBlock1 (0: not known where). The Repel's steps left (a script variable, u16).
+		// The Day Care: two boxed Pokémon, each with its letter and the steps it took there (dayCareMon bytes a Pokémon,
+		// the steps its last four; Ruby and Sapphire: 80, the steps after both letters), then the egg's step count at
+		// dayCareEgg. FireRed and LeafGreen's other one, on Route 5: one Pokémon, as the others. The roaming Pokémon
+		uint32_t repel = 0, dayCare = 0; int dayCareMon = 140, dayCareEgg = 0;
+		uint32_t route5 = 0, roamer = 0;
 	};
+	// the hours the game's morning, day and night start at (the night goes on past midnight, to the morning). Ruby,
+	// Sapphire and Emerald: day from noon, night from midnight (what their day and night evolutions ask)
+	struct DayHours { uint8_t morning = 12, day = 12, night = 24; };
 	// a game, or one release of it: what the companion reads and where. Told by the header's code, and by the ROM's
 	// CRC-32 for a profile that names one (a hack that keeps its base game's code but not its RAM: the one with the
 	// CRC is preferred over the code's own)
@@ -92,6 +103,11 @@ namespace banana::pkmn
 		uint32_t sb1, sb2;
 		SaveLayout save;
 		MonLayout mon;
+		uint32_t opponent = 0;	// the id of the trainer fought (RAM, u16; 0: not known where)
+		uint32_t turn = 0;		// the battle's turns done (gBattleResults.battleTurnCounter, a byte; 0: not known where)
+		uint32_t roamerAt = 0;	// the map the roaming Pokémon is on (RAM: its group, its number)
+		uint32_t hour = 0;		// the game's own clock's hour (gLocalTime.hours, a byte; 0: none, or not known where)
+		DayHours day;
 	};
 	// a ROM whose RAM and layouts its own code says (gba/expansion.cpp: pokeemerald-expansion builds, "RHHEXP" in the
 	// header): the reader that makes its profile and tables from the whole ROM (false: not one, or not found)
@@ -126,11 +142,16 @@ namespace banana::pkmn
 		uint16_t stats[5] = {};				// Attack, Defense, Speed, Sp. Atk, Sp. Def (the games' order)
 		uint8_t ivs[6] = {}, evs[6] = {};	// HP, Attack, Defense, Speed, Sp. Atk, Sp. Def
 		uint8_t friendship = 0, abilitySlot = 0;
+		uint16_t ability = 0;				// a battler's own, by the game's ids (a move can change it); 0 not read
+		int8_t stages[8] = {};				// a battler's stat stages, -6 to 6 (BattlerLayout::stages' order)
 		int nature() const { return (int)(pid % 25); }
 	};
 	// a party slot: false when empty, or when the checksum is wrong (a slot being written, a wrong address)
 	bool decodeParty(const uint8_t* p, Mon& m, MonCoding coding = MonCoding::ENCRYPTED);
 	bool decodeParty(const uint8_t* p, Mon& m, const MonLayout& layout);
+	// one in a box or the Day Care (a party slot without its last 20 bytes: status, level, HP, stats). Its level isn't kept
+	// there: 0, for the caller to work out from the experience
+	bool decodeBoxed(const uint8_t* p, Mon& m, const MonLayout& layout);
 	// one battler of the battle's own copy; species above maxSpecies: none
 	// the save's key (gSaveBlock2.encryptionKey) from the words read at SaveBlock2+key (the key, then the words after it)
 	// and the money's 8 bytes (the money, then the coins): the first word as the games keep it, else none when the money
@@ -138,6 +159,8 @@ namespace banana::pkmn
 	// pokeemerald-expansion builds move it: SoulGold 1.1.4 at +0xB4 (3000 read as 553,099,489 through +0xAC), Heart &
 	// Soul's money plain (3000 read as 3,579,103,101) - both on the RG DS Plus 2026-11-04. The bag's counts use it too.
 	uint32_t saveKey(const std::vector<uint8_t>& money, const std::vector<uint8_t>& keys);
+	// the stat stages at p (0 to 12 there, 6 none): none when they can't be that (a battle not set up yet, another layout)
+	void readStages(const uint8_t* p, Mon& m);
 	bool decodeBattler(const uint8_t* p, Mon& m, int maxSpecies = 450, const BattlerLayout& layout = BattlerLayout());
 	const char* natureName(int nature);		// English, by personality % 25 ("" out of range)
 
@@ -158,6 +181,8 @@ namespace banana::pkmn
 			int dexBytes = 0;					// each that many bytes
 			uint32_t bagPockets = 0;			// the bag where gBagPockets (here) points, its counts not XORed (CFRU's
 												// "Expanded Bag"; 0 the save's own)
+			uint32_t hour = 0;					// the clock's hour (RAM; CFRU's own clock, which FireRed hasn't; 0 none)
+			DayHours day;
 			int fairyType = -1;					// the Fairy type's id (CFRU: 23; a hack that renamed ??? to FAIRY: 9); -1 none
 		};
 		Features has;
@@ -230,8 +255,11 @@ namespace banana::pkmn
 		std::vector<Mon> party;
 		bool inBattle = false, doubles = false, trainerBattle = false;	// (trainer: gBattleTypeFlags' TRAINER bit)
 		Mon lead;					// the player's battler (battler 0)
+		Mon mate;					// the one beside it in a double battle (battler 2; species 0: none)
+		uint16_t opponent = 0;		// the trainer fought, as the game last kept one (0 not known; a link battle leaves the last one's)
 		std::vector<Mon> foes;		// battler 1 (and 3 in a double battle), still standing
 		std::vector<Mon> foeParty;	// the other side's party (its count and who has fainted)
+		int turn = -1;				// the battle's turns done (-1 not known)
 		// the save's own data (read while wantExt is on: the pages want it from the start)
 		bool ext = false;
 		std::string player;
@@ -251,6 +279,14 @@ namespace banana::pkmn
 		// not read. And the League won (the game clear flag, set at the first Hall of Fame)
 		std::vector<uint8_t> flags;
 		bool champion = false;
+		// what else the Here page shows: the Repel's steps left, the Pokémon in the Day Care (their experience with the
+		// steps taken there; no level: it isn't kept) and the egg's step count, the roaming Pokémon and its map, and the
+		// time of day by the game's own clock
+		int repel = 0;
+		std::vector<Mon> dayCare, route5;		// (route5: FireRed and LeafGreen's other Day Care, for one, with no egg)
+		int eggSteps = 0;
+		struct Roamer { uint16_t species = 0, hp = 0; uint8_t level = 0, group = 0, num = 0; } roamer;	// (species 0: none about)
+		enum class Time : uint8_t { UNKNOWN, MORNING, DAY, NIGHT } time = Time::UNKNOWN;
 	};
 
 	class Companion
@@ -296,19 +332,21 @@ namespace banana::pkmn
 		bool wantBattle = false;	// the battle read in this set
 		std::string part;
 		Snapshot snap, next;
-		std::vector<uint8_t> count, party, flags, mainB, battle, enemy;
+		std::vector<uint8_t> count, party, flags, mainB, battle, enemy, foeIdB, turnB, hourB;
 		bool ext = false, wantSave = false;
 		uint32_t bagPockets = 0;	// the set's bag read through gBagPockets, here (0 the save's)
 		uint32_t bagSeen[5] = {}; int bagCap[5] = {};	// its pockets, as the last read of gBagPockets had them
 		std::vector<uint8_t> bagPtrB, pocketB[5];
 		int dexOwn = 0;				// the set's Pokédex read: the game's own flags in RAM, each that many bytes (0 the save's)
 		uint32_t sbUsed[2] = {}, sbSeen[2] = {};	// the save blocks' addresses the set's reads used, and the latest read
-		std::vector<uint8_t> sbp, sb1h, bagB, moneyB, keyB, dexB, flagB, nameB;
+		std::vector<uint8_t> sbp, sb1h, bagB, moneyB, keyB, dexB, flagB, nameB, repelB, careB, care5B, roamB, roamAtB;
 		struct Want { uint32_t addr; int len; std::vector<uint8_t>* into; bool done; };
 		std::vector<Want> wants;
 		bool changed = false;
 		uint64_t serialNo = 0;
 		void finish();
 		void saveData(Snapshot& s);
+		void hereData(Snapshot& s);		// (saveData's: what the Here page shows)
+		MonLayout monLayout() const;	// (the profile's, with what the tables say of the encryption)
 	};
 }

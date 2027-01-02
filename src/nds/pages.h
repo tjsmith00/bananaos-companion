@@ -6,8 +6,8 @@
 // pixels go into the shared image BananaDS shows instead of the game's bottom screen).
 //
 // Made for touch: the game keeps every button while the companion is open, so tabs, rows, scrolling (drag), the
-// Normal/Shiny switch and Back to game are taps and drags. (stick(): the left stick for the tabs, lists and scrolling, when
-// the player turned that on.) Back to game covers the corner where BananaDS draws the icon, so the same spot opens and
+// Normal/Shiny switch and Close are taps and drags. (stick(): the left stick for the tabs, lists and scrolling, when
+// the player turned that on.) Close covers the corner where BananaDS draws the icon, so the same spot opens and
 // closes.
 //
 // Layout in CSS px of a 640x480 screen, scaled to the panel (x1.6 on the RG DS Plus), as the rest of banana-ui.
@@ -103,12 +103,9 @@ namespace banana::nds
 		bool warmNext();
 		void setTextSize(TextSize t);	// (NORMAL unless set)
 		void setLook(bool light);		// the theme changed (the host has applied it): everything drawn anew
-		// the icon's rectangle on the bottom panel (device px): Back to game covers it. Default: the bottom-right
+		// the icon's rectangle on the bottom panel (device px): Close covers it. Default: the bottom-right
 		// 48x48 CSS px
 		void setCorner(int x, int y, int w, int h);
-		// the corner button's label: "" Back to game (the DS: the game's bottom screen again), else this (the GBA game
-		// panel's "Close": its tiles again)
-		void setBackLabel(const std::string& label) { backLabel = label; }
 
 		// the companion opened: lands on the page an unseen notice is for, else Battle in a battle, else where it was
 		void opened(double nowMs);
@@ -161,7 +158,6 @@ namespace banana::nds
 		int partyIdx = 0;
 		int pickedSeason = -1;
 		int matchFoe = -1;			// the Battle page: the foe whose type matchups show in place of the moves (-1 the moves)
-		std::string backLabel;		// (setBackLabel)
 		friend struct Impl;
 	};
 

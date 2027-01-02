@@ -12,7 +12,8 @@
 //  - RAM: from the code, by what reads it (literal pools): gSpecials[0] (HealPlayerParty) for the party and its count,
 //    the u32 most often bit-tested for gBattleTypeFlags, the EWRAM base whose fields HP/max HP/item/ability are read
 //    for gBattleMons (and the multiplier next to it for its size), the IWRAM base read with the offset 0x439 for gMain,
-//    the pointer pair next to the save's money/PC offsets for gSaveBlock1Ptr/2Ptr; each with a second method where one
+//    the pointer pair next to the save's money/PC offsets for gSaveBlock1Ptr/2Ptr, what the trainer flags' start is
+//    added to for the trainer fought; each with a second method where one
 //    exists (ExpansionLayout::checks).
 // Layouts from the decompilation (github.com/rh-hideout/pokeemerald-expansion, tags expansion/1.9.x, 1.15.x); nothing
 // of its code or of the games is here. Design: docs/superpowers/specs/2026-11-03-gba-pokemon-companion-design.md.
@@ -55,6 +56,11 @@ namespace banana::gba
 		int badgeFlag = 0;				// FLAG_BADGE01_GET (found: a table of the eight, else game clear + 3)
 		// RAM
 		uint32_t partyCount = 0, party = 0, enemyParty = 0, battleMons = 0, battleFlags = 0, gMain = 0, sb1 = 0, sb2 = 0;
+		uint32_t opponent = 0;			// the trainer fought's id (0 not found: the pages do without the name)
+		// what the pages do without when not found: the battle's turn counter and the clock (gLocalTime) in RAM; the Day
+		// Care and the roaming Pokémon in SaveBlock1, and where that one's map is kept (RAM)
+		int morningFrom = 6, dayFrom = 10, nightFrom = 20;	// (the clock's hours they start at: the engine's own unless its code says)
+		uint32_t turn = 0, clock = 0, dayCare = 0, roamer = 0, roamerAt = 0;
 		int monSize = 0, battlerSize = 0, sb1Pos = 0;
 		bool plainMons = false;			// (SoulGold: no encryption, its own field layout)
 		std::vector<std::string> checks;	// how each was found and what agreed (or didn't)
@@ -78,4 +84,6 @@ namespace banana::gba
 	// (tests) the smol/LZ77 decompression of a sprite sheet (pokeemerald-expansion 1.12 on compresses pictures with its
 	// own tANS coder, "smol"): false when the data at rom[at] is neither
 	bool decompressPic(const uint8_t* rom, size_t n, size_t at, std::vector<uint8_t>& out, size_t maxOut);
+	// ... and of a tilemap ("smolTM"; LZ77 too)
+	bool decompressMap(const uint8_t* rom, size_t n, size_t at, std::vector<uint8_t>& out, size_t maxOut);
 }

@@ -132,8 +132,10 @@ namespace banana::pkmn
 			m.resize(30 * 20 * 2, 0);
 			return true;
 		}
-		// every tile the tilemaps use is in the tiles, and their palettes in the 80 colours
-		bool kantoOk(const uint8_t* rom, size_t n, const Kanto& k)
+		// every tile the tilemaps use is in the tiles, and their palettes in the 80 colours. The first map must be right; of
+		// the others, one that isn't is emptied: a hack that drew its own region over Kanto can leave the islands' old
+		// tilemaps, which don't fit its tiles (Gaia)
+		bool kantoOk(const uint8_t* rom, size_t n, Kanto& k)
 		{
 			if (k.maps.empty() || k.pal + 160 > n) return false;
 			for (int i = 0; i < 80; i++) if (le16(rom + k.pal + 2 * i) & 0x8000) return false;
@@ -141,13 +143,16 @@ namespace banana::pkmn
 			for (auto& m : k.maps)
 			{
 				int used = 0;
+				bool ok = true;
 				for (size_t i = 0; i + 1 < m.size(); i += 2)
 				{
 					uint16_t e = le16(m.data() + i);
-					if ((e & 0x3ff) >= nt || (e >> 12) >= 5) return false;
+					ok = ok && (e & 0x3ff) < nt && (e >> 12) < 5;
 					used += (e & 0x3ff) != 0;
 				}
-				if (used < 50) return false;
+				if (ok && used >= 50) continue;
+				if (&m == &k.maps[0]) return false;
+				m.clear();
 			}
 			return true;
 		}
@@ -288,6 +293,7 @@ namespace banana::pkmn
 		for (size_t i = 0; i < k.maps.size(); i++)
 		{
 			int same = -1;
+			if (k.maps[i].empty()) { mapImage.push_back(-1); continue; }
 			for (size_t j = 0; j < i; j++) if (k.maps[j] == k.maps[i]) same = mapImage[j];
 			if (same >= 0) { mapImage.push_back(same); continue; }
 			RomTables::MapImage img;
@@ -307,7 +313,7 @@ namespace banana::pkmn
 			std::vector<int> count(0x10000, 0);
 			for (size_t i = 0; i + 1 < m.size(); i += 2) count[le16(m.data() + i)]++;
 			std::vector<bool> l(30 * 20);
-			for (int i = 0; i < 30 * 20; i++) l[i] = count[le16(m.data() + i * 2)] * 10 < 30 * 20;
+			for (int i = 0; i < 30 * 20 && !m.empty(); i++) l[i] = count[le16(m.data() + i * 2)] * 10 < 30 * 20;
 			land.push_back(l);
 		}
 		for (size_t i = 0; i < t.grids.size(); i++)

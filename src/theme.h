@@ -38,7 +38,7 @@ namespace banana
 	// over the theme's pictures (glass.h), with that tint and hairline edge (ARGB), in Inter. blur 0: as before.
 	// "frost": { "top": ..., "bottom": ... }: those pictures already blurred (no blur on the handheld then)
 	// "round": the panels' corners that many times rounder; "shadow": a soft shadow under each panel in that colour
-	// (ARGB) instead of the hairline edge; "pills": the companion's tabs and Back to game as pills (Plaza's)
+	// (ARGB) instead of the hairline edge; "pills": the companion's tabs and Close as pills (Plaza's)
 	struct GlassLook
 	{
 		float blur = 0; uint32_t pane = 0x6b14161e, edge = 0x30ffffff; std::string frostTop, frostBottom;

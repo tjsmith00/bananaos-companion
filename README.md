@@ -24,7 +24,7 @@ To try it on a BananaOS that has them, unpack the zip of the
 - **DS games (in BananaDS):** tap the icon in the corner of the bottom screen to open them.
 
 Beside a GBA game, **Close** shows the game's own menu there, and the icon in the corner brings the pages back. In a DS
-game, **Back to game** closes them.
+game, it goes back to the game.
 
 The app's own tile, on the Apps shelf, lists the games on your card that it knows, and has the settings:
 

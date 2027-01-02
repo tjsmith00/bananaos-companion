@@ -124,7 +124,7 @@ static std::vector<nds::HomeInfo::Check> checks(const std::string& data)
 		"Games switched off start without it.", pokemon || games });
 	v.push_back({ "Game Boy Advance", !panel ? "Second screen is off" : pokemon || games ? "Ready" : "Off", panel ? "Its pages are on the second screen. Close shows the game's own menu there, and the icon in the corner brings them back." :
 		"Turn it on: Settings > Other systems > Second screen.", (pokemon || games) && panel });
-	v.push_back({ "Nintendo DS", !bds ? "Needs BananaDS" : pokemon ? "Ready" : "Off", bds ? "Pokémon games. Tap the icon in the bottom screen's corner to open its pages, and Back to game to close them." :
+	v.push_back({ "Nintendo DS", !bds ? "Needs BananaDS" : pokemon ? "Ready" : "Off", bds ? "Pokémon games. Tap the icon in the bottom screen's corner to open its pages, and Close to go back to the game." :
 		"Choose BananaDS as the Nintendo DS emulator in Settings.", pokemon && bds });
 	return v;
 }

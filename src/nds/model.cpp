@@ -67,13 +67,18 @@ namespace banana::nds
 	{
 		auto t = [](const Live& l)
 		{
-			return std::tie(l.valid, l.trainerName, l.tid, l.sid, l.trainerKnown, l.zone, l.money, l.badges, l.dexSeen, l.dexCaught, l.eggSteps, l.timeOfDay,
-				l.season, l.weekday, l.repelSteps, l.flags, l.trainersBeaten, l.champion);
+			return std::tie(l.valid, l.trainerName, l.tid, l.sid, l.trainerKnown, l.zone, l.money, l.badges, l.dexSeen, l.dexCaught, l.timeOfDay,
+				l.season, l.weekday, l.flags, l.trainersBeaten, l.champion);
 		};
 		auto item = [](const BagItem& x, const BagItem& y) { return x.item == y.item && x.count == y.count; };
 		auto roamer = [](const Roamer& x, const Roamer& y) { return std::tie(x.species, x.zone, x.level, x.hp, x.active) == std::tie(y.species, y.zone, y.level, y.hp, y.active); };
-		return t(a) == t(b) && same(a.party, b.party, sameMon) && same(a.daycare, b.daycare, sameMon) && same(a.roamers, b.roamers, roamer) && sameBattle(a.battle, b.battle) &&
+		return t(a) == t(b) && same(a.party, b.party, sameMon) && same(a.roamers, b.roamers, roamer) && sameBattle(a.battle, b.battle) &&
 			std::equal(a.bag.begin(), a.bag.end(), b.bag.begin(), b.bag.end(), [&](const auto& x, const auto& y) { return x.first == y.first && same(x.second, y.second, item); });
+	}
+
+	bool sameSteps(const Live& a, const Live& b)
+	{
+		return a.repelSteps == b.repelSteps && a.eggSteps == b.eggSteps && same(a.daycare, b.daycare, sameMon) && same(a.otherDaycare, b.otherDaycare, sameMon);
 	}
 
 	bool maybeRomHack(const uint8_t* h, size_t n)

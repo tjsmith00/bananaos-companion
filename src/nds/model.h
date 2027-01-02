@@ -191,6 +191,7 @@ namespace banana::nds
 		std::map<uint8_t, std::vector<BagItem>> bag;	// pocket -> items
 		std::vector<Roamer> roamers;
 		std::vector<Mon> daycare; uint32_t eggSteps = 0;
+		std::vector<Mon> otherDaycare;			// (FireRed and LeafGreen's on Route 5: one Pokémon, no egg)
 		TimeOfDay timeOfDay = TimeOfDay::DAY; uint8_t season = 0, weekday = 0;
 		uint16_t repelSteps = 0;
 		std::vector<uint8_t> flags;				// story/event flags (for the guide's progress), as the game keeps them
@@ -199,9 +200,11 @@ namespace banana::nds
 		std::vector<uint8_t> trainersBeaten;
 		bool champion = false;					// the League won (the GBA games: their game clear flag; false too when not known)
 	};
-	// the same but for the play time and where on its map the player stands: what every second and every step changes, and
-	// only the Log and the Map page show (Pages::setData)
+	// the same but for what every second and every step changes, and only one page shows (Pages::setData): the play time
+	// (the Log), where on its map the player stands (the Map) and what sameSteps compares (Here)
 	bool sameButClockAndPlace(const Live& a, const Live& b);
+	// the same Repel, egg and Day Care: their steps, and the experience the Pokémon there gain with each
+	bool sameSteps(const Live& a, const Live& b);
 
 	// ---- guide data (ours, per game: /usr/share/banana/companions/nds-pokemon/<game>.json) ----------------------
 	enum class Quality : uint8_t { LIVE_VERIFIED, REFERENCE_ONLY };

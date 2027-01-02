@@ -87,6 +87,13 @@ static bool drawGame(const std::string& f, const std::string& out, const std::st
 	live->bag[nds::POCKET_BALLS] = { { 4, 10 }, { 3, 5 }, { 2, 1 } };
 	live->bag[nds::POCKET_ITEMS] = { { gba::itemToGen4(13), 3 } };		// (Gen III's Potion)
 	live->bag[nds::POCKET_TMS] = { { gba::itemToGen4(289 + 25), 1 } };	// (TM26 Earthquake)
+	// (the Here page's: two in the Day Care, and a third in FireRed and LeafGreen's other one, a roaming Pokémon, a Repel, night)
+	live->daycare = { live->party[1], live->party[2] };
+	if (g.id == nds::GameId::FIRERED || g.id == nds::GameId::LEAFGREEN) live->otherDaycare.push_back(live->party[0]);
+	live->eggSteps = 120; live->repelSteps = 77; live->timeOfDay = nds::TimeOfDay::NIGHT;
+	nds::Roamer roams;
+	roams.species = 243; roams.zone = zone; roams.level = 40; roams.hp = 130; roams.active = true;
+	live->roamers.push_back(roams);
 	nds::Live inBattle = *live;
 	nds::Battle& b = inBattle.battle;
 	b.kind = nds::BattleKind::WILD;
@@ -94,7 +101,7 @@ static bool drawGame(const std::string& f, const std::string& out, const std::st
 	b.ours[0].types[0] = r->species[live->party[0].species].types[0]; b.ours[0].types[1] = r->species[live->party[0].species].types[1];
 	b.foes[0].mon = makeMon(*r, wild, 5, 0xABCDE); b.foes[0].present = true;
 	b.foes[0].types[0] = r->species[wild].types[0]; b.foes[0].types[1] = r->species[wild].types[1];
-	b.turn = 1;
+	b.turn = 3;
 	const nds::AdviceState st;
 	for (int pass = 0; pass < 2; pass++)
 	{
