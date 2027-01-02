@@ -742,6 +742,23 @@ static void checkPlaces(const RomData& r)
 		for (int t = 1; t <= 3; t++) for (auto& kv : sum[t]) if (kv.second != 100) { if (off++ < 3) fprintf(stderr, "  %s zone %u kind %d season %d time %d: %d%%\n", g.title.c_str(), z.first, kv.first.first, kv.first.second, t, kv.second); }
 	}
 	EQ(off, 0);
+	// the caves (the Dusk Ball's), and not the routes
+	{
+		const bool sinnoh = g.gen == Gen::IV && !hgss;
+		int cave = 0, route = 0, open = 0;
+		for (auto& z : r.zones)
+		{
+			if (z.second.encounters.empty()) continue;
+			if (z.second.name == (sinnoh ? "Oreburgh Mine" : hgss ? "Union Cave" : "Wellspring Cave")) { if (z.second.ground == Ground::CAVE) cave++; else open++; }
+			if (!z.second.name.compare(0, 6, "Route ")) route += z.second.ground != Ground::OPEN;
+		}
+		CHECK(cave > 0);
+		EQ(open, 0); EQ(route, 0);
+		// Gen V's Relic Castle: indoors, where no night falls and which isn't a cave to the Dusk Ball
+		int relic = 0;
+		for (auto& z : r.zones) if (z.second.name == "Relic Castle" && !z.second.encounters.empty()) { relic++; CHECK(z.second.ground == Ground::INDOOR); }
+		CHECK(g.gen != Gen::V || relic > 0);
+	}
 	// Encounter.condition: Platinum's Route 201 dual slot names its GBA game; HGSS's Route 32 fishing swarm says
 	// fishing (2); HGSS headbutt trees say their kind (0 common, 1 rare); Diamond's Route 201 swarm is grass (0)
 	if (g.id == GameId::PLATINUM)

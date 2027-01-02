@@ -145,6 +145,13 @@ static void renderAll(int width, const std::string& look, bool light, bool all, 
 	pg.setData(b2.data());
 	page(Page::BATTLE, "b2-battle-wild");
 	a.tap(470, 110); shot("b2-battle-wild-matchups"); a.tap(470, 110);
+	{	// a tap on the catch panel opens every ball's chance, and one there goes back
+		const Picture panel = shot("b2-battle-wild-again");
+		a.tap(180, 360);
+		CHECK(shot("b2-battle-balls") != panel, "a tap on the catch panel changed nothing");
+		a.tap(300, 300);
+		CHECK(shot("b2-battle-wild-back") == panel, "a tap on the balls didn't bring the panel back");
+	}
 	page(Page::HERE, "b2-here");
 	end("b2-here-end", 320);
 	page(Page::LOG, "b2-log");

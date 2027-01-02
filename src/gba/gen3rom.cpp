@@ -969,6 +969,9 @@ namespace banana::gba
 				const uint16_t z = (uint16_t)(g << 8 | m);
 				out->zones[z].id = z;
 				out->zones[z].name = zoneName((int)g, (int)m);
+				// (the map's type, pokeemerald's MAP_TYPE_UNDERGROUND and _UNDERWATER: the same in every game and hack on it)
+				if (g < t.mapHeaders.size() && m < t.mapHeaders[g].size() && (size_t)t.mapHeaders[g][m] + 0x17 < n)
+					out->zones[z].ground = groundOf(rom[t.mapHeaders[g][m] + 0x17]);
 			}
 		if (t.wildHeaders >= 0)
 		{

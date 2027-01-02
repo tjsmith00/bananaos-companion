@@ -49,7 +49,7 @@ namespace banana::nds
 	// the games' text: Gen IV's own character codes / Gen V's UTF-16, up to 0xFFFF
 	std::string monText(Gen gen, const uint8_t* p, int maxChars);
 	// the time of day the games use for encounters (decomp: 4-9 morning, 10-19 day, 20-3 night) and Gen V's season
-	TimeOfDay timeOfDay(int hour);
+	TimeOfDay timeOfDay(int hour, int season = -1);	// season: Gen V's, whose night comes earlier in winter
 	uint8_t season(int month);	// 1..12 -> 0 spring, 1 summer, 2 autumn, 3 winter (Gen V: month - 1 mod 4)
 	// Gen IV's type numbers (??? at 9) to model.h's Type; Gen V's are model.h's own
 	Type typeFromGame(Gen gen, uint8_t t);

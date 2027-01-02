@@ -106,7 +106,9 @@ namespace banana::nds
 	// the marker goes in the rectangle's middle (it is the town's or the place's the zone belongs to)
 	struct MapSpot { int16_t map = -1; float x = 0, y = 0, w = 0, h = 0; uint16_t tilesW = 0, tilesH = 0;
 		uint16_t tileX = 0, tileY = 0; };
-	struct Location { uint16_t id = 0; std::string name; std::vector<Encounter> encounters; MapSpot spot; };	// by map / zone id
+	enum class Ground : uint8_t { OPEN, CAVE, UNDERWATER, INDOOR };	// (what the Dusk and the Dive Ball ask of a place;
+																	// INDOOR: Gen V's, where no night falls)
+	struct Location { uint16_t id = 0; std::string name; std::vector<Encounter> encounters; MapSpot spot; Ground ground = Ground::OPEN; };	// by map / zone id
 	// a game's own region map (the town map), read from its ROM: the picture, and the places on it as a grid of cells
 	// (a tap names one; the player's place is lit). rgba empty: the cells are drawn as squares instead
 	struct RegionMap
@@ -264,7 +266,9 @@ namespace banana::nds
 	struct Advice
 	{
 		std::vector<MoveVerdict> moves;			// the active battler's moves against the first foe
-		std::vector<CatchChance> catching;		// wild battles
+		std::vector<CatchChance> catching;		// wild battles: every ball in the bag, the best first
+		int catchFoe = 0;						// whose chances they are (Battle::foes)
+		std::string catchHint;					// what would raise them, or keeps a ball from being thrown
 		int teamScore = 0; std::vector<ScorePart> scoreParts;
 		const Milestone* next = nullptr; std::vector<std::string> nextProblems;
 		std::vector<bool> done;					// the guide's milestones, by their place in it: done

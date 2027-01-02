@@ -132,6 +132,9 @@ static void testNumbers()
 {
 	CHECK(timeOfDay(3) == TimeOfDay::NIGHT && timeOfDay(4) == TimeOfDay::MORNING && timeOfDay(10) == TimeOfDay::DAY &&
 		timeOfDay(19) == TimeOfDay::DAY && timeOfDay(20) == TimeOfDay::NIGHT);
+	// Gen V's by the season: summer's night from 21 to 4, winter's from 19 to 7
+	CHECK(timeOfDay(20, 1) == TimeOfDay::DAY && timeOfDay(21, 1) == TimeOfDay::NIGHT && timeOfDay(4, 1) == TimeOfDay::MORNING);
+	CHECK(timeOfDay(18, 3) == TimeOfDay::DAY && timeOfDay(19, 3) == TimeOfDay::NIGHT && timeOfDay(6, 3) == TimeOfDay::NIGHT);
 	CHECK(season(1) == 0 && season(2) == 1 && season(4) == 3 && season(5) == 0 && season(12) == 3);
 	CHECK(typeFromGame(Gen::IV, 10) == FIRE && typeFromGame(Gen::IV, 9) == NO_TYPE && typeFromGame(Gen::IV, 17) == DARK);
 	CHECK(typeFromGame(Gen::V, 9) == FIRE && typeFromGame(Gen::V, 16) == DARK);
@@ -260,6 +263,7 @@ static void testPlatinum()
 	const uint32_t bm = S + 0x47620 - 0x68;
 	battleMon4(ram.at(bm), 396, 2, 0x9F5452B2, 0, 2);
 	battleMon4(ram.at(bm + 0xC0), 167, 2, 0x61E1FAD6, 6, 3, 5);
+	put32(ram.at(bm - 0x2D40 + 0x150), 3);	// (the turns done)
 	uint8_t plain[236];
 	makeMon(Gen::IV, plain, 236, 0x61E1FAD6, 167, 2, 34691, 38453, 40);
 	encryptMon(plain, 236, ram.at(S + 0x4BE5C));
@@ -270,6 +274,7 @@ static void testPlatinum()
 	CHECK(l->battle.foes[0].present && l->battle.foes[0].mon.species == 167 && l->battle.foes[0].stages[1] == -1);
 	CHECK(l->battle.foes[0].types[0] == BUG && l->battle.foes[0].types[1] == POISON);
 	CHECK(!l->battle.foes[1].present && l->battle.foeParty.empty());
+	EQ(l->battle.turn, 4);
 	// a trainer
 	put16(ram.at(S + 0x4189E), 12);
 	CHECK(settle(rr, ram));
@@ -320,6 +325,7 @@ static void testBlack2()
 		put16(ram.at(b + 0x104), 99); ram.at(b + 0x106)[0] = 7;
 	}
 	ram.at(fb + 0x100)[0] = 8;	// the foe's Speed +2
+	put16(ram.at(fb + 0x146), 2);	// the turns it has been out
 	// (three sets: the table, then the battlers it points at, then their Pokémon)
 	for (int i = 0; i < 3; i++) step(rr, ram, 2000 + 250 * i);
 	l = rr.live();
@@ -327,6 +333,7 @@ static void testBlack2()
 	CHECK(l->battle.ours[0].present && l->battle.ours[0].mon.species == 553 && l->battle.ours[0].mon.hp == 21);
 	CHECK(l->battle.foes[0].present && l->battle.foes[0].mon.species == 524 && l->battle.foes[0].stages[3] == 2);
 	CHECK(l->battle.foes[0].mon.moves[0] == 99 && l->battle.foes[0].mon.pp[0] == 7);
+	EQ(l->battle.turn, 3);
 	put16(ram.at(0x021B5138), 0x2800);
 	CHECK(settle(rr, ram));
 	CHECK(rr.live()->battle.kind == BattleKind::NONE);

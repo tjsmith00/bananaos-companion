@@ -18,7 +18,8 @@ namespace banana::nds
 		I_LUXURY, I_PREMIER, I_DUSK, I_HEAL, I_QUICK, I_CHERISH, I_CHOICE_BAND = 220, I_SILVERPOWDER = 222,
 		I_METAL_COAT = 233, I_LIGHT_BALL = 236, I_THICK_CLUB = 258, I_MUSCLE_BAND = 266, I_WISE_GLASSES = 267,
 		I_EXPERT_BELT = 268, I_LIFE_ORB = 270, I_CHOICE_SCARF = 287, I_CHOICE_SPECS = 297, I_FAST = 492, I_LEVEL,
-		I_LURE, I_HEAVY, I_LOVE, I_FRIEND, I_MOON, I_SPORT, I_PARK, I_DREAM = 576 };
+		I_LURE, I_HEAVY, I_LOVE, I_FRIEND, I_MOON, I_SPORT, I_PARK, I_DREAM = 576,
+		I_BEAST = 1026, I_MOON_STONE = 81 };	// (I_BEAST: the decompilation hacks', 1000 on from their own number)
 
 	// the type a held item powers up by 20 % (the type items 237..251 and the Plates 298..313), NO_TYPE for none
 	static Type itemBoost(uint16_t it)
@@ -174,46 +175,135 @@ namespace banana::nds
 	}
 
 	// ---- catching -------------------------------------------------------------------------------------------------
+	// what each game's balls do, as its own code has it: the DS games', and the GBA hacks' (read in their ROMs,
+	// 2027-01-02; an older or newer version of one is taken to do the same)
+	struct BallRules
+	{
+		float net = 3, repeat = 3, dusk = 3.5f, quick = 4, timer = 0.1f, lure = 3, moon = 4, dream = 1, safari = 1.5f, sport = 1.5f;
+		int nestFrom = 40, nestTo = 39;	// (nestFrom - level) / 10, up to that level
+		bool diveOnWater = true, duskAtNight = true;
+		bool moonAtNight = false;		// (Lazarus's works at night only)
+		bool newHeavy = false;			// its steps are 100, 200 and 300 kg
+		bool byType = false;			// Heart & Soul's Apricorn Balls: x4 for some types too
+		float sleep = 2, freeze = 2;
+		int lowLevel = 0;				// 9: (36 - 2 * level) / 10 to level 13; 8: (30 - level) / 10 to level 20
+		const uint8_t* badgeLevels = nullptr;	// each badge missing of the eight, for a Pokémon above its level: x0.8
+	};
+	static BallRules ballRules(Gen g, const Game& game)
+	{
+		static const uint8_t LEVELS[8] = { 25, 30, 35, 40, 45, 50, 55, 60 };
+		BallRules r;
+		if (g == Gen::V) { r.quick = 5; r.timer = 1229 / 4096.0f; r.nestFrom = 41; r.nestTo = 29; r.sleep = r.freeze = 2.5f; }
+		if (g != Gen::III) return r;
+		r.diveOnWater = false;			// (the GBA games' own, and Glazed: as they were)
+		const std::string& h = game.hack;
+		if (h == "gaia") r.duskAtNight = false;	// (it has no clock)
+		else if (h == "unbound")
+		{
+			r.net = r.repeat = 3.5f; r.quick = 5; r.timer = 0.3f; r.nestFrom = 41; r.nestTo = 30; r.diveOnWater = true;
+			r.sleep = 2.5f; r.freeze = 1.5f; r.lowLevel = 8;
+		}
+		else if (h == "heart-and-soul")
+		{
+			r.net = r.repeat = 3.5f; r.nestTo = 29; r.diveOnWater = true; r.dream = 4; r.byType = true;
+			r.sleep = r.freeze = 2.5f; r.lowLevel = 9; r.badgeLevels = LEVELS;
+		}
+		else if (h == "seaglass" || h == "lazarus" || h == "soulgold")
+		{
+			r.net = r.repeat = 3.5f; r.dusk = 3; r.quick = 5; r.timer = 0.3f; r.lure = 4; r.dream = 4;
+			r.safari = r.sport = 1; r.nestFrom = 41; r.nestTo = 29; r.diveOnWater = r.newHeavy = true;
+			if (h == "lazarus") { r.dusk = r.moon = 5; r.moonAtNight = true; }
+			if (h == "soulgold")
+			{
+				r.timer = 1229 / 4096.0f; r.safari = 5;
+				r.sleep = r.freeze = 2.5f; r.lowLevel = 9; r.badgeLevels = LEVELS;
+			}
+		}
+		return r;
+	}
+	// (every game's Moon Stone by the name its evolutions are told with)
+	static bool byMoonStone(const RomData& rom, const Species& s)
+	{
+		if (rom.items.size() <= I_MOON_STONE || rom.items[I_MOON_STONE].name.empty()) return false;
+		for (auto& e : s.evolutions) if (e.how.find(rom.items[I_MOON_STONE].name) != std::string::npos) return true;
+		return false;
+	}
+	// "3.5", "4"
+	static std::string times(float x) { char b[16]; snprintf(b, sizeof b, "x%.3g", x); return b; }
+
 	float catchChance(Gen g, const RomData& rom, const Mon& wild, uint16_t ball, const CatchContext& c, float* mult)
 	{
 		const Species* s = sp(rom, wild.species);
 		if (!s || !wild.maxHp) return 0;
 		Type t1 = s->types[0], t2 = s->types[1];
+		const BallRules r = ballRules(g, rom.game);
+		auto is = [&](std::initializer_list<Type> of)
+		{
+			return std::any_of(of.begin(), of.end(), [&](Type t) { return t == t1 || t == t2; });
+		};
+		const bool night = c.time == TimeOfDay::NIGHT;
 		float b = 1;
+		int more = 0;			// (the Heavy Ball adds to the catch rate)
 		bool sure = false;
 		switch (ball)
 		{
 		case I_MASTER: sure = true; break;
 		case I_ULTRA: b = 2; break;
-		case I_GREAT: case I_SAFARI: case I_SPORT: b = 1.5f; break;
-		case I_NET: b = (t1 == WATER || t1 == BUG || t2 == WATER || t2 == BUG) ? 3 : 1; break;
-		case I_DIVE: b = c.surfingOrFishing ? 3.5f : 1; break;
-		case I_NEST: b = std::max(1.0f, ((g != Gen::V ? 40 : 41) - wild.level) / 10.0f); break;
-		case I_REPEAT: b = c.caughtBefore ? 3 : 1; break;
+		case I_GREAT: b = 1.5f; break;
+		case I_SAFARI: b = r.safari; break;
+		case I_SPORT: b = r.sport; break;
+		case I_NET: b = is({ WATER, BUG }) ? r.net : 1; break;
+		// (Gen III's own games: only under water; from Gen IV on, and the hacks built on newer rules, on it too)
+		case I_DIVE: b = c.underwater || (c.surfingOrFishing && r.diveOnWater) ? 3.5f : 1; break;
+		case I_NEST: b = wild.level <= r.nestTo ? std::max(1.0f, (r.nestFrom - wild.level) / 10.0f) : 1; break;
+		case I_REPEAT: b = c.caughtBefore ? r.repeat : 1; break;
 		case I_TIMER:
-			// turns passed: Gen IV (turns + 10) / 10, Gen V 1 + turns * 1229/4096; both at most 4
-			b = g != Gen::V ? std::min(4.0f, (c.turn - 1 + 10) / 10.0f) : std::min(4.0f, 1 + (c.turn - 1) * 1229 / 4096.0f);
+			b = std::min(4.0f, 1 + (c.turn - 1) * r.timer);		// (for each turn passed)
 			break;
-		case I_DUSK: b = (c.time == TimeOfDay::NIGHT || c.cave) ? 3.5f : 1; break;
-		case I_QUICK: b = c.turn <= 1 ? (g != Gen::V ? 4 : 5) : 1; break;
+		case I_DUSK: b = (night && r.duskAtNight && !c.indoors) || c.cave ? r.dusk : 1; break;
+		case I_QUICK: b = c.turn <= 1 ? r.quick : 1; break;
 		case I_PARK: sure = true; break;
-		case I_FAST: b = s->base[3] >= 100 ? 4 : 1; break;
+		case I_FAST: b = s->base[3] >= 100 || (r.byType && is({ ELECTRIC, FIGHTING, FIRE })) ? 4 : 1; break;
 		case I_LEVEL:
-			b = c.ourLevel > 4 * wild.level ? 8 : c.ourLevel > 2 * wild.level ? 4 : c.ourLevel > wild.level ? 2 : 1; break;
-		case I_LURE: b = c.fishing ? 3 : 1; break;
-		case I_LOVE: b = (c.ourSpecies == wild.species && c.ourFemale != wild.female) ? 8 : 1; break;
-		default: b = 1; break;	// Poké, Luxury, Premier, Heal, Cherish, Friend, Moon/Heavy (not counted), Dream
+			b = c.ourLevel > 4 * wild.level || (rom.game.modern && c.ourLevel == 4 * wild.level) ? 8
+				: c.ourLevel > 2 * wild.level ? 4 : c.ourLevel > wild.level ? 2 : 1;
+			if (r.byType && is({ NORMAL, FLYING, ICE })) b = std::max(b, 4.0f);
+			break;
+		case I_LURE: b = r.byType && is({ WATER, DRAGON }) ? 4 : c.fishing ? r.lure : 1; break;
+		case I_LOVE:
+			b = (c.ourSpecies == wild.species && c.ourFemale != wild.female) ? 8 : r.byType && is({ FAIRY, PSYCHIC }) ? 4 : 1;
+			break;
+		case I_MOON:
+			b = (byMoonStone(rom, *s) && (night || !r.moonAtNight)) || (r.byType && is({ DARK, GHOST, POISON })) ? r.moon : 1;
+			break;
+		case I_FRIEND: b = r.byType && is({ BUG, GRASS }) ? 4 : 1; break;
+		case I_DREAM: b = wild.status & 7 ? r.dream : 1; break;
+		case I_HEAVY:
+		{
+			const int w = s->weight;	// (0.1 kg; HeartGold and SoulSilver's own slip: below 204.8 kg always harder)
+			if (!w) break;				// (not read)
+			if (r.newHeavy) more = w < 1000 ? -20 : w < 2000 ? 0 : w < 3000 ? 20 : 30;
+			else more = w >= 4096 ? 40 : w >= 3072 ? 30 : w >= 2048 ? 20 : w >= 1024 && r.byType ? 0 : -20;
+			if (r.byType && is({ ROCK, GROUND, STEEL })) { b = 4; more = std::max(more, 0); }
+			break;
+		}
+		case I_BEAST: b = 0.1f; break;
+		default: b = 1; break;	// Poké, Luxury, Premier, Heal, Cherish
 		}
 		if (mult) *mult = sure ? 255 : b;
 		if (sure) return 1;
 		const int M = wild.maxHp, H = std::min<int>(wild.hp, M);
 		const uint32_t st = wild.status;
-		const bool sleepFreeze = (st & 7) || (st & 0x20);
 		const bool other = st & (0x08 | 0x10 | 0x40 | 0x80);
-		const float sm = sleepFreeze ? (g != Gen::V ? 2.0f : 2.5f) : other ? 1.5f : 1.0f;
+		const float sm = st & 7 ? r.sleep : st & 0x20 ? r.freeze : other ? 1.5f : 1.0f;
+		const int rate = std::max(1, s->catchRate + more);
 		if (g != Gen::V)
 		{
-			int a = (int)((3 * M - 2 * H) * s->catchRate * b / (3 * M));
+			double by = b;
+			if (r.lowLevel == 9 && wild.level <= 13) by *= (36 - 2 * wild.level) / 10.0;
+			if (r.lowLevel == 8 && wild.level <= 20) by *= (30 - wild.level) / 10.0;
+			for (int i = c.badges; r.badgeLevels && i < 8 && wild.level > r.badgeLevels[i]; i++) by *= 0.8;
+			int a = (int)((3 * M - 2 * H) * rate * by / (3 * M));
 			a = (int)(a * sm);
 			if (a >= 255) return 1;
 			if (a < 1) a = 1;
@@ -222,12 +312,13 @@ namespace banana::nds
 			const double p = bb / 65536.0;
 			return (float)std::min(1.0, p * p * p * p);
 		}
-		double x = (3.0 * M - 2.0 * H) * s->catchRate * b / (3.0 * M) * sm;
+		const int n = c.dexCaught;
+		const double dark = !c.darkGrass || n > 600 ? 1 : (n > 450 ? 3686 : n > 300 ? 3277 : n > 150 ? 2867 : n > 30 ? 2048 : 1229) / 4096.0;
+		double x = (3.0 * M - 2.0 * H) * dark * rate * b / (3.0 * M) * sm;
 		if (x >= 255) return 1;
 		x = std::max(1.0, std::floor(x * 4096) / 4096);
 		const double y = std::floor(65536.0 / std::sqrt(std::sqrt(255.0 / x))) / 65536.0;
 		// critical captures (one shake check), more likely the more species are caught
-		const int n = c.dexCaught;
 		const double cp = n > 600 ? 2.5 : n > 450 ? 2 : n > 300 ? 1.5 : n > 150 ? 1 : n > 30 ? 0.5 : 0;
 		const double cc = std::floor(std::min(255.0, x) * cp / 6) / 256.0;
 		return (float)std::min(1.0, cc * y + (1 - cc) * y * y * y);
@@ -692,6 +783,64 @@ namespace banana::nds
 		}
 	}
 
+	// how the wild Pokémon was met, as far as this place's own encounters tell: every kind that has it at its level is on
+	// the water, by the rod, in the dark grass. darkMaybe: in the dark grass or not, both have it
+	static void metHow(const RomData& rom, const Live& l, const Battle& b, const Mon& foe, CatchContext& c, bool& darkMaybe)
+	{
+		darkMaybe = false;
+		const auto loc = rom.zones.find(l.zone);
+		if (loc == rom.zones.end()) return;
+		int all = 0, rod = 0, water = 0, dark = 0;
+		for (auto& e : loc->second.encounters)
+		{
+			if (e.species != foe.species || foe.level < e.minLevel || foe.level > e.maxLevel || e.kind == EncounterKind::GROTTO) continue;
+			// (what can't be told to be on may be: a swarm, the radio's sounds. HGSS's swarms say where: 1 surfing, 2 fishing)
+			const bool unsure = e.kind == EncounterKind::SWARM || e.kind == EncounterKind::DUAL_SLOT || e.kind == EncounterKind::HOENN_SOUND ||
+				e.kind == EncounterKind::SINNOH_SOUND;
+			if (!unsure && !canMeet(e, l)) continue;
+			all++;
+			switch (e.kind)
+			{
+			case EncounterKind::OLD_ROD: case EncounterKind::GOOD_ROD: case EncounterKind::SUPER_ROD: case EncounterKind::RIPPLE_FISH:
+			case EncounterKind::NIGHT_FISH: rod++; water++; break;
+			case EncounterKind::SURF: case EncounterKind::RIPPLE_SURF: water++; break;
+			case EncounterKind::DARK_GRASS: dark++; break;
+			case EncounterKind::SWARM: rod += e.condition == 2; water += e.condition == 1 || e.condition == 2; break;
+			default: break;
+			}
+		}
+		const Ground ground = loc->second.ground;
+		c.fishing = all && rod == all;
+		c.surfingOrFishing = all && water == all;
+		c.underwater = ground == Ground::UNDERWATER;
+		c.indoors = ground == Ground::INDOOR;
+		// (Gen IV's battles on a cave's water are the water's)
+		c.cave = ground == Ground::CAVE && !(rom.game.gen == Gen::IV && c.surfingOrFishing);
+		// (Gen V's wild Pokémon come in twos in the dark grass only)
+		c.darkGrass = (all && dark == all) || (rom.game.gen == Gen::V && b.kind == BattleKind::DOUBLE_WILD);
+		darkMaybe = dark && !c.darkGrass;
+	}
+
+	// the battle's turn (1 the first) where the game's own isn't read (the DS games): one more than the moves the wild
+	// Pokémon has used, by the PP gone (two a move under Pressure). At least that: a turn it slept through isn't seen
+	static int turnByPp(const RomData& rom, const Mon& foe, const Mon& ours)
+	{
+		const int PRESSURE = 46;
+		int used = 0, left = 0, known = 0, five = 0;
+		for (int k = 0; k < 4; k++)
+			if (const MoveData* d = move(rom, foe.moves[k]); d && foe.moves[k])
+			{
+				used += std::max(0, d->pp - foe.pp[k]);
+				left += foe.pp[k];
+				known += d->pp > 5;
+				five += d->pp > 5 && foe.pp[k] <= 5;
+			}
+		if (!left) return 1;	// (not read)
+		// (a Ditto's copied moves have 5 each: it has used Transform, and how long ago isn't known)
+		if (known >= 2 && five == known) return 2;
+		return 1 + (ours.ability == PRESSURE ? (used + 1) / 2 : used);
+	}
+
 	static void battleAdvice(Gen g, const RomData& rom, const Live& l, Advice& a)
 	{
 		const Battle& b = l.battle;
@@ -730,32 +879,48 @@ namespace banana::nds
 		// catching: each ball in the bag
 		auto bi = l.bag.find(POCKET_BALLS);
 		if (bi == l.bag.end()) return;
+		// (of two, the one still standing: no ball can be thrown while both are)
+		auto stands = [&](int i) { return b.foes[i].present && b.foes[i].mon.hp; };
+		const bool two = b.kind == BattleKind::DOUBLE_WILD && stands(0) && stands(1);
+		if (b.kind == BattleKind::DOUBLE_WILD && !stands(0) && stands(1)) a.catchFoe = 1;
+		const Mon& wild = b.foes[a.catchFoe].mon;
 		CatchContext c;
+		bool darkMaybe;
+		metHow(rom, l, b, wild, c, darkMaybe);
+		c.turn = b.turn ? (int)b.turn : turnByPp(rom, wild, b.ours[0].mon);
 		c.time = l.timeOfDay;
-		c.caughtBefore = hasBit(l.dexCaught, b.foes[0].mon.species);
+		c.caughtBefore = hasBit(l.dexCaught, wild.species);
 		for (auto x : l.dexCaught) c.dexCaught += __builtin_popcount(x);
 		c.ourLevel = b.ours[0].mon.level; c.ourSpecies = b.ours[0].mon.species; c.ourFemale = b.ours[0].mon.female;
+		c.badges = __builtin_popcount(l.badges & 0xff);
+		const BallRules rules = ballRules(g, rom.game);
 		for (auto& ball : bi->second)
 		{
 			CatchChance cc;
 			cc.ball = ball.item;
-			cc.percent = 100 * catchChance(g, rom, b.foes[0].mon, ball.item, c);
-			if (ball.item == I_QUICK) cc.tip = "on the first turn only";
+			float mult = 1;
+			cc.percent = 100 * catchChance(g, rom, wild, ball.item, c, &mult);
+			const bool plain = mult <= 1;		// (what it takes isn't so)
+			if (ball.item == I_QUICK && c.turn <= 1) cc.tip = "on the first turn only";
 			else if (ball.item == I_TIMER) cc.tip = "better the longer the battle lasts";
-			else if (ball.item == I_DUSK && l.timeOfDay != TimeOfDay::NIGHT) cc.tip = "x3.5 at night and in caves";
-			else if (ball.item == I_DIVE) cc.tip = "x3.5 on water";
+			else if (ball.item == I_DUSK && plain) cc.tip = times(rules.dusk) + (rules.duskAtNight ? " at night and in caves" : " in caves");
+			else if (ball.item == I_DIVE && plain) cc.tip = rules.diveOnWater ? "x3.5 on water" : "x3.5 under water";
+			else if (ball.item == I_LURE && plain) cc.tip = times(rules.lure) + " when fishing";
 			a.catching.push_back(cc);
 		}
 		std::sort(a.catching.begin(), a.catching.end(), [](const CatchChance& x, const CatchChance& y) { return x.percent > y.percent; });
 		// what would raise it
-		if (!a.catching.empty() && a.catching[0].percent < 50)
+		std::string& t = a.catchHint;
+		if (two) t = "only once one of the two is left";
+		else if (!a.catching.empty() && a.catching[0].percent < 50)
 		{
-			const Mon& w = b.foes[0].mon;
-			std::string t;
-			if (!(w.status & 0xFF)) t = g != Gen::V ? "sleep or freeze doubles it" : "sleep or freeze: x2.5";
+			const Mon& w = wild;
+			if (!(w.status & 0xFF))
+				t = rules.sleep == 2 ? "sleep or freeze doubles it" : rules.freeze == rules.sleep ? "sleep or freeze: x2.5" : "sleep: x2.5";
 			if (w.hp * 2 > w.maxHp) t += std::string(t.empty() ? "" : "; ") + "lower its HP";
-			a.catching[0].tip = a.catching[0].tip.empty() ? t : a.catching[0].tip + "; " + t;
 		}
+		if (!two && (c.darkGrass || darkMaybe) && c.dexCaught <= 600)
+			t += std::string(t.empty() ? "" : "; ") + (c.darkGrass ? "harder in dark grass" : "less in dark grass");
 	}
 
 	static void notices(const RomData& rom, const Live& l, const GuideData* g, const Milestone* next, const Advice& adv,
