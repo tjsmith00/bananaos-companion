@@ -79,5 +79,5 @@ namespace banana::nds
 	// an hg-engine build of HeartGold/SoulSilver, by the files it adds (rom.cpp)
 	bool hgEngine(const nitro::Rom& rom);
 	// the cache file's format version (bump when RomData's fields or their meaning change)
-	constexpr uint32_t ROM_CACHE_VERSION = 5;	// (4: the region maps and spots, townmap.h; 5: the ROM file's size and date)
+	constexpr uint32_t ROM_CACHE_VERSION = 6;	// (4: the region maps and spots, townmap.h; 5: the ROM file's size and date; 6: caves)
 }

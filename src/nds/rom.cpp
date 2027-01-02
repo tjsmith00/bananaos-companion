@@ -732,6 +732,7 @@ namespace banana::nds
 				// location texts are empty or unreadable, a hack's rebuilt archive - was a read through nothing)
 				if (names == 0) { err = "no location names"; return false; }
 				std::vector<std::pair<int, int>> zone;	// name index, encounter file (-1 none)
+				std::vector<Ground> grounds;
 				if (gen() == Gen::IV)
 				{
 					Bytes mn;
@@ -744,6 +745,14 @@ namespace banana::nds
 					mapHeaders = h.at;
 					headerTable = std::move(h.table);
 					zone = std::move(h.zone);
+					// its battles' background: 9-11 the caves (pokeplatinum BACKGROUND_CAVE_1; by it the Dusk Ball knows one)
+					const uint8_t* t = headerTable.empty() ? &arm9[mapHeaders] : headerTable.data();
+					for (size_t m = 0; m < zone.size(); m++)
+					{
+						const int flags = nitro::rd16(t + 24 * m + 22);
+						const int bg = isHgss(id()) ? flags >> 4 & 31 : isDp(id()) ? flags >> 8 & 15 : flags >> 7 & 31;
+						grounds.push_back(bg >= 9 && bg <= 11 ? Ground::CAVE : Ground::OPEN);
+					}
 				}
 				else
 				{
@@ -756,6 +765,10 @@ namespace banana::nds
 						int w = b2 ? (z.u8(m + 20) == 0xff ? -1 : z.u8(m + 20)) : (z.u16(m + 20) == 0xffff ? -1 : z.u16(m + 20));
 						int nm = z.u8(m + 26);
 						zone.push_back({ (size_t)nm < names ? nm : 0, w < (int)encs ? w : -1 });
+						// its battles' background: to the Dusk Ball 4 and 5 are caves, and night falls on 0-8 and 10 (the battle
+						// overlay's ball code, and the table it asks)
+						const int bg = z.u16(m + 30) >> 5 & 31;
+						grounds.push_back(bg == 4 || bg == 5 ? Ground::CAVE : bg <= 8 || bg == 10 ? Ground::OPEN : Ground::INDOOR);
 					}
 				}
 				for (auto& z : zone) zoneWild.push_back(z.second);
@@ -782,6 +795,7 @@ namespace banana::nds
 					Location& l = out.zones[(uint16_t)m];
 					l.id = (uint16_t)m;
 					l.name = out.locationNames[zone[m].first];
+					l.ground = grounds[m];
 					int w = zone[m].second;
 					if (w < 0) continue;
 					int swarm = swarmAt.count((int)m) ? swarmAt[(int)m] : -1;
@@ -1351,7 +1365,7 @@ namespace banana::nds
 			w.u32((uint32_t)r.zones.size());
 			for (auto& z : r.zones)
 			{
-				w.u16(z.first); w.str(z.second.name);
+				w.u16(z.first); w.str(z.second.name); w.u8((uint8_t)z.second.ground);
 				w.u32((uint32_t)z.second.encounters.size());
 				for (auto& e : z.second.encounters)
 				{
@@ -1414,6 +1428,9 @@ namespace banana::nds
 				uint16_t id = in.u16();
 				Location& l = r.zones[id];
 				l.id = id; l.name = in.str();
+				const uint8_t ground = in.u8();
+				if (ground > (uint8_t)Ground::INDOOR) in.ok = false;
+				else l.ground = (Ground)ground;
 				l.encounters.resize(in.count(11));
 				for (auto& e : l.encounters)
 				{

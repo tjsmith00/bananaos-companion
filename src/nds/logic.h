@@ -43,10 +43,12 @@ namespace banana::nds
 	struct CatchContext
 	{
 		TimeOfDay time = TimeOfDay::DAY;
-		bool cave = false, surfingOrFishing = false, fishing = false;
+		bool cave = false, surfingOrFishing = false, fishing = false, underwater = false, indoors = false;
+		bool darkGrass = false;			// Gen V's dark grass: harder, the fewer species are caught
 		int turn = 1;					// the battle's turn (1 = the first); unknown -> 1
 		bool caughtBefore = false;		// this species in the Pokédex as caught (Repeat Ball)
 		int dexCaught = 0;				// Gen V's critical capture
+		int badges = 8;					// of the first eight (two hacks make strong Pokémon harder without them)
 		uint8_t ourLevel = 0;			// (Level Ball)
 		uint16_t ourSpecies = 0; bool ourFemale = false;	// (Love Ball)
 	};

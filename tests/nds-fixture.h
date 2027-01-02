@@ -209,13 +209,14 @@ namespace ndsfx
 		addMove(r, STRING_SHOT, "String Shot", BUG, X, 0, 95, 40); addMove(r, HARDEN, "Harden", NORMAL, X, 0, 0, 30);
 		addMove(r, POUND, "Pound", NORMAL, P, 40, 100, 35); addMove(r, SEED_BOMB, "Seed Bomb", GRASS, P, 80, 100, 15);
 	}
-	enum It { NOITEM, POKE_BALL = 4, GREAT_BALL = 3, QUICK_BALL = 15, DUSK_BALL = 13, NET_BALL = 6, ORAN_BERRY = 155,
+	enum It { NOITEM, POKE_BALL = 4, GREAT_BALL = 3, QUICK_BALL = 15, DUSK_BALL = 13, NET_BALL = 6, DIVE_BALL = 7, NEST_BALL = 8, TIMER_BALL = 10, PREMIER_BALL = 12, ORAN_BERRY = 155,
 		MIRACLE_SEED = 239, CHARCOAL = 249, TM40 = 367, TM39 = 366, TM76 = 403, TM86 = 413, TM46 = 373, EVERSTONE = 229, NUM_IT = 420 };
 	inline void items(RomData& r)
 	{
 		r.items.resize(NUM_IT);
 		auto add = [&](It i, const char* n, int pocket) { r.items[i].name = n; r.items[i].pocket = (uint8_t)pocket; };
 		add(POKE_BALL, "Poké Ball", 3); add(GREAT_BALL, "Great Ball", 3); add(QUICK_BALL, "Quick Ball", 3); add(DUSK_BALL, "Dusk Ball", 3);
+		add(DIVE_BALL, "Dive Ball", 3); add(NEST_BALL, "Nest Ball", 3); add(TIMER_BALL, "Timer Ball", 3); add(PREMIER_BALL, "Premier Ball", 3);
 		add(NET_BALL, "Net Ball", 3); add(ORAN_BERRY, "Oran Berry", 4); add(MIRACLE_SEED, "Miracle Seed", 1); add(CHARCOAL, "Charcoal", 1);
 		add(TM40, "TM40 Aerial Ace", 2); add(TM39, "TM39 Rock Tomb", 2); add(TM76, "TM76 Stealth Rock", 2); add(TM86, "TM86 Grass Knot", 2);
 		add(TM46, "TM46 Thief", 2); add(EVERSTONE, "Everstone", 1);
@@ -558,7 +559,7 @@ namespace ndsfx
 		for (auto& m : lv->party) { if (!m.friendship) m.friendship = 70; for (int i = 0; i < 6; i++) m.ivs[i] = (uint8_t)((m.species * 5 + i * 13) % 32); }
 		for (int n : { 495, 504, 509, 506, 519, 298, 179, 447 }) inDex(lv->dexSeen, n);
 		for (int n : { 495, 504, 506, 519 }) inDex(lv->dexCaught, n);
-		lv->bag[3] = { { POKE_BALL, 9 }, { GREAT_BALL, 2 }, { QUICK_BALL, 1 } };
+		lv->bag[3] = { { POKE_BALL, 9 }, { GREAT_BALL, 2 }, { QUICK_BALL, 1 }, { DUSK_BALL, 5 }, { DIVE_BALL, 2 }, { NEST_BALL, 1 }, { NET_BALL, 12 }, { TIMER_BALL, 3 }, { PREMIER_BALL, 99 } };
 		Battle& bt = lv->battle;
 		bt.kind = BattleKind::WILD; bt.turn = 1;
 		bt.ours[0].mon = a; bt.ours[0].types[0] = GRASS; bt.ours[0].types[1] = GRASS; bt.ours[0].present = true;
@@ -581,7 +582,9 @@ namespace ndsfx
 		auto ad = std::make_shared<Advice>();
 		ad->moves = { verdict(TACKLE, 4, 26, 31, false, true, ""), verdict(LEER, 4, 0, 0, false, true, "Lowers its Defense"),
 			verdict(VINE_WHIP, 4, 33, 40, true, true, "weakens it, no KO"), verdict(WRAP, 4, 6, 8, false, true, "keeps it from fleeing") };
-		ad->catching = { { QUICK_BALL, 88, "First turn only: Quick Ball now." }, { GREAT_BALL, 41, "" }, { POKE_BALL, 28, "" } };
+		ad->catching = { { QUICK_BALL, 88, "First turn only: Quick Ball now." }, { DUSK_BALL, 62, "x3.5 at night and in caves" },
+			{ DIVE_BALL, 62, "x3.5 on water" }, { NEST_BALL, 55, "" }, { GREAT_BALL, 41, "" }, { NET_BALL, 28, "" }, { TIMER_BALL, 28, "better the longer the battle lasts" }, { POKE_BALL, 28, "" }, { PREMIER_BALL, 28, "" } };
+		ad->catchHint = "harder in dark grass";
 		ad->teamScore = 41;
 		ad->scoreParts = { { "Type coverage", 9, 25, {} }, { "Defense", 10, 25, {} }, { "Levels", 14, 25, {} }, { "Moves", 8, 25, {} } };
 		ad->next = &g2->milestones[1];

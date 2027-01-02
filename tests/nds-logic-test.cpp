@@ -129,6 +129,151 @@ static void testCatch()
 	catchChance(Gen::IV, r4, w, 8, c, &m); CHECK(std::fabs(m - 3.5f) < 0.01f);	// Nest Ball, Lv 5: (40-5)/10
 }
 
+// the catch chances in a battle: where the wild Pokémon was met and the turn, as far as the place's encounters and the PP
+// it used tell (players' report, 2027-01-02: dark grass wasn't counted)
+// each game's balls, as its own code has them (the multipliers)
+static void testBallRules()
+{
+	struct Ask { const char* hack; uint16_t ball; float want; };
+	auto mult = [](Gen g, const char* hack, uint16_t ball, auto change)
+	{
+		auto r = std::make_shared<FakeRom>(rom(g));
+		r->game.hack = hack; r->game.modern = *hack != 0;
+		r->species[129].weight = 3500; r->species[129].types[0] = r->species[129].types[1] = WATER;
+		Mon wild; wild.species = 129; wild.level = 25; wild.hp = wild.maxHp = 60;
+		CatchContext c; c.turn = 3; c.caughtBefore = true; c.fishing = c.surfingOrFishing = true; c.time = TimeOfDay::NIGHT;
+		change(*r, wild, c);
+		float m = 0;
+		const float p = catchChance(g, *r, wild, ball, c, &m);
+		return std::make_pair(m, p);
+	};
+	auto same = [](RomData&, Mon&, CatchContext&) {};
+	auto near = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+	const Ask asks[] = {
+		// Net, Dive, Nest (level 25), Repeat, Timer (2 turns done), Dusk (at night), Lure (fishing)
+		{ "", 6, 3 }, { "", 7, 1 }, { "", 8, 1.5f }, { "", 9, 3 }, { "", 10, 1.2f },
+		{ "glazed", 7, 1 }, { "gaia", 7, 1 }, { "gaia", 13, 1 },
+		{ "unbound", 6, 3.5f }, { "unbound", 7, 3.5f }, { "unbound", 8, 1.6f }, { "unbound", 10, 1.6f }, { "unbound", 13, 3.5f },
+		{ "heart-and-soul", 9, 3.5f }, { "heart-and-soul", 10, 1.2f }, { "heart-and-soul", 13, 3.5f }, { "heart-and-soul", 494, 4 },
+		{ "seaglass", 13, 3 }, { "seaglass", 10, 1.6f }, { "seaglass", 494, 4 }, { "seaglass", 5, 1 },
+		{ "lazarus", 13, 5 }, { "soulgold", 13, 3 }, { "soulgold", 5, 5 }, { "soulgold", 1026, 0.1f },
+	};
+	for (auto& a : asks)
+	{
+		const float m = mult(Gen::III, a.hack, a.ball, same).first;
+		CHECK(near(m, a.want), "%s ball %d: x%g, not x%g", a.hack, a.ball, m, a.want);
+	}
+	auto first = [](RomData&, Mon&, CatchContext& c) { c.turn = 1; };
+	CHECK(near(mult(Gen::III, "heart-and-soul", 15, first).first, 4) && near(mult(Gen::III, "lazarus", 15, first).first, 5));
+	// the Moon Ball: a Moon Stone's, Lazarus's at night only
+	auto stone = [](bool night) { return [=](RomData& r, Mon&, CatchContext& c)
+	{
+		if (r.items.size() < 82) r.items.resize(82);
+		r.items[81].name = "Moon Stone";
+		r.species[129].evolutions = { { 7, 81, 130, "Use Moon Stone" } };
+		if (!night) c.time = TimeOfDay::DAY;
+	}; };
+	CHECK(near(mult(Gen::III, "lazarus", 498, stone(true)).first, 5) && near(mult(Gen::III, "lazarus", 498, stone(false)).first, 1));
+	CHECK(near(mult(Gen::IV, "", 498, stone(false)).first, 4) && near(mult(Gen::IV, "", 498, same).first, 1));
+	// the Heavy Ball adds to the catch rate: more for a heavy one, less for a light one
+	auto light = [](RomData& r, Mon&, CatchContext&) { r.species[129].weight = 100; r.species[129].catchRate = 60; };
+	auto heavy = [](RomData& r, Mon&, CatchContext&) { r.species[129].catchRate = 60; };
+	CHECK(mult(Gen::IV, "", 495, heavy).second > mult(Gen::IV, "", 4, heavy).second);
+	CHECK(mult(Gen::IV, "", 495, light).second < mult(Gen::IV, "", 4, light).second);
+	// Gen V: no night indoors
+	auto inside = [](RomData&, Mon&, CatchContext& c) { c.indoors = true; };
+	CHECK(near(mult(Gen::V, "", 13, same).first, 3.5f) && near(mult(Gen::V, "", 13, inside).first, 1));
+	// two hacks: harder above the level of the next badge, easier at a low level
+	auto badges = [](int n, int level) { return [=](RomData& r, Mon& w, CatchContext& c) { r.species[129].catchRate = 60; c.badges = n; w.level = (uint8_t)level; }; };
+	CHECK(mult(Gen::III, "soulgold", 4, badges(0, 40)).second < mult(Gen::III, "soulgold", 4, badges(8, 40)).second);
+	EQ(mult(Gen::III, "seaglass", 4, badges(0, 40)).second, mult(Gen::III, "seaglass", 4, badges(8, 40)).second);
+	CHECK(mult(Gen::III, "unbound", 4, badges(8, 5)).second > mult(Gen::III, "unbound", 4, badges(8, 40)).second);
+}
+
+static void testCatchContext()
+{
+	auto odds = [](Gen gen, std::vector<Encounter> met, Ground ground, auto change)
+	{
+		auto r = std::make_shared<FakeRom>(rom(gen));
+		r->zones[30].encounters = met; r->zones[30].ground = ground;
+		r->moves[33].pp = 35;
+		Live l; l.valid = true; l.zone = 30; l.timeOfDay = TimeOfDay::DAY;
+		l.battle.kind = BattleKind::WILD;
+		Battler& ours = l.battle.ours[0]; Battler& foe = l.battle.foes[0];
+		ours.present = foe.present = true;
+		ours.mon.species = 387; ours.mon.level = 20; ours.mon.hp = ours.mon.maxHp = 50;
+		foe.mon.species = 129; foe.mon.level = 20; foe.mon.hp = foe.mon.maxHp = 40;
+		foe.mon.moves[0] = 33; foe.mon.pp[0] = 35;
+		l.bag[POCKET_KEY] = { { 445, 1 }, { 446, 1 }, { 447, 1 }, { 422, 1 } };
+		for (uint16_t b : { 4, 13, 7, 15, 10 }) l.bag[POCKET_BALLS].push_back({ b, 1 });	// Poké, Dusk, Dive, Quick, Timer
+		change(l, *r);
+		GuideData g; AdviceState st;
+		const Advice a = computeAdvice(*r, l, &g, st);
+		std::map<uint16_t, float> by;
+		for (auto& c : a.catching) by[c.ball] = c.percent;
+		by[0] = (float)a.catchFoe;
+		return by;
+	};
+	auto nothing = [](Live&, FakeRom&) {};
+	auto enc = [](EncounterKind k, uint8_t lo, uint8_t hi) { Encounter e; e.species = 129; e.minLevel = lo; e.maxLevel = hi; e.percent = 10; e.kind = k; return e; };
+	const Encounter grass = enc(EncounterKind::GRASS, 15, 25), surf = enc(EncounterKind::SURF, 15, 25), rod = enc(EncounterKind::SUPER_ROD, 15, 25);
+	// caves: the Dusk Ball by day; on a cave's water not in Gen IV, whose battle is the water's
+	for (Gen g : { Gen::IV, Gen::V })
+	{
+		auto open = odds(g, { grass }, Ground::OPEN, nothing), cave = odds(g, { grass }, Ground::CAVE, nothing), lake = odds(g, { surf }, Ground::CAVE, nothing);
+		EQ(open[13], open[4]); CHECK(cave[13] > cave[4]);
+		CHECK((lake[13] > lake[4]) == (g == Gen::V));
+		// water: the Dive Ball where every way to meet it is on the water, not where the grass has it too
+		auto sea = odds(g, { surf, rod }, Ground::OPEN, nothing), both = odds(g, { surf, grass }, Ground::OPEN, nothing);
+		CHECK(sea[7] > sea[4]); EQ(both[7], both[4]);
+	}
+	{	// a swarm may be on: in the grass it may have come from there, a fishing one is fishing (Lure Ball 494)
+		auto lure = [](Live& l, FakeRom&) { l.bag[POCKET_BALLS].push_back({ 494, 1 }); };
+		Encounter inGrass = enc(EncounterKind::SWARM, 15, 25), fished = inGrass;
+		fished.condition = 2;
+		auto a = odds(Gen::IV, { rod, inGrass }, Ground::OPEN, lure), b = odds(Gen::IV, { rod, fished }, Ground::OPEN, lure);
+		EQ(a[494], a[4]); CHECK(b[494] > b[4]);
+	}
+	// Gen III's own games: the Dive Ball under water only
+	CHECK(odds(Gen::III, { surf }, Ground::UNDERWATER, nothing)[7] > odds(Gen::III, { surf }, Ground::OPEN, nothing)[7]);
+	{	// the turn, by the PP the wild one used: no Quick Ball any more, a better Timer Ball; half of it under Pressure
+		auto used = [](int n, int ability) { return [=](Live& l, FakeRom&) { l.battle.foes[0].mon.pp[0] = (uint8_t)(35 - n); l.battle.ours[0].mon.ability = (uint16_t)ability; }; };
+		auto first = odds(Gen::IV, { grass }, Ground::OPEN, nothing), later = odds(Gen::IV, { grass }, Ground::OPEN, used(6, 0));
+		CHECK(first[15] > first[4] && first[10] == first[4]);
+		CHECK(later[15] == later[4] && later[10] > later[4]);
+		auto pressed = odds(Gen::IV, { grass }, Ground::OPEN, used(12, 46));
+		EQ(pressed[10], later[10]);
+		// a Ditto that transformed: its copied moves' 5 PP aren't turns
+		auto ditto = odds(Gen::IV, { grass }, Ground::OPEN, [](Live& l, FakeRom& r)
+		{
+			r.moves[98].pp = 30;
+			Mon& m = l.battle.foes[0].mon;
+			m.moves[1] = 98; m.pp[0] = m.pp[1] = 5;
+		});
+		CHECK(ditto[15] == ditto[4] && ditto[10] < later[10]);
+		// the game's own where it is read
+		auto read = odds(Gen::IV, { grass }, Ground::OPEN, [](Live& l, FakeRom&) { l.battle.turn = 7; });
+		EQ(read[10], later[10]);
+	}
+	{	// Gen V's dark grass, by its own levels; not where the plain grass has it at this level; any two at once
+		const Encounter dark = enc(EncounterKind::DARK_GRASS, 20, 22), low = enc(EncounterKind::GRASS, 15, 19);
+		auto caught = [](int n) { return [n](Live& l, FakeRom&) { l.dexCaught.assign(82, 0); for (int i = 0; i < n; i++) l.dexCaught[i / 8] |= (uint8_t)(1 << (i % 8)); }; };
+		auto plain = odds(Gen::V, { grass }, Ground::OPEN, caught(20)), inDark = odds(Gen::V, { low, dark }, Ground::OPEN, caught(20));
+		CHECK(std::fabs(inDark[4] / plain[4] - std::pow(0.3, 0.75)) < 0.01);	// (x * 0.3, and no critical captures yet)
+		EQ(odds(Gen::V, { grass, dark }, Ground::OPEN, caught(20))[4], plain[4]);
+		EQ(odds(Gen::V, { low, dark }, Ground::OPEN, caught(601))[4], odds(Gen::V, { grass }, Ground::OPEN, caught(601))[4]);
+		auto two = odds(Gen::V, { grass, dark }, Ground::OPEN, [&](Live& l, FakeRom& r)
+		{
+			caught(20)(l, r);
+			l.battle.kind = BattleKind::DOUBLE_WILD;
+			l.battle.foes[1] = l.battle.foes[0];
+			l.battle.foes[0].mon.hp = 0;
+		});
+		EQ(two[4], inDark[4]);
+		EQ(two[0], 1);		// (the one still standing)
+	}
+}
+
 static void testGuide()
 {
 	GuideData g;
@@ -895,6 +1040,8 @@ int main()
 	testNewEntries();
 	testDamage();
 	testCatch();
+	testCatchContext();
+	testBallRules();
 	testGuide();
 	testGoals();
 	testTmNumbers();

@@ -2430,6 +2430,7 @@ namespace banana::gba
 						Location& loc = out->zones[z];
 						loc.id = z;
 						if (sec < (int)out->locationNames.size()) loc.name = out->locationNames[sec];
+						loc.ground = groundOf(rom[h + (L.numMapsecs > 256 ? 0x18 : 0x17)]);	// (after a section of one byte or two)
 						zoneSec[z] = { sec, h };
 					}
 				}

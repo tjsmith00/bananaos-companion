@@ -143,8 +143,12 @@ namespace banana::nds
 		return parseMon(gen, plain, n, out);
 	}
 
-	TimeOfDay timeOfDay(int h)
+	TimeOfDay timeOfDay(int h, int season)
 	{
+		// Gen V's hours, by the season (all four games' table in the ARM9: morning, day, evening, night, past midnight)
+		static const uint8_t V[4][3] = { { 5, 10, 20 }, { 4, 9, 21 }, { 6, 10, 20 }, { 7, 11, 19 } };
+		if (season >= 0 && season < 4)
+			return h < V[season][0] || h >= V[season][2] ? TimeOfDay::NIGHT : h < V[season][1] ? TimeOfDay::MORNING : TimeOfDay::DAY;
 		if (h >= 4 && h <= 9) return TimeOfDay::MORNING;
 		if (h >= 10 && h <= 19) return TimeOfDay::DAY;
 		return TimeOfDay::NIGHT;
@@ -289,7 +293,9 @@ namespace banana::nds
 {
 	static const uint32_t RAM_LO = 0x02000000, RAM_HI = 0x02400000;	// main RAM in DS mode (BananaDS's 4 MB export)
 	static bool inRam(uint32_t a, uint32_t len = 1) { return a >= RAM_LO && a + len <= RAM_HI && a + len > a; }
-	static const uint32_t BMON = 0xC0, BATTLER = 0x140;	// Gen IV BattleMon; the part of a Gen V battler object read
+	static const uint32_t BMON = 0xC0, BATTLER = 0x148;	// Gen IV BattleMon; the part of a Gen V battler object read
+	// Gen IV: the turns done (BattleContext.totalTurns, +0x150) from its BattleMon[0] (+0x2D40): the Timer Ball's count
+	static const uint32_t TURNS_BACK = 0x2D40 - 0x150;
 	// a search reads main RAM in pieces of 64 KB, four a set (with a little of each side, so a structure across a
 	// piece's edge is seen whole): 16 sets for the 4 MB, ~4 s at the Session's pace, only when a guess failed
 	static const uint32_t SCAN_PIECE = 0x10000, SCAN_PIECES = 4, SCAN_LEAD = 0x100, SCAN_TAIL = 0x800;
@@ -392,7 +398,7 @@ namespace banana::nds
 
 	// the ranges, in this order (deliver() reads them by these indexes)
 	enum { W_PTR, W_MAIN, W_ROAM, W_REPEL, W_OURS, W_FOES, W_BMON, W_TRAINER, W_INBATTLE, W_V_MISC, W_V_DAYCARE,
-		W_V_FLAGS, W_V_TABLE, W_V_DOUBLE, W_V_ZONE, W_V_POS, W_PARAMS, W_SIG, W_C0, W_C1, W_C2, W_C3, W_COUNT };
+		W_V_FLAGS, W_V_TABLE, W_V_DOUBLE, W_V_ZONE, W_V_POS, W_TURN, W_PARAMS, W_SIG, W_C0, W_C1, W_C2, W_C3, W_COUNT };
 	static const size_t PEEK = 4;	// the other pointers read in each set (W_C0..): one that holds an address is tried at once
 	// (Gen IV: where the ARM9's module parameters are looked for - 0x02000B68 DP, 0x02000BA0 Pt/HGSS)
 	static const uint32_t PARAMS_AT = 0x02000800, PARAMS_LEN = 0x800;
@@ -420,6 +426,8 @@ namespace banana::nds
 			w[W_OURS] = { s + l.bOurs + battleShift, 6 * 236 };
 			w[W_FOES] = { s + l.bFoes + battleShift, 6 * 236 };
 			w[W_BMON] = { s + l.bMon0 + monShift, 4 * BMON };
+			// (an hg-engine build's isn't known to be there: the PP tell it instead)
+			if (layout != &L_HGSS_HGE) w[W_TURN] = { s + l.bMon0 + monShift - TURNS_BACK, 4 };
 			w[W_TRAINER] = { s + l.bTrainer + battleShift, 2 };
 			return w;
 		}
@@ -882,8 +890,8 @@ namespace banana::nds
 		}
 		struct tm lt;
 		localtime_r(&wall, &lt);
-		o.timeOfDay = timeOfDay(lt.tm_hour);
 		o.season = season(lt.tm_mon + 1);
+		o.timeOfDay = timeOfDay(lt.tm_hour, g == Gen::V ? o.season : -1);
 		o.weekday = (uint8_t)lt.tm_wday;
 		if (g == Gen::IV) battle4(d, o); else battle5(d, o);
 		return true;
@@ -976,6 +984,7 @@ namespace banana::nds
 		b.kind = b.trainerId ? (dbl ? BattleKind::DOUBLE_TRAINER : BattleKind::TRAINER)
 			: (dbl ? BattleKind::DOUBLE_WILD : BattleKind::WILD);
 		if (!b.trainerId) b.foeParty.clear();	// (a wild battle's "party" is the wild Pokémon itself)
+		if (d[W_TURN].size() == 4 && u32(d[W_TURN].data()) < 1000) b.turn = u32(d[W_TURN].data()) + 1;
 	}
 
 	// Gen V: battler objects through the table (block k = 0x1C bytes: six pointers + a word; block 0 ours, 1 the foe's)
@@ -994,6 +1003,7 @@ namespace banana::nds
 		Battle& b = o.battle;
 		Battler* slot[4] = { &b.ours[0], &b.foes[0], &b.ours[1], &b.foes[1] };
 		uint32_t nextMons[4] = {};
+		int foeTurns = -1;		// (each battler counts the turns it has been out: a wild one's are the battle's)
 		for (int i = 0; i < 4; i++)
 		{
 			const size_t bi = W_COUNT + 2 * i;
@@ -1018,6 +1028,7 @@ namespace banana::nds
 			// (Gen V's battler has no type bytes here: the types come from the species, RomData)
 			x.types[0] = x.types[1] = NO_TYPE;
 			x.present = m.level >= 1 && m.level <= 100 && m.maxHp && m.hp <= m.maxHp;
+			if (i == 1) foeTurns = u16(p + 0x146);
 		}
 		memcpy(battlePtrs, want, sizeof want);
 		memcpy(battleMons, nextMons, sizeof nextMons);
@@ -1037,7 +1048,11 @@ namespace banana::nds
 		const bool two = b.ours[1].present || b.foes[1].present;
 		b.kind = b.trainerId ? (two ? BattleKind::DOUBLE_TRAINER : BattleKind::TRAINER)
 			: (two ? BattleKind::DOUBLE_WILD : BattleKind::WILD);
-		if (!b.trainerId) b.foeParty.clear();
+		if (!b.trainerId)
+		{
+			b.foeParty.clear();
+			if (foeTurns >= 0 && foeTurns < 1000) b.turn = (uint32_t)foeTurns + 1;
+		}
 	}
 
 	// ---- CompLink's READ_CORE_MEMORY lines --------------------------------------------------------------------

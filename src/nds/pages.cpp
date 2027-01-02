@@ -47,6 +47,7 @@ namespace banana::nds
 		const char* const PX_HEART_EMPTY[6] = { ".##.##.", "#..#..#", "#.....#", ".#...#.", "..#.#..", "...#..." };
 		const char* const PX_SKULL[7] = { ".#####.", "#######", "#..#..#", "#######", ".#####.", ".#.#.#.", "......." };
 		const char* const PX_ARROW_R[7] = { "#......", "##.....", "###....", "####...", "###....", "##.....", "#......" };
+		const char* const PX_NEXT[5] = { "#..", ".#.", "..#", ".#.", "#.." };
 		const char* const PX_UP[4] = { "..#..", ".###.", "#####", "....." }, * const PX_DOWN[4] = { "#####", ".###.", "..#..", "....." };
 
 		const uint32_t TYPE_COLORS[NUM_TYPES] = { 0xa8a878, 0xc03028, 0xa890f0, 0xa040a0, 0xe0c068, 0xb8a038, 0xa8b820,
@@ -1240,6 +1241,7 @@ namespace banana::nds
 		void notices(Page pg, float x, float& y, float w);
 		void message(const std::string& title, const std::string& body, float progress = -1, const std::string& what = "");
 		void battle();
+		void allBalls(float y);
 		void battlerCard(const Battler& b, bool foe, float x, float y, float w, float h, bool compact, const std::string& speed,
 			const std::string& hint = "");
 		void moveCard(const Mon& m, int i, const MoveVerdict* v, const Battler& foe, float x, float y, float w, float h, bool compact,
@@ -1589,6 +1591,7 @@ namespace banana::nds
 		const Battle& b = dt.live->battle;
 		if (b.kind == BattleKind::NONE)
 		{
+			o.allBalls = false;
 			header(tr("Battle"), tr("No battle right now"));
 			box("bubble", 12, 60, 616, 140);
 			text(tr("This page fills in when a battle starts"), true, 16, 32, 80, p.ink);
@@ -1646,6 +1649,8 @@ namespace banana::nds
 			}
 			y += 120;
 		}
+		if (!wild) o.allBalls = false;
+		if (o.allBalls && mf < 0 && dt.advice && !dt.advice->catching.empty()) { allBalls(y); return; }
 		float mh = wild ? 62 : 78;
 		if (mf >= 0)
 		{
@@ -1672,12 +1677,18 @@ namespace banana::nds
 		if (wild)
 		{
 			// the catch helper, and what this wild one is (nature, IVs, Hidden Power)
-			const Mon& f = b.foes[0].mon;
+			const int cf = dt.advice ? dt.advice->catchFoe : 0;
+			const Mon& f = b.foes[cf].mon;
 			box("bubble", 12, y, 340, bottom - y);
 			text(tr("Catch chance"), true, 14, 26, y + 8, p.ink);
 			float ry = y + 30;
 			if (dt.advice && !dt.advice->catching.empty())
 			{
+				// (a tap opens the whole list: the best three or four fit here)
+				const std::string all = tr("All") + " " + std::to_string(dt.advice->catching.size());
+				textR(all, true, 12, 326, y + 9, p.accent, true);
+				pixels(PX_NEXT, 5, 331, y + 13, k(), [&](char) { return p.accent; });
+				hit(12, y, 340, bottom - y, [this] { o.allBalls = true; o.matchFoe = -1; scrolls[scrollId(Page::BATTLE, 0)].y = 0; });
 				for (auto& c : dt.advice->catching)
 				{
 					if (ry > bottom - 34) break;
@@ -1691,13 +1702,15 @@ namespace banana::nds
 					textR(pc, true, 13, 338, ry, p.ink, true);
 					ry += 18;
 				}
-				for (auto& c : dt.advice->catching)
-					if (!c.tip.empty())
-					{
-						pixels(PX_SPARK, 7, 26, bottom - 21, k(), [&](char) { return p.accent; });
-						text(c.tip, false, 12, 46, bottom - 24, p.accent, true, 296);
-						break;
-					}
+				// (what holds for every ball, then the best one's tip, else the next ball's with one)
+				std::string tip = dt.advice->catchHint;
+				if (const std::string& best = dt.advice->catching[0].tip; !best.empty()) tip += (tip.empty() ? "" : "; ") + best;
+				for (auto& c : dt.advice->catching) if (tip.empty()) tip = c.tip;
+				if (!tip.empty())
+				{
+					pixels(PX_SPARK, 7, 26, bottom - 21, k(), [&](char) { return p.accent; });
+					text(tip, false, 12, 46, bottom - 24, p.accent, true, 296);
+				}
 			}
 			else text(tr("No balls in your bag"), false, 13, 26, ry, p.muted);
 			box("bubble", 360, y, 268, bottom - y);
@@ -1767,6 +1780,34 @@ namespace banana::nds
 				}
 			}
 		}
+	}
+
+	// every ball in the bag and its chance, from y down (a tap goes back to the moves)
+	void Pages::Impl::allBalls(float y)
+	{
+		const Advice& a = *dt.advice;
+		const float bottom = 416;
+		box("bubble", 12, y, 616, bottom - y);
+		const float tw = text(tr("Catch chance"), true, 14, 26, y + 8, p.ink);
+		const float bw = textR(tr("Back"), true, 12, 614, y + 9, p.accent);
+		if (!a.catchHint.empty()) text(a.catchHint, false, 12, 26 + tw + 14, y + 10, p.accent, true, 614 - bw - 14 - (26 + tw + 14));
+		const float top = y + 30;
+		const int id = scrollId(Page::BATTLE, 0);
+		hit(12, y, 616, bottom - y, [this] { o.allBalls = false; });
+		float ry = beginScroll(id, 15, top, 610, bottom - 6 - top) + 2;
+		for (auto& c : a.catching)
+		{
+			int have = 0;
+			for (auto& pk : dt.live->bag) for (auto& it : pk.second) if (it.item == c.ball) have += it.count;
+			text(itemName(c.ball), false, 13, 26, ry, p.ink, true, 130);
+			if (have) text("×" + std::to_string(have), false, 12, 164, ry + 1, p.muted, true);
+			char pc[16]; snprintf(pc, sizeof pc, "%.0f%%", c.percent);
+			bar(206, ry + 4, 120, 8, c.percent / 100, c.percent >= 50 ? Color::hex(GOOD) : c.percent >= 20 ? Color::hex(HP_YELLOW) : Color::hex(BAD));
+			textR(pc, true, 13, 378, ry, p.ink, true);
+			if (!c.tip.empty()) text(c.tip, false, 12, 392, ry + 1, p.muted, true, 222);
+			ry += 24;
+		}
+		endScroll(id, ry);
 	}
 
 	// ---- Party ---------------------------------------------------------------------------------------------------------
@@ -3004,7 +3045,7 @@ namespace banana::nds
 	{
 		if (pg >= Page::COUNT) return;
 		if (pg != cur) { d->stopFling(); d->onDetail = false; }
-		if (pg == Page::BATTLE && pg != cur) matchFoe = -1;	// (a battle's page opens on the moves, not the last one's matchups)
+		if (pg == Page::BATTLE && pg != cur) { matchFoe = -1; allBalls = false; }	// (a battle's page opens on the moves, not the last one's matchups)
 		cur = pg;
 		d->markSeen(pg);
 	}

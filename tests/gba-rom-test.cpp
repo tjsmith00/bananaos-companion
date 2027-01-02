@@ -530,6 +530,20 @@ static void testPagesRead(const std::string& path)
 		EQ(none.id, GameId::NONE);
 	}
 	fprintf(stderr, "%s: the pages read it as %s (%s, %zu species)\n", path.c_str(), g.title.c_str(), g.hack.c_str(), r->species.size());
+	// the caves and the sea floor (the Dusk and the Dive Ball's), and not the routes
+	{
+		int cave = 0, route = 0;
+		for (auto& z : r->zones)
+		{
+			const Location& l = z.second;
+			if (l.encounters.empty()) continue;
+			cave += l.ground == Ground::CAVE;
+			// (Unbound's routes have sea floors)
+			route += !l.name.compare(0, 6, "Route ") && l.ground == Ground::CAVE;
+		}
+		CHECK(cave >= 5, "%s: %d caves with wild Pokémon", g.title.c_str(), cave);
+		CHECK(route * 10 <= cave, "%s: %d routes read as caves", g.title.c_str(), route);
+	}
 	// its guide (the repository's, BANANA_GBA_GUIDE): every place a zone of this ROM, every milestone's foe a trainer
 	// in it (the save's trainer flags tick a milestone off by them)
 	if (!getenv("BANANA_GBA_GUIDE")) return;
