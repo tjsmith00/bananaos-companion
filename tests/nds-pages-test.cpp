@@ -1,6 +1,6 @@
 // The DS Pokémon companion's pages (nds/pages.h) on made-up games (nds-fixture.h): every page and state drawn at both
 // panel sizes and in a few themes into PNGs for a look (<out dir>/nds-pages), and the touch handling checked: tabs, rows,
-// dragging, the Dex rail, Normal/Shiny, Back to game, notices and the sprites' frames.
+// dragging, the Dex rail, Normal/Shiny, Close, notices and the sprites' frames.
 //   nds-pages-test <out dir> <rnds assets> <themes dir>
 #define STB_IMAGE_IMPLEMENTATION
 #include "../third_party/stb_image.h"
@@ -31,7 +31,7 @@ struct Panel
 	explicit Panel(int width, bool light = false) : w(width), h(width * 3 / 4), s(width / 640.0f), be(w, h), pg(&be, 1, w, h, ASSETS, light) { corner(); }
 
 	// the icon's place as BananaOS's overlay puts it (the top-right corner, 2 px of the look in, a 53x53 picture of the
-	// look) and BananaDS reports it back: Back to game goes there
+	// look) and BananaDS reports it back: Close goes there
 	void corner()
 	{
 		const int m = (int)std::lround(2 * s), S = (int)std::lround(44 * s), O = (int)std::lround(9 * s);
@@ -54,7 +54,7 @@ struct Panel
 		for (int i = 1; i <= steps; i++) move(x, y0 + (y1 - y0) * i / steps, from + ms * i / steps);
 		return up(x, y1, from + ms);
 	}
-	// a tab's middle (the whole width: Back to game is up in the icon's corner)
+	// a tab's middle (the whole width: Close is up in the icon's corner)
 	static float tabX(Page p) { return 18 + ((int)p + 0.5f) * (628.0f - 12 - 12) / (int)Page::COUNT; }
 	static constexpr float TAB_Y = 448;
 };
@@ -202,6 +202,9 @@ static void testWarming()
 	after("a second played", 1, [](Live& l) { l.playSeconds++; });
 	after("a step", 1, [](Live& l) { l.mapX++; });
 	after("a step in the next second", 2, [](Live& l) { l.playSeconds++; l.mapY++; });
+	after("a step with a Repel", 2, [](Live& l) { l.mapX++; l.repelSteps = 99; });
+	after("a step with two in the Day Care", 2, [](Live& l) { l.mapX++; l.eggSteps++; for (Mon& m : l.daycare) m.exp++; });
+	after("one left in the other Day Care", 1, [](Live& l) { l.otherDaycare.push_back(l.party[0]); });
 	after("HP lost", (int)Page::COUNT, [](Live& l) { l.party[0].hp--; });
 	after("a move used", (int)Page::COUNT, [](Live& l) { l.party[0].pp[1]--; });
 	after("another place", (int)Page::COUNT, [](Live& l) { l.zone++; });
@@ -257,22 +260,22 @@ static void testOpening(int width)
 	// the Here notice: seen once its page was shown
 	seen = pg.takeSeen();
 	CHECK(seen.size() == 1 && seen[0] == "pt-hidden-ef", "Here's notice seen (%zu)", seen.size());
-	// Back to game: its plate in the header's top-right corner, and the icon's corner itself; the bottom-right corner is
+	// Close: its plate in the header's top-right corner, and the icon's corner itself; the bottom-right corner is
 	// the Log tab now
-	CHECK(a.tap(530, 30) == Action::CLOSE, "Back to game");
+	CHECK(a.tap(530, 30) == Action::CLOSE, "Close");
 	CHECK(a.tap(638, 2) == Action::CLOSE, "the very corner");
 	CHECK(a.tap(600, 450) == Action::REDRAW && pg.page() == Page::LOG, "the bottom-right corner is a tab");
-	CHECK(a.tap(470, 30) != Action::CLOSE, "left of Back to game: the header");
-	CHECK(a.tap(600, 75) != Action::CLOSE, "under Back to game: the page");
+	CHECK(a.tap(470, 30) != Action::CLOSE, "left of Close: the header");
+	CHECK(a.tap(600, 75) != Action::CLOSE, "under Close: the page");
 	pg.setCorner(a.px(560), 0, a.px(80), a.px(56));
 	pg.render();
 	CHECK(a.tap(565, 5) == Action::CLOSE, "a wider corner");
 	a.corner();
-	// no data at all: no crash, the tabs do nothing, Back to game still closes
+	// no data at all: no crash, the tabs do nothing, Close still closes
 	pg.setData(PageData());
 	pg.render();
 	CHECK(a.tap(a.tabX(Page::BATTLE), a.TAB_Y) == Action::NONE, "no tabs without a game");
-	CHECK(a.tap(530, 30) == Action::CLOSE, "Back to game without a game");
+	CHECK(a.tap(530, 30) == Action::CLOSE, "Close without a game");
 }
 
 // Party: a row picks a member, a drag scrolls and picks nothing

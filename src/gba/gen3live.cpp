@@ -1,5 +1,6 @@
 // banana-ui: a GBA Pokémon game's Snapshot as the DS companion's Live (gen3live.h).
 #include "gba/gen3live.h"
+#include "nds/pages.h"
 
 namespace banana::gba
 {
@@ -53,7 +54,7 @@ namespace banana::gba
 		o.egg = m.egg;
 		o.nature = (uint8_t)(m.pid % 25);
 		if (tables && m.species) o.female = tables->gender(m.species, m.pid) == 1;
-		// the ability: the species' first or second (party members say which; a battler: the first)
+		// the ability: a battler's own, else the species' first or second (party members say which)
 		if (rom && o.species && o.species < rom->species.size())
 		{
 			// (a form's own: its abilities)
@@ -62,6 +63,7 @@ namespace banana::gba
 			const auto& sp = fi < rom->species.size() ? rom->species[fi] : base;
 			const int slot = party ? m.abilitySlot : 0;
 			o.ability = slot == 1 && sp.abilities[1] ? sp.abilities[1] : sp.abilities[0];
+			if (!party && m.ability && m.ability < rom->abilities.size()) o.ability = m.ability;
 		}
 		return o;
 	}
@@ -81,7 +83,22 @@ namespace banana::gba
 			b.types[0] = rom->species[b.mon.species].types[0];
 			b.types[1] = rom->species[b.mon.species].types[1];
 		}
+		for (int i = 0; i < 8; i++) b.stages[i] = m.stages[i];	// (both: HP, Attack, Defense, Speed, Sp. Atk, Sp. Def, accuracy, evasion)
 		return b;
+	}
+
+	// the trainer fought, when the foe's party is theirs in the ROM: the id alone may be another's (a link battle leaves
+	// the last trainer's, the Battle Tower has numbers of its own there, and a hack may keep it elsewhere). 0: not known
+	static uint16_t opponent(const pkmn::Snapshot& s, const nds::Battle& b, const nds::RomData* rom)
+	{
+		if (!rom || !s.trainerBattle || !s.opponent) return 0;
+		const auto it = rom->trainers.find(s.opponent);
+		if (it == rom->trainers.end()) return 0;
+		const auto& team = it->second.team;
+		// (two trainers at once: the first one's team, then the other's)
+		if (team.empty() || (s.doubles ? team.size() > b.foeParty.size() : team.size() != b.foeParty.size())) return 0;
+		for (size_t i = 0; i < team.size(); i++) if (team[i].species != b.foeParty[i].species) return 0;
+		return s.opponent;
 	}
 
 	std::shared_ptr<nds::Live> toLive(const pkmn::Snapshot& s, const pkmn::RomTables* t, const nds::RomData* rom, const ItemMap& item,
@@ -101,9 +118,11 @@ namespace banana::gba
 			b.kind = s.trainerBattle ? (s.doubles ? nds::BattleKind::DOUBLE_TRAINER : nds::BattleKind::TRAINER)
 				: (s.doubles ? nds::BattleKind::DOUBLE_WILD : nds::BattleKind::WILD);
 			b.ours[0] = battler(s.lead, t, rom, item, species);
+			if (s.doubles) b.ours[1] = battler(s.mate, t, rom, item, species);
 			for (size_t i = 0; i < s.foes.size() && i < 2; i++) b.foes[i] = battler(s.foes[i], t, rom, item, species);
 			for (const auto& m : s.foeParty) b.foeParty.push_back(toMon(m, t, rom, item, true, species));
-			// (b.turn stays 0, not known: the GBA games' isn't read, and the page said "turn 1" all through a battle)
+			b.trainerId = opponent(s, b, rom);
+			if (s.turn >= 0) b.turn = (uint32_t)s.turn + 1;	// (the turns done; 0: not known)
 		}
 		if (s.group >= 0 && s.num >= 0) l->zone = (uint16_t)(s.group << 8 | s.num);
 		l->mapX = (uint16_t)s.x;
@@ -123,7 +142,32 @@ namespace banana::gba
 			for (int k = 0; k < 5; k++)
 				for (const auto& e : s.pockets[k]) l->bag[POCKETS[k]].push_back({ item ? item(e.item) : e.item, e.count });
 		}
-		l->timeOfDay = nds::TimeOfDay::DAY;	// (Gen III has no day and night that changes encounters)
+		// (a game without a clock, FireRed and LeafGreen's: always day, and the page doesn't say so)
+		l->timeOfDay = s.time == pkmn::Snapshot::Time::NIGHT ? nds::TimeOfDay::NIGHT
+			: s.time == pkmn::Snapshot::Time::MORNING ? nds::TimeOfDay::MORNING : nds::TimeOfDay::DAY;
+		l->repelSteps = (uint16_t)s.repel;
+		l->eggSteps = (uint32_t)s.eggSteps;
+		auto boxed = [&](const pkmn::Mon& m, std::vector<nds::Mon>& to)
+		{
+			nds::Mon d = toMon(m, t, rom, item, true, species);
+			if (!d.species) return;
+			// (the game works the level out from the experience too)
+			if (rom && d.species < rom->species.size())
+				for (d.level = 1; d.level < 100 && nds::expForLevel(rom->species[d.species].growth, d.level + 1) <= d.exp; ) d.level++;
+			to.push_back(d);
+		};
+		for (const auto& m : s.dayCare) boxed(m, l->daycare);
+		for (const auto& m : s.route5) boxed(m, l->otherDaycare);
+		if (s.roamer.species)
+		{
+			pkmn::Mon m;
+			m.species = s.roamer.species;
+			nds::Roamer r;
+			r.species = toMon(m, t, rom, item, false, species).species;
+			r.zone = (uint16_t)(s.roamer.group << 8 | s.roamer.num);
+			r.level = s.roamer.level; r.hp = s.roamer.hp; r.active = true;
+			if (r.species) l->roamers.push_back(r);
+		}
 		return l;
 	}
 }

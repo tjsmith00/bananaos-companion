@@ -58,7 +58,6 @@ static void testEveryGame(const std::string& assets, const std::string& games, i
 		gcomp::Engine e;
 		e.openDef(d);
 		nds::Pages pages(&be, 1, 640, 480, assets, light);
-		pages.setBackLabel("Close");
 		pages.setGame(&e);
 		pages.render();		// (nothing answered yet)
 		CHECK(colours(be, 0, 56) > 3 && colours(be, 420, 480) > 3, "%s: a header and tabs before the game answers", file.c_str());
@@ -101,7 +100,6 @@ static void testOneGame(const std::string& out, const std::string& assets, const
 	if (!d) return;
 	e.openDef(d);
 	nds::Pages pages(&be, 1, W, W * 3 / 4, assets, W != 640);
-	pages.setBackLabel("Close");
 	pages.setGame(&e);
 	pages.opened(1);
 	pages.render();

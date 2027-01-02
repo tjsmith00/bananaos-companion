@@ -1,6 +1,7 @@
 // The GBA games' Snapshot as the DS companion's Live (src/gba/gen3live.cpp): types in nds order, species by national
 // number, items through the map, the battle's kind, the bag's pockets, the place and the trainer.
 #include "gba/gen3live.h"
+#include "nds/pages.h"
 #include "nds/guide.h"
 #include "nds/logic.h"
 #include "nds-fakerom.h"
@@ -88,6 +89,7 @@ static void testLive()
 	rom.species.resize(400);
 	rom.species[252].abilities[0] = 65;	// Overgrow
 	rom.species[25].abilities[0] = 9;	// Static
+	rom.abilities.resize(78);
 	pkmn::Snapshot s;
 	CHECK(!gba::toLive(s, &t, &rom)->valid);
 	s.seen = true;
@@ -128,8 +130,50 @@ static void testLive()
 	CHECK(l->battle.foes[0].present && l->battle.foes[0].types[0] == nds::ELECTRIC && l->battle.foes[0].mon.ability == 9);
 	CHECK(!l->battle.foes[1].present);
 	CHECK(l->battle.turn == 0);		// (not read: the page says no turn then)
+	// the turns done, and the foe's own ability (Skill Swap, or its species' second) instead of its species' first
+	s.turn = 0; s.foes[0].ability = 31;
+	l = gba::toLive(s, &t, &rom, item);
+	CHECK(l->battle.turn == 1 && l->battle.foes[0].mon.ability == 31);
+	s.foes[0].ability = 999;		// (not an ability: the species')
+	CHECK(gba::toLive(s, &t, &rom, item)->battle.foes[0].mon.ability == 9);
+	s.foes[0].ability = 0;
+	// the Here page: the Day Care's level worked out from the experience, the roaming Pokémon, the Repel, the time of day
+	CHECK(l->daycare.empty() && l->roamers.empty() && !l->repelSteps && l->timeOfDay == nds::TimeOfDay::DAY);
+	s.dayCare.push_back(f);
+	s.dayCare[0].level = 0; s.dayCare[0].exp = nds::expForLevel(rom.species[25].growth, 21) - 1;
+	s.route5.push_back(s.dayCare[0]);
+	s.eggSteps = 12; s.repel = 90; s.time = pkmn::Snapshot::Time::NIGHT;
+	s.roamer = { 25, 60, 40, 3, 21 };
+	l = gba::toLive(s, &t, &rom, item);
+	CHECK(l->daycare.size() == 1 && l->daycare[0].level == 20 && l->eggSteps == 12 && l->repelSteps == 90);
+	CHECK(l->otherDaycare.size() == 1 && l->otherDaycare[0].level == 20);
+	CHECK(l->timeOfDay == nds::TimeOfDay::NIGHT);
+	CHECK(l->roamers.size() == 1 && l->roamers[0].active && l->roamers[0].species == 25 && l->roamers[0].zone == (3 << 8 | 21) && l->roamers[0].level == 40);
 	s.trainerBattle = true; s.doubles = true;
-	CHECK(gba::toLive(s, &t, &rom, item)->battle.kind == nds::BattleKind::DOUBLE_TRAINER);
+	// a double battle: the one beside the lead, the stat stages, and the trainer when the foe's party is theirs
+	s.mate = f; s.mate.hp = 12; s.mate.stages[3] = -2;
+	s.foes[0].stages[1] = 1;
+	s.foeParty = { f, m };
+	nds::Trainer tr;
+	tr.id = 9; tr.name = "Tester"; tr.team.resize(2);
+	tr.team[0].species = 25; tr.team[1].species = 252;
+	rom.trainers[9] = tr;
+	s.opponent = 9;
+	l = gba::toLive(s, &t, &rom, item);
+	CHECK(l->battle.kind == nds::BattleKind::DOUBLE_TRAINER && l->battle.trainerId == 9);
+	CHECK(l->battle.ours[1].present && l->battle.ours[1].mon.species == 25 && l->battle.ours[1].stages[3] == -2);
+	CHECK(l->battle.foes[0].stages[1] == 1 && l->battle.ours[0].stages[1] == 0);
+	s.foeParty.push_back(f);	// (two trainers at once: the second one's after the first's)
+	CHECK(gba::toLive(s, &t, &rom, item)->battle.trainerId == 9);
+	s.doubles = false;			// (one trainer: the whole party has to be theirs)
+	l = gba::toLive(s, &t, &rom, item);
+	CHECK(l->battle.trainerId == 0 && !l->battle.ours[1].present);
+	s.foeParty = { m, f };		// (another's party: the id is an old one)
+	CHECK(gba::toLive(s, &t, &rom, item)->battle.trainerId == 0);
+	s.foeParty = { f, m };
+	CHECK(gba::toLive(s, &t, &rom, item)->battle.trainerId == 9);
+	s.trainerBattle = false;
+	CHECK(gba::toLive(s, &t, &rom, item)->battle.trainerId == 0);
 }
 
 int main()

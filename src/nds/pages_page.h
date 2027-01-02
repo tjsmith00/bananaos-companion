@@ -1,6 +1,6 @@
 #pragma once
 // banana-ui: the companion's pages (pages.h) as what the overlay shows (overlay.h's OverlayPage): the overlay owns the
-// off-screen backend and the frame around a drawing, BananaDS the icon's corner (Back to game there closes without
+// off-screen backend and the frame around a drawing, BananaDS the icon's corner (Close there closes without
 // coming here; the rest of the wider button closes through wantsClose()).
 #include "overlay.h"
 #include "pages.h"

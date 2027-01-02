@@ -275,6 +275,14 @@ static void testBattler()
 	CHECK(decodeBattler(c.data(), d));
 	EQ(d.stats[0], 21); EQ(d.stats[1], 19); EQ(d.stats[4], 17);
 	EQ(d.ivs[0], 31); EQ(d.ivs[1], 20); EQ(d.ivs[3], 10); EQ(d.ivs[5], 0);
+	// the stat stages at 0x18 (6: none): Attack +2, Speed -1; none when they can't be stages
+	EQ(d.stages[1], 0);		// (all 0 there: a battle not set up yet, not -6 each)
+	for (int i = 0; i < 8; i++) c[0x18 + i] = 6;
+	c[0x19] = 8; c[0x1b] = 5;
+	CHECK(decodeBattler(c.data(), d));
+	EQ(d.stages[0], 0); EQ(d.stages[1], 2); EQ(d.stages[2], 0); EQ(d.stages[3], -1); EQ(d.stages[7], 0);
+	c[0x1c] = 13;
+	CHECK(decodeBattler(c.data(), d) && d.stages[1] == 0 && d.stages[3] == 0);
 	std::vector<uint8_t> z(0x58, 0);
 	CHECK(!decodeBattler(z.data(), d));
 }
@@ -625,16 +633,16 @@ static void testRounds()
 	CHECK(c.takeChanged() && c.snapshot().inBattle && c.snapshot().foes.empty());
 	r = c.requests(520);
 	CHECK(asks(r, "2022fec 4") && asks(r, "2024084 352") &&
-		asks(r, "2024744 600"));
+		asks(r, "2024744 600") && asks(r, "2038bca 2") && asks(r, "3005d23 1"));
 	const std::vector<uint8_t> mons = slots({ battler(283, "MUDKIP", 12, 30, 35, WATER, WATER, { 33, 45, 55 }),
 		battler(286, "POOCHYENA", 6, 18, 20, DARK, DARK, { 33 }) }, 4 * 0x58);
 	const std::vector<uint8_t> foes = party({ partySlot(Plain{ 0x99999999, 0x1234, "POOCHYENA", 286, 0, { 33, 44, 0, 0 }, { 35, 25, 0, 0 }, 0, 0, 13, 17, 36, false }) });
 	out = answerLine(0x30026f9, { 0x02 }) + answerLine(0x20244e9, { 2 }) + answerLine(0x20244ec, ours) + answerLine(0x2022fec, { 0x04, 0, 0, 0 }) + answerLine(0x2024084, mons) +
-		answerLine(0x2024744, foes);
+		answerLine(0x2024744, foes) + answerLine(0x2038bca, { 0x09, 0x01 }) + answerLine(0x3005d23, { 0 });
 	feed(c, out);
 	CHECK(c.takeChanged());
 	const Snapshot& s2 = c.snapshot();
-	CHECK(s2.inBattle && !s2.doubles);
+	CHECK(s2.inBattle && !s2.doubles && !s2.opponent && !s2.mate.species);	// (a wild one: the last trainer's id isn't its)
 	EQ(s2.foes.size(), 1);
 	if (!s2.foes.empty()) { EQ(s2.foes[0].nick, "POOCHYENA"); EQ(s2.foes[0].types[0], DARK); }
 	EQ(s2.lead.species, 283);
@@ -648,7 +656,8 @@ static void testRounds()
 	c.requests(1100);
 	out = "READ_CORE_MEMORY 30026f9 -1 no memory map defined\nREAD_CORE_MEMORY 20244e9 -1 no memory map defined\nREAD_CORE_MEMORY 20244ec -1 no memory map defined\n"
 		"READ_CORE_MEMORY 2022fec -1 no memory map defined\nREAD_CORE_MEMORY 2024084 -1 no memory map defined\n"
-		"READ_CORE_MEMORY 2024744 -1 no memory map defined\n";
+		"READ_CORE_MEMORY 2024744 -1 no memory map defined\nREAD_CORE_MEMORY 2038bca -1 no memory map defined\n"
+		"READ_CORE_MEMORY 3005d23 -1 no memory map defined\n";
 	feed(c, out);
 	CHECK(!c.snapshot().seen && c.snapshot().error.empty());	// (not said at once: RetroArch may still be loading the game)
 	for (double t = 1400; t <= 6200; t += 300) { c.requests(t); feed(c, out); }
@@ -665,6 +674,162 @@ static void testRounds()
 	EQ(c.requests(10000), "");
 	EQ(c.requests(11400), "");
 	CHECK(!c.requests(11600).empty());
+}
+
+// a double battle against a trainer: both of the player's, the trainer's id, and a stat stage alone is a change
+static void testDoubles()
+{
+	const std::vector<uint8_t> h = header("BPRE");
+	Companion c;
+	c.openWith(detectGame(h.data(), h.size()));
+	c.setTables(someTables());
+	auto ready = [](std::vector<uint8_t> b) { for (int i = 0; i < 8; i++) b[0x18 + i] = 6; return b; };
+	std::vector<uint8_t> mons = slots({ ready(battler(283, "MUDKIP", 12, 30, 35, WATER, WATER, { 33 })), ready(battler(286, "POOCHYENA", 6, 18, 20, DARK, DARK, { 33 })),
+		ready(battler(288, "ZIGZAG", 7, 20, 22, NORMAL, NORMAL, { 33 })), ready(battler(309, "WINGULL", 6, 17, 19, WATER, FLYING, { 45 })) }, 4 * 0x58);
+	const std::vector<uint8_t> ours = party({ partySlot(Plain{ 0x11111111, 0x22222222, "MUDKIP", 283, 0, { 33, 0, 0, 0 }, { 35, 0, 0, 0 }, 0, 0, 12, 30, 35, false }) });
+	mons[0x58 + 0x20] = 44;
+	uint8_t turns = 2;
+	double now = 0;
+	auto round = [&]
+	{
+		feed(c, answerReads(c.requests(now += 300), [&](uint32_t a, size_t n)
+		{
+			std::vector<uint8_t> v(n, 0);
+			if (a == 0x030030f0 + 0x439) v[0] = 2;
+			else if (a == 0x02024029) v[0] = 1;
+			else if (a == 0x02024284) v = ours;
+			else if (a == 0x03004f90 + 0x13) v[0] = turns;
+			else if (a == 0x02022b4c) v[0] = 1 | 8;
+			else if (a == 0x02023be4) v = mons;
+			else if (a == 0x020386ae) { v[0] = 0x09; v[1] = 0x01; }
+			return v;
+		}));
+	};
+	round(); round();
+	const Snapshot& s = c.snapshot();
+	CHECK(s.inBattle && s.doubles && s.trainerBattle);
+	EQ(s.opponent, 0x109); EQ(s.turn, 2);
+	EQ(s.foes.at(0).ability, 44); EQ(s.lead.ability, 0);
+	EQ(s.lead.nick, "MUDKIP"); EQ(s.mate.nick, "ZIGZAG"); EQ(s.foes.size(), 2);
+	c.takeChanged();
+	round();
+	CHECK(!c.takeChanged());
+	mons[2 * 0x58 + 0x19] = 7;
+	round();
+	CHECK(c.takeChanged() && c.snapshot().mate.stages[1] == 1);
+	turns = 3;
+	round();
+	CHECK(c.takeChanged() && c.snapshot().turn == 3);
+}
+
+// what the Here page shows, from a save block as each game lays it out: the Repel, the Day Care with its steps, the roaming
+// Pokémon and its map, the clock
+// one in a box: a build whose reader takes a slot without a level for an empty one (SoulGold's, with its 96 bytes)
+static void testBoxed()
+{
+	MonLayout L;
+	L.size = 96;
+	L.decode = [](const uint8_t* p, Mon& m) { m = Mon(); m.species = p[0]; m.level = p[0x50]; m.hp = p[0x52]; return m.level >= 1 && m.level <= 100; };
+	std::vector<uint8_t> b(96, 0xff);	// (what comes after the box's 76 bytes isn't its)
+	b[0] = 25;
+	Mon m;
+	CHECK(decodeBoxed(b.data(), m, L));
+	EQ(m.species, 25); EQ(m.level, 0); EQ(m.hp, 0);
+}
+
+static void testHere()
+{
+	struct Game { const char* code; uint32_t sb1, sb2, sbPtr, repel, care; int second, steps0, steps1, egg; uint32_t route5, roamer, roamerAt, hour; };
+	static const Game GAMES[] = {
+		{ "AXVE", 0x02025734, 0x02024ea4, 0, 0x1382, 0x2f9c, 80, 272, 276, 0x11a, 0, 0x3144, 0x02039302, 0x0300403a },
+		{ "BPEE", 0x02025a00, 0x02024a54, 0x03005d8c, 0x13de, 0x3030, 140, 136, 276, 0x11c, 0, 0x31dc, 0x0203bc86, 0x03005cfa },
+		{ "BPRE", 0x02025534, 0x02024588, 0x03005008, 0x1040, 0x2f80, 140, 136, 276, 0x11a, 0x3c98, 0x30d0, 0x0203f3ae, 0 },
+	};
+	// (partySlot gives a level 5 one 325 experience, level 6 456, level 7 623)
+	auto boxed = [](const char* nick, uint16_t species, uint8_t level)
+	{
+		std::vector<uint8_t> b = partySlot(Plain{ 0x11111111, 0x22222222, nick, species, 0, { 33, 0, 0, 0 }, { 35, 0, 0, 0 }, 0, 0, level, 30, 35, false });
+		b.resize(80);
+		return b;
+	};
+	for (const Game& g : GAMES)
+	{
+		std::vector<uint8_t> save(0x4000, 0);
+		auto at = [&](uint32_t off, const std::vector<uint8_t>& b) { std::copy(b.begin(), b.end(), save.begin() + off); };
+		put16(save, g.repel, 77);
+		at(g.care, boxed("MUDKIP", 283, 5)); at(g.care + g.second, boxed("ZIGZAG", 288, 6));
+		put32(save, g.care + g.steps0, 250); put32(save, g.care + g.steps1, 30);
+		save[g.care + g.egg] = 99;
+		if (g.route5) { at(g.route5, boxed("WINGULL", 309, 7)); put32(save, g.route5 + 136, 5); }
+		put16(save, g.roamer + 8, 407); put16(save, g.roamer + 10, 120); save[g.roamer + 12] = 40; save[g.roamer + 0x13] = 1;
+		int hour = 11;
+		std::vector<uint32_t> failing;		// (the reads that find nothing this round)
+		const std::vector<uint8_t> h = header(g.code);
+		Companion c;
+		c.openWith(detectGame(h.data(), h.size()));
+		c.setTables(someTables());
+		c.wantExt(true);
+		const std::vector<uint8_t> ours = party({ partySlot(Plain{ 0x11111111, 0x22222222, "MUDKIP", 283, 0, { 33, 0, 0, 0 }, { 35, 0, 0, 0 }, 0, 0, 12, 30, 35, false }) });
+		double now = 0;
+		auto round = [&]
+		{
+			feed(c, answerReads(c.requests(now += 300), [&](uint32_t a, size_t n)
+			{
+				std::vector<uint8_t> v(n, 0);
+				if (std::find(failing.begin(), failing.end(), a) != failing.end()) return std::vector<uint8_t>();
+				if (a == c.game()->party) v = ours;
+				else if (a == c.game()->partyCount) v[0] = 1;
+				else if (g.sbPtr && a <= g.sbPtr && a + n >= g.sbPtr + 8) { put32(v, g.sbPtr - a, g.sb1); put32(v, g.sbPtr + 4 - a, g.sb2); }
+				else if (a == g.roamerAt) { v[0] = 3; v[1] = 21; }
+				else if (g.hour && a == g.hour) v[0] = (uint8_t)hour;
+				else if (a >= g.sb1 && a + n <= g.sb1 + save.size()) v.assign(save.begin() + (a - g.sb1), save.begin() + (a - g.sb1 + n));
+				return v;
+			}));
+		};
+		for (int i = 0; i < 3; i++) round();
+		const Snapshot& s = c.snapshot();
+		EQ(s.repel, 77);
+		EQ(s.dayCare.size(), 2u); EQ(s.route5.size(), g.route5 ? 1u : 0u);
+		if (s.dayCare.size() >= 2)
+		{
+			EQ(s.dayCare[0].nick, "MUDKIP"); EQ(s.dayCare[0].species, 283); EQ(s.dayCare[0].exp, 575u);
+			EQ(s.dayCare[1].nick, "ZIGZAG"); EQ(s.dayCare[1].exp, 486u);
+		}
+		if (s.route5.size() == 1) EQ(s.route5[0].exp, 628u);
+		EQ(s.eggSteps, 99);
+		EQ(s.roamer.species, 407); EQ(s.roamer.level, 40); EQ(s.roamer.hp, 120); EQ(s.roamer.group, 3); EQ(s.roamer.num, 21);
+		CHECK(s.time == (g.hour ? Snapshot::Time::NIGHT : Snapshot::Time::UNKNOWN), "%s: before noon", g.code);
+		c.takeChanged();
+		round();
+		CHECK(!c.takeChanged());
+		// a read that fails keeps what was there: nothing goes for a round
+		for (uint32_t a : { g.sb1 + g.repel, g.sb1 + g.care, g.sb1 + g.route5, g.sb1 + g.roamer, g.roamerAt, g.hour })
+		{
+			if (a == g.sb1 || !a) continue;		// (this game has none)
+			failing = { a };
+			round();
+			CHECK(!c.takeChanged(), "%s: a failed read of %x changed something", g.code, a);
+		}
+		failing.clear();
+		// afternoon, the roaming one caught, nobody in the Day Care (the egg's count goes on, and isn't a change), no Repel
+		hour = 12;
+		save[g.roamer + 0x13] = 0;
+		put16(save, g.repel, 0);
+		for (uint32_t o : { g.care, g.care + (uint32_t)g.second, g.route5 }) if (o) std::fill_n(save.begin() + o, 80, 0);
+		round();
+		CHECK(c.takeChanged());
+		CHECK(s.time == (g.hour ? Snapshot::Time::DAY : Snapshot::Time::UNKNOWN), "%s: after noon", g.code);
+		EQ(s.roamer.species, 0); EQ(s.repel, 0); EQ(s.dayCare.size(), 0u); EQ(s.route5.size(), 0u); EQ(s.eggSteps, 0);
+		save[g.care + g.egg] = 100;
+		round();
+		CHECK(!c.takeChanged());
+		// one on Route 5 alone: no egg steps, they are the other Day Care's
+		if (!g.route5) continue;
+		at(g.route5, boxed("WINGULL", 309, 7));
+		round();
+		CHECK(c.takeChanged());
+		EQ(s.dayCare.size(), 0u); EQ(s.route5.size(), 1u); EQ(s.eggSteps, 0);
+	}
 }
 
 // a made-up Emerald, and the app's test's: the header and the four tables (a few names of the game, made-up ones for the
@@ -891,6 +1056,9 @@ int main(int argc, char** argv)
 	testKantoMap();
 	testReplies();
 	testRounds();
+	testDoubles();
+	testBoxed();
+	testHere();
 	testFile(argc > 1 ? argv[1] : "");
 	testCfru();
 	testUnbound();

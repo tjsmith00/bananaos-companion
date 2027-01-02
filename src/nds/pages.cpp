@@ -203,7 +203,7 @@ namespace banana::nds
 		std::shared_ptr<rnds::Font> R, M;
 		PageData dt;
 		float cornerX = 585, cornerY = 2, cornerW = 53, cornerH = 53;	// CSS px (the overlay's icon: top-right)
-		// Back to game's plate (CSS px): it covers the icon's place, so the same spot opens and closes. With the icon in a
+		// Close's plate (CSS px): it covers the icon's place, so the same spot opens and closes. With the icon in a
 		// top corner it is the header row's right end (the headers leave it free); in a bottom one the dock's
 		struct Area { float x0, y0, x1, y1; bool in(float x, float y) const { return x >= x0 && x < x1 && y >= y0 && y < y1; } };
 		bool backTop() const { return cornerY + cornerH / 2 < 240; }
@@ -415,6 +415,7 @@ namespace banana::nds
 				for (auto& e : z->second.encounters) want(e.species, false, 0);
 			for (auto& r : lv.roamers) if (r.active) want(r.species, false, 0);
 			for (auto& m : lv.daycare) want(m.species, m.female, m.form);
+			for (auto& m : lv.otherDaycare) want(m.species, m.female, m.form);
 		}
 
 		void loadFonts()
@@ -470,7 +471,7 @@ namespace banana::nds
 		}
 
 		// a Glass theme's box (theme.h's glassLook, as Settings' panels): the screen its picture, a panel frosted glass
-		// (glass.h) with the theme's tint and hairline edge, the selection and Back to game the accent, flat. False: a
+		// (glass.h) with the theme's tint and hairline edge, the selection and Close the accent, flat. False: a
 		// kind that keeps its own look (a type's chip)
 		std::map<std::string, Cached> glassCache;	// the panels' pieces of the frosted picture, by where they are (a
 													// scrolled list's move each frame: dropped once not drawn)
@@ -615,7 +616,7 @@ namespace banana::nds
 					st.bands = { rnds::Band{ 0, X(6), p.pickBand }, rnds::Band{ X(6), -1, p.pick } };
 					st.shadows = { inset(0, -X(4), 0, p.pickLow), outer(X(2), X(2), p.shade45) };
 				}
-				else if (kind == "back")	// Back to game: the accent's plate, bigger lip
+				else if (kind == "back")	// Close: the accent's plate, bigger lip
 				{
 					st.radius = X(14); st.border = b3; st.borderColor = p.pickEdge; st.bg = p.pick;
 					st.bands = { rnds::Band{ 0, X(10), p.pickBand }, rnds::Band{ X(10), -1, p.pick } };
@@ -1193,6 +1194,7 @@ namespace banana::nds
 			{
 				if (n.live->playSeconds != w.live->playSeconds) warmed[(int)Page::LOG] = false;
 				if (n.live->mapX != w.live->mapX || n.live->mapY != w.live->mapY) warmed[(int)Page::MAP] = false;
+				if (!sameSteps(*n.live, *w.live)) warmed[(int)Page::HERE] = false;
 				return;
 			}
 			std::fill(std::begin(warmed), std::end(warmed), false);
@@ -1278,7 +1280,7 @@ namespace banana::nds
 		else if (!dt.rom && dt.unsupported)
 			message("Not supported", "This ROM hack isn't one the companion supports. The game plays on as usual.");
 		else if (!dt.rom)
-			message("No game data", "The companion couldn't read this game's data. Back to game plays on as usual.");
+			message("No game data", "The companion couldn't read this game's data. The game plays on as usual.");
 		else if (!dt.live || !dt.live->valid)
 			message("Waiting for your save", !dt.waitWhy.empty() ? dt.waitWhy :
 				"Load your save in the game: your party, the battle and your Pokédex show up once the game has loaded it.");
@@ -1321,7 +1323,7 @@ namespace banana::nds
 	void Pages::Impl::header(const std::string& title, const std::string& sub, bool rawTitle, bool rawSub, bool showWhere)
 	{
 		// the page's title and a line under it on the left; on the right the badge case and where the player is (left of
-		// Back to game when the icon is in the top corner)
+		// Close when the icon is in the top corner)
 		float right = backTop() ? backArea().x0 - 14 : 628;
 		const Live* lv = dt.live.get();
 		if (lv && lv->valid)
@@ -1346,14 +1348,14 @@ namespace banana::nds
 
 	void Pages::Impl::dock()
 	{
-		// the tabs in one panel along the bottom, Back to game at the corner where the icon is (the same spot opens and
+		// the tabs in one panel along the bottom, Close at the corner where the icon is (the same spot opens and
 		// closes the companion: the header's right end, or the dock's); a red count on a tab with something new for the
 		// player
 		const Area ba = backArea();
 		const float bx0 = ba.x0;
 		const float dockEnd = backTop() ? 628 : bx0 - 8;
 		const bool usable = this->usable();
-		// (a ROM hack not supported: no tabs, Back to game alone)
+		// (a ROM hack not supported: no tabs, Close alone)
 		if (!dt.unsupported) box("dock", 12, 424, dockEnd - 12, 48);
 		int n = dt.unsupported ? 0 : (int)Page::COUNT;
 		float cell = (dockEnd - 12 - 12) / n;
@@ -1386,18 +1388,9 @@ namespace banana::nds
 		const Area ba = backArea();
 		const float bx0 = ba.x0, by0 = ba.y0, bx1 = ba.x1, by1 = ba.y1;
 		box("back", bx0, by0, bx1 - bx0, by1 - by0);
-		std::string b = tr(o.backLabel.empty() ? "Back to game" : o.backLabel.c_str());
-		float bw = measure(b, true, 14, true, o.backLabel.empty() ? 0 : bx1 - bx0 - 16);
-		float cxm = (bx0 + bx1) / 2;
-		if (bw > bx1 - bx0 - 16 && o.backLabel.empty())
-		{
-			std::string a = tr("Back"), c = tr("to game");
-			// (two bigger lines: closer to each other, and not the biggest)
-			const float size = 14 - std::max(0.0f, grow - 2), up = grow > 0 ? 4 : 0;
-			text(a, true, size, cxm - measure(a, true, size, true) / 2, by0 + 8 - up, p.onPick, true);
-			text(c, true, size, cxm - measure(c, true, size, true) / 2, by0 + 24 - up, p.onPick, true);
-		}
-		else text(b, true, 14, cxm - bw / 2, (by0 + by1) / 2 - 10, p.onPick, true, bx1 - bx0 - 16);
+		const std::string b = tr("Close");
+		const float bw = measure(b, true, 14, true, bx1 - bx0 - 16);
+		text(b, true, 14, (bx0 + bx1) / 2 - bw / 2, (by0 + by1) / 2 - 10, p.onPick, true, bx1 - bx0 - 16);
 	}
 
 	void Pages::Impl::message(const std::string& title, const std::string& body, float progress, const std::string& what)
@@ -1620,9 +1613,9 @@ namespace banana::nds
 		{
 			int left = 0;
 			for (auto& m : b.foeParty) left += m.hp > 0;
-			sub = std::to_string(left) + " " + tr("of") + " " + std::to_string(b.foeParty.size()) + " " + tr("left") + ", ";
+			sub = std::to_string(left) + " " + tr("of") + " " + std::to_string(b.foeParty.size()) + " " + tr("left");
 		}
-		if (b.turn) sub += tr("turn") + " " + std::to_string(b.turn);
+		if (b.turn) sub += (sub.empty() ? "" : ", ") + tr("turn") + " " + std::to_string(b.turn);
 		header(title, sub, true, true);
 		// who moves first: what most of the lead's moves say (a priority move that differs says so itself)
 		const Mon& lead = b.ours[0].mon;
@@ -2304,7 +2297,8 @@ namespace banana::nds
 			for (uint16_t s2 : sps) got += caught(s2);
 		}
 		std::string sub = total ? std::to_string(got) + " " + tr("of") + " " + std::to_string(total) + " " + tr("caught here") : tr("No wild Pokémon here");
-		sub += ", " + tr(timeName(lv.timeOfDay));
+		// (the GBA games: only where it changes who lives here - a hack's places; in the games themselves it never does)
+		if (dt.rom->game.gen != Gen::III || std::any_of(rows.begin(), rows.end(), [](const Row& r) { return r.timed; })) sub += ", " + tr(timeName(lv.timeOfDay));
 		if (lv.repelSteps) sub += ", " + tr("repel") + " " + std::to_string(lv.repelSteps) + " " + tr("steps");
 		std::string title = loc && !loc->name.empty() ? loc->name : tr("Here");
 		header(title, sub, loc && !loc->name.empty(), true, !(loc && !loc->name.empty()));
@@ -2440,23 +2434,27 @@ namespace banana::nds
 			y += 50;
 		}
 		// the daycare
-		if (!lv.daycare.empty())
+		if (!lv.daycare.empty() || !lv.otherDaycare.empty())
 		{
 			y = heading(tr("Day Care"), 16, y + 2);
-			box("slot", 12, y, 616, 52);
-			float cx = 20;
-			for (auto& m : lv.daycare)
+			auto one = [&](const Mon& m, float cx)
 			{
 				mon(m.species, m.female, m.form, m.shiny() ? 1 : 0, cx, y + 6, 40, 40, false);
 				monName(monLabel(m), gender(m), 13, cx + 46, y + 10, 140, p.ink);
 				text(tr("Lv") + " " + std::to_string(m.level), false, 12, cx + 46, y + 29, p.muted, true);
-				cx += 210;
+			};
+			// (two, and their egg's steps)
+			if (!lv.daycare.empty())
+			{
+				box("slot", 12, y, 616, 52);
+				for (size_t i = 0; i < lv.daycare.size() && i < 2; i++) one(lv.daycare[i], i ? 230 : 20);
+				textR(std::to_string(lv.eggSteps) + " " + tr("steps"), true, 13, 614, y + 18, p.ink, true);
+				y += 60;
 			}
-			std::string st = std::to_string(lv.eggSteps) + " " + tr("steps");
-			textR(st, true, 13, 614, y + 18, p.ink, true);
-			y += 60;
+			// (the other Day Care: a row of its own, as the two don't meet)
+			for (const Mon& m : lv.otherDaycare) { box("slot", 12, y, 616, 52); one(m, 20); y += 60; }
 		}
-		if (rows.empty() && !roamers && lv.daycare.empty())
+		if (rows.empty() && !roamers && lv.daycare.empty() && lv.otherDaycare.empty())
 		{
 			box("bubble", 12, y, 616, 70);
 			wrap(tr("No wild Pokémon live here. Their odds, hidden items and roamers show on this page wherever there are some."), 13, 30, y + 16, 580, 2, p.muted);
@@ -3117,7 +3115,7 @@ namespace banana::nds
 			return was ? Action::REDRAW : Action::NONE;
 		}
 		if (d->stopTap) { d->stopTap = false; return Action::REDRAW; }
-		// Back to game: its plate (to the panel's edges) and the icon's corner
+		// Close: its plate (to the panel's edges) and the icon's corner
 		Impl::Area ba = d->backArea();
 		ba.x1 = 640;
 		(d->backTop() ? ba.y0 : ba.y1) = d->backTop() ? 0 : 480;

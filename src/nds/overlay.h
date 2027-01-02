@@ -35,7 +35,7 @@ namespace banana::nds
 
 	// the icon's corner: top-right. The games put Back/Cancel/close in the bottom-right corner of nearly every touch menu
 	// (HGSS party/bag/Pokégear, Gen V menu X and bag arrow, battle submenus) and SoulSilver's touch-only "A Touch" there;
-	// the top-right one holds the least (validate-plus, validate-rgds). Pages put Back to game where it is
+	// the top-right one holds the least (validate-plus, validate-rgds). Pages put Close where it is
 	constexpr uint32_t ICON_CORNER = BOVL_CORNER_TR;
 	// a tap counts this far past the icon's plate (a fingertip, ~8 mm across, touching it), on both panel sizes
 	constexpr float ICON_SLOP_MM = 4.0f;
@@ -57,14 +57,14 @@ namespace banana::nds
 		// opening is drawn and sent as soon as it is seen)
 		bool shown() const { return shm && bovl_is_open(shm); }
 		uint32_t openSeq() const { return shm ? bovl_open_seq(shm) : 0; }
-		void requestOpen(bool open);	// (a page's own Back to game, or a test: BananaDS opens or closes)
+		void requestOpen(bool open);	// (a page's own Close, or a test: BananaDS opens or closes)
 
 		// the icon over the game: drawn here in BananaOS's look (the accent plate with a cream lip, a page glyph, the red
 		// badge with the count when badge > 0), half see-through, in ICON_CORNER
 		void setIcon(int badge);
 		// how far around the icon's picture a tap still counts (panel px; BananaDS takes it while closed)
 		int iconSlop() const;
-		// where the icon is, in picture pixels (BananaDS placed it): Back to game goes there. Before BananaDS placed it,
+		// where the icon is, in picture pixels (BananaDS placed it): Close goes there. Before BananaDS placed it,
 		// where it will be
 		Rect iconRect() const;
 
@@ -100,10 +100,10 @@ namespace banana::nds
 		virtual void opened() {}						// shown again (after an open)
 		virtual bool tick(double nowMs) = 0;			// true: something to draw again (new data, an animation)
 		// the whole page, on screen 1 of be (beginScreen/endScreen are the overlay's), w x h panel pixels; back: where
-		// Back to game is (the icon's place; a tap there closes without coming here)
+		// Close is (the icon's place; a tap there closes without coming here)
 		virtual void draw(rnds::Backend& be, int w, int h, const Rect& back) = 0;
 		virtual void touch(const Touch& t) = 0;
-		virtual bool wantsClose() { return false; }		// a page's own close (a wider Back to game button)
+		virtual bool wantsClose() { return false; }		// a page's own close (a wider Close button)
 		virtual int badge() const { return 0; }
 		// a piece of work for a quiet moment (no touch for a while, nothing to draw): true when one was done
 		virtual bool warm() { return false; }

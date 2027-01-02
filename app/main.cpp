@@ -220,7 +220,6 @@ static int runGba(Run& r)
 	if (!comp.open(r.rom)) { fprintf(stderr, "companion: not a game it knows\n"); return 1; }
 	comp.wantExt(true);
 	nds::PagesPage page(r.ov, r.assets, r.light);
-	page.raw().setBackLabel("Close");
 	page.raw().setTextSize(textSize());
 	StickOnPages stick(switchedOn(SW_STICK, r.data));
 	gba::Host host(comp, state, switchedOn(SW_CHALLENGE, r.data));
@@ -277,7 +276,6 @@ static int runGame(Run& r)
 	fprintf(stderr, "companion: %s (%s)\n", eng.game()->title.c_str(), eng.game()->file.c_str());
 	if (!eng.game()->translation.empty()) fprintf(stderr, "companion: words from %s\n", eng.game()->translation.c_str());
 	nds::PagesPage page(r.ov, r.assets, r.light);
-	page.raw().setBackLabel("Close");
 	page.raw().setTextSize(textSize());
 	StickOnPages stick(switchedOn(SW_STICK, r.data));
 	page.raw().setGame(&eng);

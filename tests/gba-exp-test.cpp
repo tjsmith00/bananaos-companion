@@ -4,6 +4,7 @@
 //   gba-exp-test [hacks-dir [png-dir]]   (or GBA_HACKS)
 //   DUMP=1 prints every layout field and check.
 #include "gba/expansion.h"
+#include "gba/gen3live.h"
 #include "gba/gen3rom.h"
 #include "gba/hacks.h"
 #include "nds/rom.h"
@@ -26,16 +27,22 @@ struct Expect
 	int monSize, battlerSize;
 	const char* firstLeader;					// the first gym leader's name in the trainer table
 	bool pikachuEvolves;
+	uint32_t opponent;							// (0: not looked up by hand)
+	uint32_t turn, clock, dayCare, roamer, roamerAt; int night;		// (the same; the roaming Pokémon: 0 none of the engine's own)
 };
 static const Expect HACKS[] = {
 	{ "heart&soul (v2.0.6)", "heart&soul (v2.0.6).gba", "heart-and-soul", 1, 15, "Clefairy", 35,
-	  0x02034764, 0x020342a4, 0x020000ac, 0x02000420, 0x03005bd8, 0x030041d8, 0x030041d4, 100, 0x88, "Falkner", true },
+	  0x02034764, 0x020342a4, 0x020000ac, 0x02000420, 0x03005bd8, 0x030041d8, 0x030041d4, 100, 0x88, "Falkner", true, 0x02000852,
+	  0x03002f95, 0x03006090, 0x3750, 0, 0, 19 },
 	{ "lazarus-v2", "lazarus-v2.gba", "lazarus", 1, 9, "", 0,
-	  0x0201b960, 0x0201b95d, 0x020002c0, 0x02000360, 0x030014b8, 0x03003664, 0x03003668, 100, 0x60, "Roxanne", true },
+	  0x0201b960, 0x0201b95d, 0x020002c0, 0x02000360, 0x030014b8, 0x03003664, 0x03003668, 100, 0x60, "Roxanne", true, 0x020008d6,
+	  0x0300229d, 0x030039a8, 0x30ac, 0x3258, 0x0201cf88, 20 },
 	{ "seaglass v3.0", "seaglass v3.0.gba", "seaglass", 1, 9, "", 0,
-	  0x02019c20, 0x02019c1d, 0x020002c0, 0x02000360, 0x030014b4, 0x030051b8, 0x030051bc, 100, 0x60, "Roxanne", true },
+	  0x02019c20, 0x02019c1d, 0x020002c0, 0x02000360, 0x030014b4, 0x030051b8, 0x030051bc, 100, 0x60, "Roxanne", true, 0x020008ce,
+	  0x03002299, 0x030054b4, 0x2700, 0x28ac, 0x0201b218, 20 },
 	{ "Soulgold (v1.1.4)", "Soulgold (v1.1.4).gba", "soulgold", 1, 15, "Clefairy", 35,
-	  0x0203901c, 0x02038dd5, 0x02001ab4, 0x02001ecc, 0x030055c0, 0x030040c4, 0x030040c0, 96, 0x98, "Falkner", true },
+	  0x0203901c, 0x02038dd5, 0x02001ab4, 0x02001ecc, 0x030055c0, 0x030040c4, 0x030040c0, 96, 0x98, "Falkner", true, 0,
+	  0, 0, 0, 0, 0, 20 },
 };
 
 // every layout field (DUMP=1)
@@ -124,6 +131,13 @@ static void checkMon(const Expect& x, const pkmn::MonLayout& form)
 	EQ(m.moves[2], 585); EQ(m.moves[3], 802); EQ(m.pp[3], 13); EQ(m.exp, 10000); EQ(m.friendship, 200);
 	EQ(m.ivs[0], 31); EQ(m.ivs[1], 30); EQ(m.ivs[5], 1); EQ(m.evs[0], 252); EQ(m.abilitySlot, 2); CHECK(!m.egg);
 	EQ(m.nick, "ABCD");
+	// the same one in the Day Care: no level there, and what follows it in the save isn't read as one
+	std::vector<uint8_t> boxed(p.begin(), p.end() - 20);
+	boxed.resize(p.size(), 0xff);
+	CHECK(pkmn::decodeBoxed(boxed.data(), m, form));
+	EQ(m.species, species); EQ(m.exp, 10000); EQ(m.level, 0);
+	std::fill(boxed.begin(), boxed.end(), 0);
+	CHECK(!pkmn::decodeBoxed(boxed.data(), m, form));
 	if (x.monSize == 100) { p[0x30] ^= 1; CHECK(!pkmn::decodeParty(p.data(), m, form)); }	// (a bad checksum: not taken)
 	std::vector<uint8_t> bt((size_t)x.battlerSize, 0);
 	put16(&bt[0], species);
@@ -249,17 +263,17 @@ static void checkPlaces(const RomData& r)
 // (the Johto builds: Johto, then Kanto), and the starting town's place on its map
 static void checkMap(const RomData& r, const std::string& k)
 {
-	const bool pictured = k == "lazarus" || k == "seaglass";
+	const bool johto = k != "lazarus" && k != "seaglass";
 	const char* home = k == "lazarus" ? "Acrisia City" : k == "seaglass" ? "Littleroot Town" : "New Bark Town";
 	CHECK(!r.regionMaps.empty());
 	if (!r.regionMaps.empty())
 	{
 		const RegionMap& m0 = r.regionMaps[0];
-		EQ(!m0.rgba.empty(), pictured);
-		if (!pictured) EQ(m0.name, "Johto");
+		for (auto& m : r.regionMaps) CHECK(m.rgba.size() == (size_t)m.w * m.h, "%s: no picture", m.name.c_str());
+		if (johto) EQ(m0.name, "Johto");
 		if (k == "heart-and-soul") { EQ(r.regionMaps.size(), 2); if (r.regionMaps.size() > 1) EQ(r.regionMaps[1].name, "Kanto"); }
 		// (a town over the tower in it: Ecruteak City's cell names the city, not the Burned Tower)
-		if (!pictured)
+		if (johto)
 		{
 			int city = -1;
 			for (size_t i = 0; i < r.locationNames.size(); i++) if (r.locationNames[i] == "Ecruteak City") city = (int)i;
@@ -342,6 +356,35 @@ static void checkSprites(const RomData& r, const std::string& key, const std::st
 	}
 }
 
+// every trainer fought with the party the ROM gives them: told by it (a form in it too)
+static void checkFights(const std::vector<uint8_t>& b, const gba::ExpansionLayout& L, const pkmn::RomTables& t, const RomData& r)
+{
+	int fights = 0, told = 0;
+	for (auto& tr : r.trainers)
+	{
+		const size_t a = (size_t)L.trainers + (size_t)L.trStride * tr.first;
+		if (tr.second.team.empty()) continue;
+		const size_t p = (b[a + L.trParty] | b[a + L.trParty + 1] << 8 | b[a + L.trParty + 2] << 16);
+		pkmn::Snapshot s;
+		s.seen = s.inBattle = s.trainerBattle = true;
+		s.opponent = tr.first;
+		s.lead.species = 1; s.lead.hp = 1;
+		s.party.push_back(s.lead);
+		const size_t from = p + ((size_t)(b[a + L.trParty + 3] & 1) << 24);
+		for (size_t k = 0; k < tr.second.team.size(); k++)
+		{
+			const uint8_t* e = &b[from + L.tmonStride * k + L.tmonSpecies];
+			pkmn::Mon m;
+			m.species = (uint16_t)(e[0] | e[1] << 8); m.hp = 1;
+			s.foeParty.push_back(m);
+		}
+		fights++;
+		told += gba::toLive(s, &t, &r, gba::expansionItemMap(&r))->battle.trainerId == tr.first;
+	}
+	fprintf(stderr, "  trainers told by their party: %d of %d\n", told, fights);
+	CHECK(fights > 300 && told == fights);
+}
+
 static void testHack(const std::string& dir, const Expect& x, const std::string& pngDir)
 {
 	const std::string path = dir + "/" + x.dir + "/" + x.file;
@@ -362,6 +405,11 @@ static void testHack(const std::string& dir, const Expect& x, const std::string&
 	EQ(L.party, x.party); EQ(L.partyCount, x.partyCount); EQ(L.enemyParty, x.party + 6u * (uint32_t)x.monSize);
 	EQ(L.monSize, x.monSize); EQ(L.battleFlags, x.battleFlags); EQ(L.battleMons, x.battleMons); EQ(L.battlerSize, x.battlerSize);
 	EQ(L.gMain, x.gMain); EQ(L.sb1, x.sb1); EQ(L.sb2, x.sb2);
+	if (x.opponent) EQ(L.opponent, x.opponent); else CHECK(L.opponent != 0);
+	if (x.turn) { EQ(L.turn, x.turn); EQ(L.clock, x.clock); EQ(L.dayCare, x.dayCare); }
+	else CHECK(L.turn && L.clock && L.dayCare);
+	EQ(L.roamer, x.roamer); EQ(L.roamerAt, x.roamerAt);
+	EQ(L.morningFrom, 6); EQ(L.dayFrom, 10); EQ(L.nightFrom, x.night);
 
 	// the companion's side
 	t0 = std::chrono::steady_clock::now();
@@ -376,7 +424,7 @@ static void testHack(const std::string& dir, const Expect& x, const std::string&
 	// the profile's save layout: the bag after the PC's items, the Pokédex in SaveBlock1
 	EQ(prof->save.pocket[0], L.pcItemsOffset + 4u * L.pcItemsCount);
 	EQ(prof->save.dexSb1, L.dexSeenOffset);
-	EQ(prof->mainFlags, x.gMain + 0x439);
+	EQ(prof->mainFlags, x.gMain + 0x439); EQ(prof->opponent, L.opponent);
 	t.rom = std::make_shared<const RomBytes>(b);
 
 	checkCompanion(path, x);
@@ -398,6 +446,7 @@ static void testHack(const std::string& dir, const Expect& x, const std::string&
 	checkPlaces(r);
 	checkMap(r, x.key);
 	checkLeader(r, x.firstLeader);
+	checkFights(b, L, t, r);
 	checkSprites(r, x.key, pngDir);
 	// the item map Live uses
 	auto im = gba::expansionItemMap(rd.get());
@@ -476,10 +525,27 @@ static void testSmol()
 	if (out.size() == 32) { EQ(out[0], 0x11); EQ(out[27], 0x11); EQ(out[28], 0x22); EQ(out[30], 0x33); }
 }
 
+// a tilemap compressed the engine's way: two symbols, and the halfwords each the sum of those before
+static void testSmolMap()
+{
+	// {mode 8, 16 bytes, 2 symbols}, 4 bytes of instructions; the symbols 5 and 1; "5, then 3 more of it", "1, then 3 more"
+	const uint32_t w0 = 8 | 16 << 4 | 2 << 18;
+	std::vector<uint8_t> b = { (uint8_t)w0, (uint8_t)(w0 >> 8), (uint8_t)(w0 >> 16), (uint8_t)(w0 >> 24), 4, 0, 0, 0, 5, 0, 1, 0, 3, 1, 3, 1 }, out;
+	CHECK(gba::decompressMap(b.data(), b.size(), 0, out, 0x1000));
+	EQ(out.size(), 16u);
+	const int want[8] = { 5, 10, 15, 20, 21, 22, 23, 24 };
+	for (int i = 0; i < 8 && out.size() == 16; i++) EQ(out[2 * i] | out[2 * i + 1] << 8, want[i]);
+	CHECK(!gba::decompressMap(b.data(), b.size(), 0, out, 8));			// (more than asked for)
+	CHECK(!gba::decompressMap(b.data(), b.size() - 1, 0, out, 0x1000));	// (cut short)
+	b[0] = 0x0f;
+	CHECK(!gba::decompressMap(b.data(), b.size(), 0, out, 0x1000));
+}
+
 int main(int argc, char** argv)
 {
 	testCutShort();
 	testSmol();
+	testSmolMap();
 	const std::string hacks = folderOf(argc, argv, 1, "GBA_HACKS"), pngDir = argc > 2 ? argv[2] : "";
 	if (hacks.empty()) fprintf(stderr, "no ROM hacks (the first argument or GBA_HACKS): skipped\n");
 	else for (const Expect& x : HACKS) testHack(hacks, x, pngDir);
