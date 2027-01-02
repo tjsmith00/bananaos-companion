@@ -33,7 +33,7 @@ namespace banana
 		void open(const std::string& bottomTouch, int panelW, int panelH);
 		// the pads' left sticks alone, as LEFT, RIGHT, UP and DOWN (beside a game: the buttons and the touch are its own)
 		void openStick();
-		// the pads that have all of these buttons (evdev codes), for these alone: nothing else of theirs wakes the reader
+		// the pads that have any of these buttons (evdev codes), for these alone: nothing else of theirs wakes the reader
 		void openButtons(const std::vector<int>& codes);
 		void close();
 		// a device came or went in /dev/input (watched with inotify): open() again to take it
@@ -41,7 +41,8 @@ namespace banana
 		int fds(int* out, int max) const;	// the device and watch fds, up to max: no allocation in the frame loop
 		// a touchscreen on that screen (0 top, 1 bottom): the RG DS has one on each, the RG DS Plus only the bottom one
 		bool hasTouch(int screen) const;
-		bool any() const { return !devs.empty(); }
+		bool has(int code) const;		// a device opened has this button
+		bool isDown(int code) const;	// and holds it now
 		// read what is waiting on fd; events go to sink
 		void read(int fd, const std::function<void(const InputEvent&)>& sink);
 
@@ -76,13 +77,14 @@ namespace banana
 	public:
 		explicit PadButton(int code) : code(code) {}	// (0: none, nothing is opened)
 		void open();
-		bool there() const { return input.any(); }		// a pad has it
+		bool there() const { return pad; }			// a pad has it
 		int presses();									// how many since the last call (one call a turn when none)
 		bool take(const InputEvent& e);					// whether this one is a press of it (presses, and the tests)
 
 	private:
 		const int code;
 		bool held = false;	// F
+		bool pad = false;
 		Input input;
 	};
 }

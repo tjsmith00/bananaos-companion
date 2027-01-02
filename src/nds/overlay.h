@@ -118,6 +118,7 @@ namespace banana::nds
 	// the companion's loop until done says so (BananaOS tells the app when the game is over): touches to the page, the page
 	// drawn and sent while open (at most 60 times a second), the icon's badge. idle: called each turn (the memory reads'
 	// pump: CompLink), may be empty. With no presenter there it only looks for one now and then (DraStic never shows a
-	// companion)
-	void runUntil(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, const std::function<void(double)>& idle = {});
+	// companion): away is called then, in idle's place
+	void runUntil(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, const std::function<void(double)>& idle = {},
+		const std::function<void()>& away = {});
 }

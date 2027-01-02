@@ -171,8 +171,19 @@ static void buttonHelp(nds::HomeInfo& info, const std::string& data)
 	info.checks.clear();
 	info.checks.push_back({ "1. Choose the button", n, b == OpenButton::OFF ? "Press A, or tap the setting, until it shows the button you want. Off: the icon and Close only." :
 		"In a game, press " + n + " to open the pages and " + n + " again to close them.", b != OpenButton::OFF });
+	const bool pokemon = switchedOn(SW_POKEMON, data), games = switchedOn(SW_GAMES, data);
 	for (const bool ds : { true, false })
 	{
+		// (no pages there: no reason to take the button off what it does)
+		const bool can = ds ? setting(data, "nds_emulator", "superdrastic") == "bananads" : setting(data, "retroarch_panel", "panel") == "panel";
+		if (!can || !(pokemon || (games && !ds)))
+		{
+			info.checks.push_back({ ds ? "2. DS games" : "3. GBA games", can ? "Off" : ds ? "Needs BananaDS" : "Second screen is off",
+				can ? "Switched off below: no pages in these games, so leave your button as it is there." :
+				ds ? "No pages without it, so leave your button as it is there. Choose BananaDS as the Nintendo DS emulator in Settings first." :
+				"No pages without it, so leave your button as it is there. Turn it on first: Settings > Other systems > Second screen.", false });
+			continue;
+		}
 		const std::string where = ds ? "Settings > Nintendo DS > Buttons" : "Settings > Other systems > Buttons > Game Boy Advance";
 		const std::string job = b == OpenButton::OFF ? "" : bananaJob(data, ds, b);
 		const bool ok = job == "Nothing";

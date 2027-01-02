@@ -267,7 +267,7 @@ namespace banana::nds
 
 	// ---- the loop ----
 
-	void runUntil(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, const std::function<void(double)>& idle)
+	void runUntil(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, const std::function<void(double)>& idle, const std::function<void()>& away)
 	{
 		// (BANANA_NDS_PERFLOG=<file>: a line per loop turn that did any work, for the companion's speed checks: the time
 		// (CLOCK_MONOTONIC ms), then the stages' times in us: idle (the Session), touches (count, the newest one's age in ms), tick,
@@ -293,6 +293,7 @@ namespace banana::nds
 			if (done()) break;
 			if (!ov.presenter())
 			{
+				if (away) away();
 				ov.setIcon(page.badge());
 				// (10 s without one: an emulator that has none, or a game that takes long to start)
 				usleep(monoMs() - started < 10000 || ov.framesSent ? 20000 : 250000);

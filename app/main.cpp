@@ -225,10 +225,11 @@ public:
 	{
 		const int n = button.presses();
 		look(r);
-		// (what was pressed before anything could show the pages is not for them)
+		// (what was pressed while nothing could show the pages is not for them)
 		if (ready && n % 2) r.ov.requestOpen(!r.ov.shown());
 		ready = true;
 	}
+	void away() { ready = false; }	// (nothing there to show the pages: no turns)
 
 private:
 	static int code(OpenButton b)
@@ -293,7 +294,7 @@ static int runGba(Run& r)
 			page.setLook(r.light);	// (drawn again)
 			inBattle = b;
 		}
-	});
+	}, [&] { openAndClose.away(); });
 	fprintf(stderr, "companion: %s: party of %zu, %llu states read, %llu pictures\n", comp.game()->name, comp.snapshot().party.size(),
 		(unsigned long long)host.fed, (unsigned long long)r.ov.framesSent);
 	if (host.reading()) leaveReading(r);
@@ -342,7 +343,7 @@ static int runGame(Run& r)
 		}
 		if (r.link.waiting()) { const std::string a = r.link.receive(); if (!a.empty()) { eng.feed(a.data(), a.size()); sets++; } }
 		if (eng.takeChanged()) { page.raw().gameChanged(); page.redraw(); }
-	});
+	}, [&] { openAndClose.away(); });
 	fprintf(stderr, "companion: %llu answers read, %llu pictures\n", sets, (unsigned long long)r.ov.framesSent);
 	return 0;
 }
@@ -421,7 +422,7 @@ static int runNds(Run& r)
 			d.seenNotices = n.seen;
 			page.setData(d);
 		}
-	});
+	}, [&] { openAndClose.away(); });
 	stop = true;
 	session.reset();	// (it keeps the journey as it stops, before the link goes)
 	if (load.valid())

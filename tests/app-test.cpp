@@ -265,9 +265,14 @@ static void testSwitches()
 	};
 	const std::string about = help("", "", "0"), button = help("", "", "5"), icon = help("", "", "6");
 	CHECK(button != about && icon != about && button != icon, "each has its own help");
-	CHECK(help("button = l2\n", "", "5") == help("button = l2\n", "nds_btn_l2 = swap\nra_btn_l2.gba = game\n", "5"), "BananaOS's own jobs for it");
-	CHECK(help("button = l2\n", "", "5") != help("button = l2\n", "nds_btn_l2 = none\n", "5"), "set to Nothing for the DS");
-	CHECK(help("button = l2\n", "nds_btn_l2 = none\n", "5") != help("button = l2\n", "nds_btn_l2 = none\nra_btn_l2.gba = none\n", "5"), "and for the GBA");
+	const std::string bds = "nds_emulator = bananads\n", none = bds + "nds_btn_l2 = none\n", both = none + "ra_btn_l2.gba = none\n";
+	CHECK(help("button = l2\n", bds.c_str(), "5") == help("button = l2\n", (bds + "nds_btn_l2 = swap\nra_btn_l2.gba = game\n").c_str(), "5"), "BananaOS's own jobs for it");
+	CHECK(help("button = l2\n", bds.c_str(), "5") != help("button = l2\n", none.c_str(), "5"), "set to Nothing for the DS");
+	CHECK(help("button = l2\n", none.c_str(), "5") != help("button = l2\n", both.c_str(), "5"), "and for the GBA");
+	// where there are no pages, nothing about what the button does there: another DS emulator, no second screen, switched off
+	CHECK(help("button = l2\n", "", "5") == help("button = l2\n", "nds_btn_l2 = none\n", "5") && help("button = l2\n", "", "5") != help("button = l2\n", bds.c_str(), "5"), "no BananaDS");
+	CHECK(help("button = l2\n", (bds + "retroarch_panel = game\n").c_str(), "5") == help("button = l2\n", (bds + "retroarch_panel = game\nra_btn_l2.gba = none\n").c_str(), "5"), "no second screen");
+	CHECK(help("pokemon = off\nbutton = l2\n", bds.c_str(), "5") == help("pokemon = off\nbutton = l2\n", none.c_str(), "5"), "Pokémon games switched off: no DS ones");
 	CHECK(help("button = r3\n", "", "5", "1024x768") == help("", "", "5", "1024x768"), "the RG DS Plus has no R3");
 	remove(conf.c_str());
 }
@@ -397,18 +402,26 @@ static void testButtonBesideGames()
 		g.end();
 	}
 	if (!getenv("PAD")) return;
-	const int u = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
-	CHECK(u >= 0, "/dev/uinput: %s", strerror(errno));
-	if (u < 0) return;
-	ioctl(u, UI_SET_EVBIT, EV_KEY);
-	for (int k : { BTN_TL2, BTN_MODE, BTN_SOUTH }) ioctl(u, UI_SET_KEYBIT, k);
-	uinput_setup us = {};
-	us.id.bustype = BUS_VIRTUAL;
-	strcpy(us.name, "companion app-test pad");
-	CHECK(ioctl(u, UI_DEV_SETUP, &us) == 0 && ioctl(u, UI_DEV_CREATE) == 0, "a made-up pad");
-	usleep(500000);	// (its file, and the right to read it)
+	auto pad = [](const std::vector<int>& keys)
+	{
+		const int u = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
+		CHECK(u >= 0, "/dev/uinput: %s", strerror(errno));
+		if (u < 0) return u;
+		ioctl(u, UI_SET_EVBIT, EV_KEY);
+		for (int k : keys) ioctl(u, UI_SET_KEYBIT, k);
+		uinput_setup us = {};
+		us.id.bustype = BUS_VIRTUAL;
+		strcpy(us.name, "companion app-test pad");
+		CHECK(ioctl(u, UI_DEV_SETUP, &us) == 0 && ioctl(u, UI_DEV_CREATE) == 0, "a made-up pad");
+		usleep(500000);	// (its file, and the right to read it)
+		return u;
+	};
+	// (F on a device of its own: a pad needs only the button)
+	const int l2 = pad({ BTN_TL2, BTN_SOUTH }), f = pad({ BTN_MODE, BTN_SOUTH });
+	if (l2 < 0 || f < 0) return;
 	auto key = [&](int code, int down)
 	{
+		const int u = code == BTN_MODE ? f : l2;
 		input_event e[2] = {};
 		e[0].type = EV_KEY; e[0].code = (uint16_t)code; e[0].value = down;
 		e[1].type = EV_SYN; e[1].code = SYN_REPORT;
@@ -435,10 +448,27 @@ static void testButtonBesideGames()
 			bovl_set_open(g.o, want);
 			if (open) CHECK(g.picture() > 3, "a page");
 		}
+		// what shows the pages away for a while: what was pressed then is not for them
+		bovl_presenter_ready(g.o, 0);
+		usleep(300000);
+		key(BTN_TL2, 1); key(BTN_TL2, 0);
+		bovl_presenter_ready(g.o, 1);
+		usleep(200000);
+		CHECK(!bovl_take_request(g.o, &want), "a press while nobody was there");
+		// a pad plugged in with F held: still held
+		key(BTN_MODE, 1);
+		const int other = pad({ BTN_TL2, BTN_SOUTH });
+		key(BTN_TL2, 1); key(BTN_TL2, 0);
+		usleep(100000);
+		CHECK(!bovl_take_request(g.o, &want), "F + L2 after another pad came");
+		key(BTN_MODE, 0);
+		if (other >= 0) { ioctl(other, UI_DEV_DESTROY); close(other); }
+		usleep(200000);
+		key(BTN_TL2, 1); key(BTN_TL2, 0);
+		CHECK(g.until([&] { return bovl_take_request(g.o, &want) != 0; }, 1000) && !want, "and ours again");
 		g.end();
 	}
-	ioctl(u, UI_DEV_DESTROY);
-	close(u);
+	for (int u : { l2, f }) { ioctl(u, UI_DEV_DESTROY); close(u); }
 }
 
 int main(int argc, char** argv)

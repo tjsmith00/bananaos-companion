@@ -3244,6 +3244,8 @@ namespace banana::nds
 	void Pages::opened(double nowMs)
 	{
 		d->now = nowMs;
+		// (closed by the pad's button under a finger, its lift may have gone to the game)
+		d->down = d->pressed = d->dragging = d->railDrag = false;
 		if (d->game) return;	// (where it was, or the fight: gameFight)
 		// a battle on: the Battle page (what the player opens the companion for then; the notices wait), else the page
 		// the oldest unseen notice is for, else where it was

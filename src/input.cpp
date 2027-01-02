@@ -79,10 +79,29 @@ namespace banana
 		openDevices("");
 	}
 
+	bool Input::has(int code) const
+	{
+		return std::any_of(devs.begin(), devs.end(), [&](const Dev& d)
+		{
+			unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1] = {};
+			return ioctl(d.fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 && testBit(keys, code);
+		});
+	}
+	bool Input::isDown(int code) const
+	{
+		return std::any_of(devs.begin(), devs.end(), [&](const Dev& d)
+		{
+			unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1] = {};
+			return ioctl(d.fd, EVIOCGKEY(sizeof keys), keys) >= 0 && testBit(keys, code);
+		});
+	}
+
 	void PadButton::open()
 	{
-		held = false;
+		// (F may be another device's, and be down already)
 		if (code) input.openButtons({ code, BTN_MODE });
+		held = input.isDown(BTN_MODE);
+		pad = code && input.has(code);
 	}
 
 	bool PadButton::take(const InputEvent& e)
@@ -95,13 +114,14 @@ namespace banana
 	int PadButton::presses()
 	{
 		if (!code) return 0;
-		if (input.rescanDue()) open();
 		int fd[16], r = 0;
 		pollfd p[16];
 		const int n = input.fds(fd, 16);
 		for (int i = 0; i < n; i++) p[i] = { fd[i], POLLIN, 0 };
 		if (poll(p, (nfds_t)n, 0) > 0) for (int i = 0; i < n; i++)
 			if (p[i].revents) input.read(fd[i], [&](const InputEvent& e) { r += take(e); });
+		// (after what was waiting was read: opened again, it is gone)
+		if (input.rescanDue()) open();
 		return r;
 	}
 
@@ -121,7 +141,7 @@ namespace banana
 			unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1] = {}, abs[ABS_MAX / (8 * sizeof(long)) + 1] = {};
 			ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
 			ioctl(fd, EVIOCGBIT(EV_ABS, sizeof abs), abs);
-			if (!only.empty() && !std::all_of(only.begin(), only.end(), [&](int c) { return testBit(keys, c); })) { ::close(fd); continue; }
+			if (!only.empty() && std::none_of(only.begin(), only.end(), [&](int c) { return testBit(keys, c); })) { ::close(fd); continue; }
 			Dev dv;
 			dv.fd = fd;
 			// a touchscreen (multitouch, or single-touch with BTN_TOUCH), or an absolute pointer (QEMU's tablet, a
