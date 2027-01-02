@@ -344,6 +344,7 @@ namespace banana::pkmn
 		std::vector<Want> wants;
 		bool changed = false;
 		uint64_t serialNo = 0;
+		bool wentBack = false;		// the last reading's play time was before the one's before it
 		void finish();
 		void saveData(Snapshot& s);
 		void hereData(Snapshot& s);		// (saveData's: what the Here page shows)

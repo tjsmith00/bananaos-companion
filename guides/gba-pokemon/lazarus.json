@@ -271,15 +271,15 @@
     }
    ],
    "trainer_ids": [
-    51,
     52,
-    53
+    53,
+    54
    ],
    "done_when": "later",
    "opens": [],
    "tips": "Three grunts in the cemetery southwest of town hold HM05 Flash: Skorupi, Honedge; Dustox, Chatot, Shroodle; Honedge, Crabrawler, Tauros (Lv 17-18). Beat all three and they drop it.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 51-53); mrwalkthroughs.com/pokemon-lazarus walkthrough part 6"
+   "source": "ROM Lazarus v2 trainer table (ids 52-54); mrwalkthroughs.com/pokemon-lazarus walkthrough part 6"
   },
   {
    "id": "team-erinys",
@@ -363,9 +363,9 @@
     }
    ],
    "trainer_ids": [
-    90,
     91,
-    92
+    92,
+    93
    ],
    "done_when": "later",
    "opens": [
@@ -373,7 +373,7 @@
    ],
    "tips": "Chimera grunts block the Sofos gym; the Key Stone Niko wants is in Satyr's Lair, the cave in the city's northwest. A grunt guards the entrance; inside, Terpsikore takes the admin and you the grunts: Sandile, Stantler; Mankey, Quagsire; Onix, Meditite (Lv 23-25). She then gives you the Key Stone.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 90-92); mrwalkthroughs.com/pokemon-lazarus walkthrough part 9"
+   "source": "ROM Lazarus v2 trainer table (ids 91-93); mrwalkthroughs.com/pokemon-lazarus walkthrough part 9"
   },
   {
    "id": "gym-4-terpsikore",
@@ -473,14 +473,14 @@
     }
    ],
    "trainer_ids": [
-    124,
-    125
+    125,
+    126
    ],
    "done_when": "later",
    "opens": [],
    "tips": "Two grunts guard the mine entrance: Growlithe, Lileep and Tyrunt, Amaura (Lv 29-30). Rock and Water moves for the fossils; Tyrunt is Rock/Dragon, Amaura Rock/Ice.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 124-125); mrwalkthroughs.com/pokemon-lazarus walkthrough part 12"
+   "source": "ROM Lazarus v2 trainer table (ids 125-126); mrwalkthroughs.com/pokemon-lazarus walkthrough part 12"
   },
   {
    "id": "team-marmaro",
@@ -533,7 +533,7 @@
    ],
    "tips": "The Fresco gym is shut: the sisters are arguing on the theater stage (northeast, by Surf). Only a Box of Chocolate calms them, and the Mart's last one belongs to Cooltrainer Stella: Comfey, Arctozolt, Dracovish, Vibrava (Lv 33).",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (id 149); mrwalkthroughs.com/pokemon-lazarus walkthrough part 14"
+   "source": "ROM Lazarus v2 trainer table (id 150); mrwalkthroughs.com/pokemon-lazarus walkthrough part 14"
   },
   {
    "id": "gym-6-thalia-melpomene",
@@ -631,14 +631,14 @@
     }
    ],
    "trainer_ids": [
-    181,
-    182
+    182,
+    183
    ],
    "done_when": "later",
    "opens": [],
    "tips": "Deeper in Satyr's Lair (Strength boulders, Picnicker Malu and PokéFan Ryan at Lv 39-41) an admin calls Groudon: Arcanine, Passimian, Lycanroc, Perrserker, Type: Null, Pyroar (Lv 42-43) (Hard: Cyclizar for Pyroar). Water, Fighting and Ground moves.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 181-182); mrwalkthroughs.com/pokemon-lazarus walkthrough part 16"
+   "source": "ROM Lazarus v2 trainer table (ids 182-183); mrwalkthroughs.com/pokemon-lazarus walkthrough part 16"
   },
   {
    "id": "legend-groudon",
@@ -670,7 +670,7 @@
    ],
    "tips": "Kaptara Island East is reached from Palati's southeast corner. Take the northeast path and follow it to the man on a bench with his Braviary at the south end: Noctowl, Toucannon, Pelipper, Altaria (Lv 35). He gives HM02 Fly.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (id 164); mrwalkthroughs.com/pokemon-lazarus walkthrough part 16"
+   "source": "ROM Lazarus v2 trainer table (id 165); mrwalkthroughs.com/pokemon-lazarus walkthrough part 16"
   },
   {
    "id": "team-admins-beasts",
@@ -686,8 +686,8 @@
     }
    ],
    "trainer_ids": [
-    179,
-    180
+    180,
+    181
    ],
    "done_when": "later",
    "opens": [
@@ -695,7 +695,7 @@
    ],
    "tips": "Past Krikri Gorge on Kaptara Island West an admin tries to lure Kyogre out: Mamoswine, Dewgong, Abomasnow, Arctozolt, Persian, Feraligatr (Lv 42-43) (Hard: Wyrdeer and Gyarados instead of Dewgong and Feraligatr). Fire, Fighting and Electric moves.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 179-180); mrwalkthroughs.com/pokemon-lazarus walkthrough part 16"
+   "source": "ROM Lazarus v2 trainer table (ids 180-181); mrwalkthroughs.com/pokemon-lazarus walkthrough part 16"
   },
   {
    "id": "legend-kyogre",
@@ -786,12 +786,12 @@
     }
    ],
    "trainer_ids": [
-    204,
     205,
     206,
     207,
     208,
-    209
+    209,
+    210
    ],
    "done_when": "later",
    "opens": [
@@ -800,7 +800,7 @@
    ],
    "tips": "South of Port Pello the Nyx Trails lead to Areios. Grunts block the woods: a double battle with Glalie, Froslass and Copperajah, Skuntank, then Bastiodon, Rampardos and a pair of Persian (Lv 45-47).",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 204-209); mrwalkthroughs.com/pokemon-lazarus walkthrough part 18"
+   "source": "ROM Lazarus v2 trainer table (ids 205-210); mrwalkthroughs.com/pokemon-lazarus walkthrough part 18"
   },
   {
    "id": "team-areios",
@@ -821,8 +821,8 @@
     }
    ],
    "trainer_ids": [
-    210,
-    211
+    211,
+    212
    ],
    "done_when": "later",
    "opens": [
@@ -830,7 +830,7 @@
    ],
    "tips": "Areios Town is Chimera's hideout; the grunts there take you for one of them. In the gym in the west of town two admins stand before Kalliope: Basculegion, Golisopod, Paldean Tauros, Dewgong, Feraligatr, Krookodile (Lv 47) and Cradily, Zebstrika, Passimian, Perrserker, Klawf, Lycanroc (Lv 48).",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 210-211); mrwalkthroughs.com/pokemon-lazarus walkthrough part 19"
+   "source": "ROM Lazarus v2 trainer table (ids 211-212); mrwalkthroughs.com/pokemon-lazarus walkthrough part 19"
   },
   {
    "id": "gym-8-kalliope",
@@ -956,14 +956,14 @@
     }
    ],
    "trainer_ids": [
-    240,
-    241
+    241,
+    242
    ],
    "done_when": "later",
    "opens": [],
    "tips": "The leaders form the Elite Four at the Ruins of Ahiyawa: Oricorio, Toucannon, Simisear, Alolan Marowak, Chatot and 1 more (Lv 54-55). Rock and Electric moves.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 240-241: a Lv 55 Rhadine rematch team also exists); mrwalkthroughs.com/pokemon-lazarus walkthrough part 21"
+   "source": "ROM Lazarus v2 trainer table (ids 241-242: a Lv 55 Rhadine rematch team also exists); mrwalkthroughs.com/pokemon-lazarus walkthrough part 21"
   },
   {
    "id": "champion-anyalios",
@@ -1044,19 +1044,19 @@
     }
    ],
    "trainer_ids": [
-    250,
     251,
     252,
     253,
     254,
     255,
-    256
+    256,
+    257
    ],
    "done_when": "none",
    "opens": [],
    "tips": "The seven Ilios leaders turn up in the Champion's Defense with new six-Pokémon teams (Lv 55 in the ROM): e.g. Kleio with Dragapult and Dusknoir, Ourani with fossils, Euterpe with Gengar and Greninja, Rhadine with Incineroar.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 250-256); mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
+   "source": "ROM Lazarus v2 trainer table (ids 251-257); mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
   },
   {
    "id": "post-chimera",
@@ -1077,15 +1077,15 @@
     }
    ],
    "trainer_ids": [
-    257,
     258,
-    259
+    259,
+    260
    ],
    "done_when": "none",
    "opens": [],
    "tips": "Kalliope (Tinkaton, Dragonite, Yanmega, Goodra, Grimmsnarl, Huntail) and both admins are in the Champion's Defense pool (Lv 55 in the ROM).",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 257-259); mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
+   "source": "ROM Lazarus v2 trainer table (ids 258-260); mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
   },
   {
    "id": "post-anyalios-rania",
@@ -1106,14 +1106,14 @@
     }
    ],
    "trainer_ids": [
-    260,
-    261
+    261,
+    262
    ],
    "done_when": "none",
    "opens": [],
    "tips": "The old champion Anyalios and Rania can also be drawn (Lv 55 in the ROM): Ceruledge, Spiritomb, Tyrantrum, Golisopod, Scrafty, Obstagoon; Floatzel, Ninetales, Spiritomb, Rampardos, Bewear.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 260-261); mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
+   "source": "ROM Lazarus v2 trainer table (ids 261-262); mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
   },
   {
    "id": "post-piraeus",
@@ -1130,7 +1130,7 @@
    "opens": [],
    "tips": "Piraeus, the sailor who ferried you everywhere, battles too: Gyarados, Dragalge, Relicanth, Dhelmise, Scrafty, Cursola (Lv 55 in the ROM). Electric and Grass moves cover most of it.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (id 246); mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
+   "source": "ROM Lazarus v2 trainer table (id 247); mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
   },
   {
    "id": "post-special",
@@ -1154,7 +1154,7 @@
    "opens": [],
    "tips": "2.0 added two special challengers at Wakewater Isle. Nemo (the author: four Oricorio, Goodra, Armaldo) is in the Champion's Defense pool. The ROM's other post-game trainer, MissingNo (Kyogre, Togekiss, Gengar, Incineroar, Ogerpon, Cyclizar), is likely the second; the sources don't say how to meet it.",
    "quality": "reference-only",
-   "source": "ROM Lazarus v2 trainer table (ids 269, 292); retrododo.com: Lazarus 2.0 update; mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
+   "source": "ROM Lazarus v2 trainer table (ids 270, 293); retrododo.com: Lazarus 2.0 update; mrwalkthroughs.com/pokemon-lazarus Wakewater Isle guide"
   },
   {
    "id": "legend-beasts",

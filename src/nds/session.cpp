@@ -163,6 +163,8 @@ namespace banana::nds
 					prev = nullptr;
 					lastWild = -1000;
 					missedRoute = -1;
+					lastPlay = backTo = -1;
+					undone.clear();
 				}
 				file = dir + b;
 				load();
@@ -214,9 +216,68 @@ namespace banana::nds
 		return true;
 	}
 
+	// what happens once in a playthrough and is in the log already: a badge, or a species' first one (the Pokédex's entry).
+	// A reading without the badge for a moment logged it again at the next
+	bool Session::logged(const LogEntry& e) const
+	{
+		auto first = [](LogKind k) { return k == LogKind::CATCH || k == LogKind::GIFT; };
+		return std::any_of(jr->log.begin(), jr->log.end(), [&](const LogEntry& x)
+		{
+			if (e.kind == LogKind::BADGE) return x.kind == e.kind && x.text == e.text;
+			return first(e.kind) && first(x.kind) && x.species == e.species;
+		});
+	}
+
+	// the play time went back: the game was reset, or an older state loaded. What the log has from after that never
+	// happened in this save, so it goes (every starter of a hunt for a shiny one was logged). Believed at the second
+	// reading that says so. True: this reading isn't to be compared with the last one
+	bool Session::rewind(const Live& l, time_t wall)
+	{
+		const int64_t play = l.playSeconds;
+		if (lastPlay < 0) for (auto& e : jr->log) lastPlay = std::max<int64_t>(lastPlay, e.playSeconds);
+		if (!play && lastPlay > 0) return true;	// (no save is that young: one not in memory yet, the title screen)
+		if (play < lastPlay)
+		{
+			if (backTo < 0 || play < backTo) { backTo = play; prev = cur; return true; }
+			// (challenge mode keeps its lost)
+			auto after = [&](const LogEntry& e) { return (int64_t)e.playSeconds > backTo && e.kind != LogKind::LOST; };
+			auto kept = [&](const LogEntry& e)
+			{
+				return std::any_of(undone.begin(), undone.end(),
+					[&](const LogEntry& u) { return u.kind == e.kind && u.species == e.species && u.text == e.text; });
+			};
+			for (auto& e : jr->log)
+				if (after(e) && !kept(e)) undone.push_back(e);
+			jr->log.erase(std::remove_if(jr->log.begin(), jr->log.end(), after), jr->log.end());
+			// (the same save again, give or take how soon it was read)
+			const bool again = jr->resets && std::llabs((int64_t)jr->resetAt - backTo) <= 5;
+			jr->resets = again ? jr->resets + 1 : 1;
+			if (!again) jr->resetAt = (uint32_t)backTo;
+			lastWild = -1000;	// (a wild battle that is undone: the next gift would be a catch)
+			missedRoute = -1;
+			dirty = true;
+		}
+		// further on than the game can have been played since (fast-forwarded too): a newer state, with what was taken out
+		else if (lastWall && !undone.empty() && play - lastPlay > 60 + 16 * std::max<int64_t>(0, wall - lastWall))
+		{
+			for (auto& e : undone) if (e.playSeconds <= play && !logged(e)) jr->log.push_back(e);
+			undone.clear();
+			std::stable_sort(jr->log.begin(), jr->log.end(),
+				[](const LogEntry& a, const LogEntry& b) { return a.playSeconds < b.playSeconds; });
+			dirty = true;
+		}
+		// (played on past one: that state is another story's now)
+		else undone.erase(std::remove_if(undone.begin(), undone.end(), [&](const LogEntry& e) { return e.playSeconds < play; }), undone.end());
+		backTo = -1;
+		lastPlay = play;
+		lastWall = wall;
+		return false;
+	}
+
 	// the journey: what changed between two readings of the same playthrough
 	void Session::track(const Live& l, time_t wall)
 	{
+		if (l.valid && rewind(l, wall)) return;
 		std::shared_ptr<const Live> was = prev;
 		// (this reading as apply() took it: cur. Not rr.live(), the RAM reader's - the same for the DS, but empty for a
 		// fed Session (the GBA host's), so the GBA games' journey and challenge mode never saw a change)
@@ -229,6 +290,7 @@ namespace banana::nds
 		{
 			LogEntry e; e.kind = k; e.playSeconds = l.playSeconds; e.when = (int64_t)wall; e.species = species; e.zone = l.zone;
 			e.text = text;
+			if (logged(e)) return;
 			jr->log.push_back(e);
 			dirty = true;
 		};
@@ -324,7 +386,12 @@ namespace banana::nds
 				e.kind = (LogKind)atoi(c[1].c_str()); e.playSeconds = (uint32_t)strtoul(c[2].c_str(), nullptr, 10);
 				e.when = strtoll(c[3].c_str(), nullptr, 10); e.species = (uint16_t)atoi(c[4].c_str()); e.zone = (uint16_t)atoi(c[5].c_str());
 				e.text = c[6];
-				jr->log.push_back(e);
+				if (!logged(e)) jr->log.push_back(e);	// (before 0.2.4 some were kept twice)
+			}
+			else if (c[0] == "resets" && c.size() >= 3)
+			{
+				jr->resets = atoi(c[1].c_str());
+				jr->resetAt = (uint32_t)strtoul(c[2].c_str(), nullptr, 10);
 			}
 			else if (c[0] == "route" && c.size() >= 4)
 				jr->routes.push_back({ (uint16_t)atoi(c[1].c_str()), (uint16_t)atoi(c[2].c_str()), (RouteRecord::Outcome)atoi(c[3].c_str()) });
@@ -348,6 +415,7 @@ namespace banana::nds
 			f << "challenge\t" << (jr->challenge ? 1 : 0) << "\n";
 			for (auto& s : st.seen) f << "seen\t" << clean(s) << "\n";
 			for (auto& e : jr->log) f << "log\t" << (int)e.kind << "\t" << e.playSeconds << "\t" << e.when << "\t" << e.species << "\t" << e.zone << "\t" << clean(e.text) << "\n";
+			if (jr->resets) f << "resets\t" << jr->resets << "\t" << jr->resetAt << "\n";
 			for (auto& r : jr->routes) f << "route\t" << r.zone << "\t" << r.species << "\t" << (int)r.outcome << "\n";
 			for (auto& m : jr->lost) f << "lost\t" << m.pid << "\t" << m.species << "\t" << (int)m.level << "\t" << clean(m.nick) << "\n";
 			f.flush();	// (a full card shows only when it is written: the part that fitted took the good file's place)

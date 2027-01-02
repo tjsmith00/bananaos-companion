@@ -288,6 +288,25 @@ static void testAdvice()
 		Advice b = computeAdvice(r, noSurf, &g, st);
 		for (auto& c : b.catchNow) CHECK(c.species != 129);
 	}
+	{	// nor what the water's ripples hide, without Surf or the rod (Black's Dratini was there to catch from the start)
+		auto& wild = r.zones[30].encounters;
+		const auto kept = wild;
+		auto listed = [&](EncounterKind k, uint16_t item)
+		{
+			wild = kept;
+			for (auto& e : wild) if (e.species == 129) e.kind = k;
+			Live with = l;
+			with.bag[POCKET_TMS] = { { (uint16_t)(327 + 53), 1 } };
+			with.bag[POCKET_KEY] = { { item, 1 } };
+			const Advice b = computeAdvice(r, with, &g, st);
+			return std::any_of(b.catchNow.begin(), b.catchNow.end(), [](const auto& c) { return c.species == 129; });
+		};
+		CHECK(!listed(EncounterKind::RIPPLE_FISH, 0) && listed(EncounterKind::RIPPLE_FISH, 447));
+		CHECK(!listed(EncounterKind::RIPPLE_SURF, 0) && listed(EncounterKind::RIPPLE_SURF, 422));
+		CHECK(!listed(EncounterKind::NIGHT_FISH, 445) && listed(EncounterKind::NIGHT_FISH, 446));
+		CHECK(!listed(EncounterKind::HOENN_SOUND, 0) && !listed(EncounterKind::SINNOH_SOUND, 0));	// (the radio's)
+		wild = kept;
+	}
 	// TM53 (Giga Drain) for Turtwig: Grass against the Rock/Ground team
 	CHECK(a.tmPlan.size() == 1 && a.tmPlan[0].first == 380 && a.tmPlan[0].second.find("TWIG") == 0);
 	// notices: the next goal, the catch here, the secret here; seen ones stay away
@@ -453,6 +472,110 @@ static size_t logged(const Session& s, LogKind kind, uint16_t species = 0, const
 	size_t n = 0;
 	for (auto& e : j->log) n += e.kind == kind && (!species || e.species == species) && e.text.rfind(text, 0) == 0;
 	return n;
+}
+
+// the game reset to an earlier save, and a badge missing for a moment (players' reports, 2027-01-02: a hunt for a shiny
+// Torchic filled the log with Torchics, FireRed's had a badge twice)
+static void testResets(Gen gen, const char* code)
+{
+	const TempDir card;
+	auto r = std::make_shared<FakeRom>(rom(gen));
+	r->game.code = code;
+	double t = 0;
+	int64_t wall = 1762000000;
+	auto read = [&](Session& s, uint32_t play, uint16_t badges, std::vector<int> caught, int times = 2, int seconds = 1,
+		bool wild = false)
+	{
+		for (int i = 0; i < times; i++)
+		{
+			auto l = std::make_shared<Live>();
+			l->valid = true; l->tid = 4242; l->sid = 1; l->zone = 0x0010; l->playSeconds = play; l->badges = badges;
+			Mon m; m.species = 387; m.pid = 77; m.hp = m.maxHp = 20; m.level = 6;
+			l->party = { m };
+			l->dexCaught.assign(64, 0);
+			if (wild) { l->battle.kind = BattleKind::WILD; l->battle.foes[0].present = true; l->battle.foes[0].mon.species = 129; }
+			for (int c : caught) l->dexCaught[(c - 1) / 8] |= (uint8_t)(1 << ((c - 1) % 8));
+			s.feed(l, t += 300, wall += seconds);
+		}
+	};
+	{
+		Session s(r, std::make_shared<GuideData>(), card.path);
+		read(s, 500, 1, {});
+		// four resets to the save at 600 s, its Pokémon received at 660 s each time
+		for (int i = 0; i < 5; i++)
+		{
+			read(s, 600 + i % 2, 1, {});
+			read(s, 660, 1, { 133 }, 2, 60);
+		}
+		EQ(logged(s, LogKind::GIFT, 133), 1u);
+		EQ(s.journey()->resets, 4);
+		// the title screen, its save not in memory yet: nothing is taken out, nothing counted
+		read(s, 0, 0, {}, 4);
+		EQ(logged(s, LogKind::GIFT, 133), 1u);
+		EQ(s.journey()->resets, 4);
+		// one reading that goes back isn't believed
+		read(s, 300, 1, { 133 }, 1);
+		read(s, 661, 1, { 133 });
+		EQ(logged(s, LogKind::GIFT, 133), 1u);
+		EQ(s.journey()->resets, 4);
+		// a wild battle that a reset undid doesn't make the gift after it a catch
+		read(s, 690, 1, { 133 }, 2, 60, true);
+		read(s, 600, 1, {});
+		read(s, 660, 1, { 133 }, 2, 60);
+		EQ(logged(s, LogKind::GIFT, 133), 1u);
+		EQ(logged(s, LogKind::CATCH, 133), 0u);
+		// a badge, missing for one reading
+		read(s, 700, 3, { 133 }, 2, 60);
+		read(s, 701, 1, { 133 }, 1);
+		read(s, 702, 3, { 133 });
+		EQ(logged(s, LogKind::BADGE), 1u);
+		const int resets = s.journey()->resets;
+		EQ(resets, 5);
+		// an older state, then the newer one again: what it took out is back
+		read(s, 600, 1, {});
+		EQ(s.journey()->log.size(), 0u);
+		read(s, 1700, 3, { 133 });
+		EQ(logged(s, LogKind::BADGE), 1u);
+		EQ(logged(s, LogKind::GIFT, 133), 1u);
+	}
+	{	// the card keeps the count, and a reset while the app was off is seen too
+		Session s(r, std::make_shared<GuideData>(), card.path);
+		read(s, 1701, 3, { 133 });
+		EQ(s.journey()->resets, 6);
+		EQ(s.journey()->log.size(), 2u);
+		read(s, 680, 1, { 133 });
+		EQ(logged(s, LogKind::BADGE), 0u);
+		EQ(logged(s, LogKind::GIFT, 133), 1u);
+	}
+}
+
+// the same read from a DS's memory: Platinum reset to its save, its Eevee received again
+static void testResetInRam()
+{
+	Handheld h;
+	auto sp = h.session();
+	Session& s = *sp;
+	double t = 0;
+	int64_t wall = 1762000000;
+	auto at = [&](int minute, int second, bool eevee)
+	{
+		h.at(Handheld::B + 0x8A + 2)[0] = (uint8_t)minute;
+		uint8_t& dex = h.at(Handheld::B + 0x1328 + 4)[(133 - 1) / 8];
+		const uint8_t bit = (uint8_t)(1 << ((133 - 1) % 8));
+		dex = (uint8_t)(eevee ? dex | bit : dex & ~bit);
+		// (its clock runs on: the same bytes again are no new reading)
+		for (int i = 0; i < 8; i++, t += 300)
+		{
+			h.at(Handheld::B + 0x8A + 2)[1] = (uint8_t)(second + i / 4);
+			s.tick(t, wall += 10);
+		}
+	};
+	at(10, 0, false);
+	for (int i = 0; i < 3; i++) { at(11, 0, true); at(10, i, false); }
+	EQ(logged(s, LogKind::GIFT, 133), 0u);
+	EQ(s.journey()->resets, 3);
+	at(11, 0, true);
+	EQ(logged(s, LogKind::GIFT, 133), 1u);
 }
 
 // the session over a made-up link answering from a Platinum RAM image: Live, Advice, the journey, seen notices kept
@@ -779,6 +902,10 @@ int main()
 	testSession();
 	testSessionThread();
 	testFedSession();
+	testResets(Gen::III, "BPRE");
+	testResets(Gen::IV, "IPKE");
+	testResets(Gen::V, "IRBO");
+	testResetInRam();
 	testHackAbilities();
 	testBattleTypes();
 	testTwoPlaythroughs();

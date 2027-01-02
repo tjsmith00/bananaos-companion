@@ -762,7 +762,7 @@ static void testHere()
 		save[g.care + g.egg] = 99;
 		if (g.route5) { at(g.route5, boxed("WINGULL", 309, 7)); put32(save, g.route5 + 136, 5); }
 		put16(save, g.roamer + 8, 407); put16(save, g.roamer + 10, 120); save[g.roamer + 12] = 40; save[g.roamer + 0x13] = 1;
-		int hour = 11;
+		int hour = 11, second = 30;
 		std::vector<uint32_t> failing;		// (the reads that find nothing this round)
 		const std::vector<uint8_t> h = header(g.code);
 		Companion c;
@@ -782,12 +782,24 @@ static void testHere()
 				else if (g.sbPtr && a <= g.sbPtr && a + n >= g.sbPtr + 8) { put32(v, g.sbPtr - a, g.sb1); put32(v, g.sbPtr + 4 - a, g.sb2); }
 				else if (a == g.roamerAt) { v[0] = 3; v[1] = 21; }
 				else if (g.hour && a == g.hour) v[0] = (uint8_t)hour;
+				else if (a <= g.sb2 && a + n >= g.sb2 + 0x12) v[g.sb2 + 0x11 - a] = (uint8_t)second;
 				else if (a >= g.sb1 && a + n <= g.sb1 + save.size()) v.assign(save.begin() + (a - g.sb1), save.begin() + (a - g.sb1 + n));
 				return v;
 			}));
 		};
 		for (int i = 0; i < 3; i++) round();
 		const Snapshot& s = c.snapshot();
+		// its play time: a second more is nothing new, one that goes back is (the game was reset), and the reading after it
+		EQ(s.playSeconds, 30);
+		uint64_t was = c.serial();
+		second = 31; round(); round();
+		EQ(s.playSeconds, 31); EQ(c.serial(), was);
+		second = 20; round();
+		EQ(c.serial(), was + 1);
+		second = 21; round();
+		EQ(c.serial(), was + 2);
+		second = 22; round();
+		EQ(c.serial(), was + 2);
 		EQ(s.repel, 77);
 		EQ(s.dayCare.size(), 2u); EQ(s.route5.size(), g.route5 ? 1u : 0u);
 		if (s.dayCare.size() >= 2)

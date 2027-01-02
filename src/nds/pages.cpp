@@ -1185,7 +1185,7 @@ namespace banana::nds
 			const PageData& w = dt;
 			auto journey = [](const Journey* a, const Journey* b)	// (it only grows; a route's outcome can change)
 			{
-				return a == b || (a && b && a->challenge == b->challenge && a->log.size() == b->log.size() && a->lost.size() == b->lost.size() &&
+				return a == b || (a && b && a->challenge == b->challenge && a->log.size() == b->log.size() && a->lost.size() == b->lost.size() && a->resets == b->resets &&
 					std::equal(a->routes.begin(), a->routes.end(), b->routes.begin(), b->routes.end(),
 						[](const RouteRecord& x, const RouteRecord& y) { return x.zone == y.zone && x.species == y.species && x.outcome == y.outcome; }));
 			};
@@ -2831,6 +2831,7 @@ namespace banana::nds
 		if (j) for (auto& e : j->log) catches += e.kind == LogKind::CATCH;
 		std::string sub = tr("Played") + " " + playTime(lv.playSeconds);
 		if (j && catches) sub += ", " + std::to_string(catches) + " " + tr(catches == 1 ? "catch logged" : "catches logged");
+		if (j && j->resets) sub += ", " + std::to_string(j->resets) + " " + tr(j->resets == 1 ? "reset" : "resets");
 		header(tr("Journey"), sub, false, true);
 		int id = scrollId(Page::LOG, 0);
 		float y = beginScroll(id, 0, 56, 640, 362) + 2;

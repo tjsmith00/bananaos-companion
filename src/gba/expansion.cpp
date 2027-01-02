@@ -708,7 +708,23 @@ namespace banana::gba
 					a += (size_t)y.stride * (size_t)std::max(0, k - 1);
 				}
 			if (L.trainers < 0) { L.checks.push_back("no trainers"); return false; }
-			// (TRAINER_NONE first: the run may start a record late)
+			// back to the table's start: the search steps over runs of nothing before it, and lands a record into it or more
+			// (one in Seaglass, Lazarus and SoulGold, 51 in Heart & Soul). The first is TRAINER_NONE, with nobody in it: a
+			// trainer's number counts from there, in the scripts and in the save's flags (Winona beaten was Tate & Liza)
+			{
+				Lay y = LAYS[0];
+				for (const Lay& l : LAYS) if (l.stride == L.trStride) y = l;
+				int back = 0;
+				bool e;
+				for (int i = 1, gap = 0; gap < 4 && (long)y.stride * i <= L.trainers && recOk((size_t)(L.trainers - (long)y.stride * i), y, e); i++)
+				{
+					gap = e ? gap + 1 : 0;
+					if (!e) back = i;
+				}
+				if ((rom[L.trainers + y.size] || back) && (long)y.stride * (back + 1) <= L.trainers) back++;
+				L.trainers -= (long)y.stride * back;
+				L.numTrainers += back;
+			}
 			// the party records' size: the distance from one party to the next, in records of their sizes
 			std::map<int, int> votes;
 			for (int i = 0; i + 1 < L.numTrainers; i++)

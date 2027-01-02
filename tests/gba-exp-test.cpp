@@ -26,22 +26,23 @@ struct Expect
 	uint32_t party, partyCount, battleFlags, battleMons, gMain, sb1, sb2;	// the RAM found (by hand from the code, 2026-11-03)
 	int monSize, battlerSize;
 	const char* firstLeader;					// the first gym leader's name in the trainer table
+	int leaderId;								// its number, by the ROM's battle scripts (the Johto hacks': their Violet Gym's Abe, and the table)
 	bool pikachuEvolves;
 	uint32_t opponent;							// (0: not looked up by hand)
 	uint32_t turn, clock, dayCare, roamer, roamerAt; int night;		// (the same; the roaming Pokémon: 0 none of the engine's own)
 };
 static const Expect HACKS[] = {
 	{ "heart&soul (v2.0.6)", "heart&soul (v2.0.6).gba", "heart-and-soul", 1, 15, "Clefairy", 35,
-	  0x02034764, 0x020342a4, 0x020000ac, 0x02000420, 0x03005bd8, 0x030041d8, 0x030041d4, 100, 0x88, "Falkner", true, 0x02000852,
+	  0x02034764, 0x020342a4, 0x020000ac, 0x02000420, 0x03005bd8, 0x030041d8, 0x030041d4, 100, 0x88, "Falkner", 402, true, 0x02000852,
 	  0x03002f95, 0x03006090, 0x3750, 0, 0, 19 },
 	{ "lazarus-v2", "lazarus-v2.gba", "lazarus", 1, 9, "", 0,
-	  0x0201b960, 0x0201b95d, 0x020002c0, 0x02000360, 0x030014b8, 0x03003664, 0x03003668, 100, 0x60, "Roxanne", true, 0x020008d6,
+	  0x0201b960, 0x0201b95d, 0x020002c0, 0x02000360, 0x030014b8, 0x03003664, 0x03003668, 100, 0x60, "Polymnia", 8, true, 0x020008d6,
 	  0x0300229d, 0x030039a8, 0x30ac, 0x3258, 0x0201cf88, 20 },
 	{ "seaglass v3.0", "seaglass v3.0.gba", "seaglass", 1, 9, "", 0,
-	  0x02019c20, 0x02019c1d, 0x020002c0, 0x02000360, 0x030014b4, 0x030051b8, 0x030051bc, 100, 0x60, "Roxanne", true, 0x020008ce,
+	  0x02019c20, 0x02019c1d, 0x020002c0, 0x02000360, 0x030014b4, 0x030051b8, 0x030051bc, 100, 0x60, "Roxanne", 265, true, 0x020008ce,
 	  0x03002299, 0x030054b4, 0x2700, 0x28ac, 0x0201b218, 20 },
 	{ "Soulgold (v1.1.4)", "Soulgold (v1.1.4).gba", "soulgold", 1, 15, "Clefairy", 35,
-	  0x0203901c, 0x02038dd5, 0x02001ab4, 0x02001ecc, 0x030055c0, 0x030040c4, 0x030040c0, 96, 0x98, "Falkner", true, 0,
+	  0x0203901c, 0x02038dd5, 0x02001ab4, 0x02001ecc, 0x030055c0, 0x030040c4, 0x030040c0, 96, 0x98, "Falkner", 19, true, 0,
 	  0, 0, 0, 0, 0, 20 },
 };
 
@@ -309,10 +310,11 @@ static void checkMap(const RomData& r, const std::string& k)
 }
 
 // trainers: the first gym leader
-static void checkLeader(const RomData& r, const char* name)
+static void checkLeader(const RomData& r, const char* name, int id)
 {
-	const Trainer* leader = nullptr;
-	for (auto& tr : r.trainers) if (tr.second.name == name) { leader = &tr.second; break; }
+	// (by its number: the flag the save has for a beaten trainer is counted from it. Seaglass's were one too low)
+	const auto it = r.trainers.find((uint16_t)id);
+	const Trainer* leader = it == r.trainers.end() ? nullptr : &it->second;
 	CHECK(leader != nullptr);
 	if (leader)
 	{
@@ -320,9 +322,9 @@ static void checkLeader(const RomData& r, const char* name)
 		for (auto& m : leader->team) fprintf(stderr, " %s L%d [%s]", m.species < r.species.size() ? r.species[m.species].name.c_str() : "?", m.level,
 			m.moves[0] < r.moves.size() ? r.moves[m.moves[0]].name.c_str() : "?");
 		fprintf(stderr, "\n");
+		CHECK(leader->name == name);
 		CHECK(!leader->team.empty());
-		// (every one a species with a name, its level 2-100; but Lazarus's Roxanne leads with a species whose record the
-		// hack left empty - species 76: one allowed)
+		// (every one a species with a name, its level 2-100; one without allowed: a record the hack left empty)
 		int unnamed = 0;
 		for (auto& m : leader->team)
 		{
@@ -445,7 +447,7 @@ static void testHack(const std::string& dir, const Expect& x, const std::string&
 	checkMovesAndItems(r);
 	checkPlaces(r);
 	checkMap(r, x.key);
-	checkLeader(r, x.firstLeader);
+	checkLeader(r, x.firstLeader, x.leaderId);
 	checkFights(b, L, t, r);
 	checkSprites(r, x.key, pngDir);
 	// the item map Live uses

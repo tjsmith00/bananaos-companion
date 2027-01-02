@@ -486,6 +486,7 @@ namespace ndsfx
 		f.advice = ad;
 
 		auto j = std::make_shared<Journey>();
+		j->resets = 45;
 		j->log = { entry(LogKind::FIRST, 600, 390, 0, "Chose Chimchar"), entry(LogKind::CATCH, 1500, 396, Z_R203, "Caught Starly"),
 			entry(LogKind::CATCH, 2100, 399, Z_R203, "Caught Bidoof"), entry(LogKind::CATCH, 4300, 403, Z_R203, "Caught Shinx"),
 			entry(LogKind::EVOLVE, 5400, 391, Z_OREBURGH_GATE, "Chimchar evolved into Monferno"), entry(LogKind::BADGE, 7200, 0, 0, "Coal Badge from Roark"),
