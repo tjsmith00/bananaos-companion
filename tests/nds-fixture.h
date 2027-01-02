@@ -469,7 +469,7 @@ namespace ndsfx
 		f.guide = g2;
 
 		auto ad = std::make_shared<Advice>();
-		ad->moves = { verdict(FLAME_WHEEL, 8, 58, 69, true, true, ""), verdict(MACH_PUNCH, 2, 10, 12, false, true, "always first"),
+		ad->moves[0][0] = { verdict(FLAME_WHEEL, 8, 58, 69, true, true, ""), verdict(MACH_PUNCH, 2, 10, 12, false, true, "always first"),
 			verdict(FURY_SWIPES, 4, 6, 8, false, true, "2-5 times a turn"), verdict(TAUNT, 4, 0, 0, false, true, "Stops Stun Spore and Leech Seed") };
 		ad->teamScore = 64;
 		ad->scoreParts = { { "Type coverage", 17, 25, {} }, { "Defense", 11, 25, {} }, { "Levels", 21, 25, {} }, { "Moves", 15, 25, {} } };
@@ -580,7 +580,7 @@ namespace ndsfx
 		g2->sources = { "Bulbapedia, Black 2 and White 2 walkthrough", "Serebii, Hidden Grottos" };
 		f.guide = g2;
 		auto ad = std::make_shared<Advice>();
-		ad->moves = { verdict(TACKLE, 4, 26, 31, false, true, ""), verdict(LEER, 4, 0, 0, false, true, "Lowers its Defense"),
+		ad->moves[0][0] = { verdict(TACKLE, 4, 26, 31, false, true, ""), verdict(LEER, 4, 0, 0, false, true, "Lowers its Defense"),
 			verdict(VINE_WHIP, 4, 33, 40, true, true, "weakens it, no KO"), verdict(WRAP, 4, 6, 8, false, true, "keeps it from fleeing") };
 		ad->catching = { { QUICK_BALL, 88, "First turn only: Quick Ball now." }, { DUSK_BALL, 62, "x3.5 at night and in caves" },
 			{ DIVE_BALL, 62, "x3.5 on water" }, { NEST_BALL, 55, "" }, { GREAT_BALL, 41, "" }, { NET_BALL, 28, "" }, { TIMER_BALL, 28, "better the longer the battle lasts" }, { POKE_BALL, 28, "" }, { PREMIER_BALL, 28, "" } };

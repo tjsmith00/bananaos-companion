@@ -22,7 +22,7 @@ namespace banana::nds
 	struct Fighter
 	{
 		uint16_t species = 0, ability = 0, item = 0;
-		uint8_t level = 1;
+		uint8_t level = 1, form = 0;
 		uint16_t hp = 1, maxHp = 1, stats[5] = {};	// Atk, Def, Speed, SpA, SpD (the battle's own, before stages)
 		int8_t stages[8] = {};						// HP, Atk, Def, Speed, SpA, SpD, Acc, Eva: -6..+6
 		Type types[2] = { NORMAL, NO_TYPE };
@@ -33,7 +33,22 @@ namespace banana::nds
 	// a party Pokémon as a Fighter (its stats as the game computed them)
 	Fighter fighterOf(const Mon& m, const RomData& rom);
 	struct DamageRange { int lo = 0, hi = 0; int quarters = 4; bool stab = false; std::string note; };
-	DamageRange damage(Gen g, const MoveData& m, const Fighter& att, const Fighter& def);
+	// spread: in quarters, what a move that hits more than one keeps of its damage; halfDefence: Explosion's, up to Gen IV
+	DamageRange damage(Gen g, const MoveData& m, const Fighter& att, const Fighter& def, int spread = 4, bool halfDefence = false);
+	// a move as it is used here and now: those whose power, type or damage follow from the battle (Gyro Ball, Hidden
+	// Power, Seismic Toss), worked out
+	struct MoveUse
+	{
+		MoveData move;
+		int powerLo = 0;				// the lowest power, when it is random (Magnitude); move.power the highest
+		int fixedLo = -1, fixedHi = -1;	// damage that no stat changes
+		bool halfDefence = false;
+		bool faints = false;			// the user with it (never the best one)
+		std::string note;
+	};
+	// slot: which of m's moves; friendship -1: not known
+	MoveUse moveUse(const RomData& rom, const Mon& m, int slot, int friendship, const Fighter& att, const Fighter& def);
+	DamageRange damage(Gen g, const MoveUse& u, const Fighter& att, const Fighter& def, int spread = 4);
 	// the Speed the game compares (stages, paralysis, Choice Scarf)
 	int effectiveSpeed(const Fighter& f);
 	// 1: a moves first, -1: b, 0: a tie (random)

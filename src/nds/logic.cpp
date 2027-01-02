@@ -1,8 +1,10 @@
 // banana-ui: the DS Pokémon companion's advice (logic.h).
 #include "nds/logic.h"
+#include "nds/rom.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <map>
 
 namespace banana::nds
@@ -47,11 +49,11 @@ namespace banana::nds
 	Fighter fighterOf(const Mon& m, const RomData& rom)
 	{
 		Fighter f;
-		f.species = m.species; f.ability = m.ability; f.item = m.item; f.level = m.level ? m.level : 1;
+		f.species = m.species; f.form = m.form; f.ability = m.ability; f.item = m.item; f.level = m.level ? m.level : 1;
 		f.hp = m.hp; f.maxHp = m.maxHp ? m.maxHp : 1;
 		for (int i = 0; i < 5; i++) f.stats[i] = m.stats[i];
 		f.status = m.status;
-		if (auto* s = sp(rom, m.species)) { f.types[0] = s->types[0]; f.types[1] = s->types[1] == s->types[0] ? NO_TYPE : s->types[1]; }
+		if (auto* s = sp(rom, speciesIndex(rom, m.species, m.form))) { f.types[0] = s->types[0]; f.types[1] = s->types[1] == s->types[0] ? NO_TYPE : s->types[1]; }
 		return f;
 	}
 	Fighter fighterOf(const Battler& b, const RomData& rom)
@@ -69,7 +71,7 @@ namespace banana::nds
 	// Gen V's multipliers in 4096ths, rounded half down
 	static int mod5(int v, int m4096) { return (int)(((int64_t)v * m4096 + 2047) >> 12); }
 
-	DamageRange damage(Gen g, const MoveData& mv, const Fighter& a, const Fighter& d)
+	DamageRange damage(Gen g, const MoveData& mv, const Fighter& a, const Fighter& d, int spread, bool halfDefence)
 	{
 		DamageRange r;
 		if (mv.cat == MoveCategory::STATUS || mv.power == 0) { r.note = "no damage"; r.quarters = 4; return r; }
@@ -119,11 +121,13 @@ namespace banana::nds
 		if (phys && a.item == I_THICK_CLUB && (a.species == 104 || a.species == 105)) atk *= 2;
 		if (dab == A_THICK_FAT && (t == FIRE || t == ICE)) atk /= 2;
 		atk = std::max(1, atk);
+		if (halfDefence) def /= 2;
 		def = std::max(1, def);
 		const int lv = 2 * a.level / 5 + 2;
 		int base = g != Gen::V ? (lv * power * atk / 50) / def : (lv * power * atk / def) / 50;
 		const bool burn = phys && (a.status & 0x10) && a.ability != A_GUTS;
 		if (g != Gen::V && burn) base /= 2;
+		base = base * spread / 4;
 		base += 2;
 		r.stab = t == a.types[0] || t == a.types[1];
 		const int stab4096 = r.stab ? (a.ability == A_ADAPTABILITY ? 8192 : 6144) : 4096;
@@ -156,6 +160,193 @@ namespace banana::nds
 		};
 		r.lo = roll(85);
 		r.hi = roll(100);
+		return r;
+	}
+
+	// ---- moves whose power the game works out ------------------------------------------------------------------------
+	enum class Rule : uint8_t { NONE, LEVEL, TWENTY, FORTY, PSYWAVE, HALF_HP, ENDEAVOR, OWN_HP, ONE_HIT, WEIGHT, HEAVIER, LOW_HP, FRIEND,
+		NO_FRIEND, SLOWER, FASTER, FOE_HP, FOE_STAGES, OWN_STAGES, LAST_PP, HIDDEN, MAGNITUDE, PRESENT, FULL_HP, STATUSED, FOE_HALF, FOE_POISON,
+		FOE_STATUS, FOE_PARALYSED, FOE_ASLEEP, NO_ITEM, EXPLODE };
+	// by the number in the original games; a hack may have given it to another move: there by the name (letters only)
+	static Rule ruleOf(const RomData& rom, uint16_t id)
+	{
+		struct Entry { uint16_t id; const char* name; Rule rule; };
+		static const Entry ALL[] = {
+			{ 12, "guillotine", Rule::ONE_HIT }, { 32, "horndrill", Rule::ONE_HIT }, { 90, "fissure", Rule::ONE_HIT },
+			{ 329, "sheercold", Rule::ONE_HIT }, { 49, "sonicboom", Rule::TWENTY }, { 82, "dragonrage", Rule::FORTY },
+			{ 69, "seismictoss", Rule::LEVEL }, { 101, "nightshade", Rule::LEVEL }, { 149, "psywave", Rule::PSYWAVE },
+			{ 162, "superfang", Rule::HALF_HP }, { 0, "naturesmadness", Rule::HALF_HP }, { 0, "naturesmad", Rule::HALF_HP },
+			{ 0, "ruination", Rule::HALF_HP }, { 283, "endeavor", Rule::ENDEAVOR }, { 515, "finalgambit", Rule::OWN_HP },
+			{ 67, "lowkick", Rule::WEIGHT }, { 447, "grassknot", Rule::WEIGHT }, { 484, "heavyslam", Rule::HEAVIER },
+			{ 535, "heatcrash", Rule::HEAVIER }, { 175, "flail", Rule::LOW_HP }, { 179, "reversal", Rule::LOW_HP },
+			{ 216, "return", Rule::FRIEND }, { 0, "pikapapow", Rule::FRIEND }, { 0, "veeveevolley", Rule::FRIEND },
+			{ 218, "frustration", Rule::NO_FRIEND }, { 360, "gyroball", Rule::SLOWER }, { 486, "electroball", Rule::FASTER },
+			{ 378, "wringout", Rule::FOE_HP }, { 462, "crushgrip", Rule::FOE_HP }, { 0, "hardpress", Rule::FOE_HP },
+			{ 386, "punishment", Rule::FOE_STAGES }, { 500, "storedpower", Rule::OWN_STAGES }, { 0, "powertrip", Rule::OWN_STAGES },
+			{ 376, "trumpcard", Rule::LAST_PP }, { 237, "hiddenpower", Rule::HIDDEN }, { 222, "magnitude", Rule::MAGNITUDE },
+			{ 217, "present", Rule::PRESENT }, { 284, "eruption", Rule::FULL_HP }, { 323, "waterspout", Rule::FULL_HP },
+			{ 263, "facade", Rule::STATUSED }, { 362, "brine", Rule::FOE_HALF }, { 474, "venoshock", Rule::FOE_POISON },
+			{ 506, "hex", Rule::FOE_STATUS }, { 265, "smellingsalts", Rule::FOE_PARALYSED }, { 358, "wakeupslap", Rule::FOE_ASLEEP },
+			{ 512, "acrobatics", Rule::NO_ITEM }, { 120, "selfdestruct", Rule::EXPLODE }, { 153, "explosion", Rule::EXPLODE },
+		};
+		if (rom.game.hack.empty())
+		{
+			for (auto& e : ALL) if (e.id == id) return id ? e.rule : Rule::NONE;
+			return Rule::NONE;
+		}
+		if (id >= rom.moves.size()) return Rule::NONE;
+		std::string name;
+		for (char c : rom.moves[id].name)
+			if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) name += (char)(c | 0x20);
+		for (auto& e : ALL) if (name == e.name) return e.rule;
+		return Rule::NONE;
+	}
+	// the damage code of the GBA games themselves, which Glazed has as it was (Gaia's was written anew)
+	static bool oldEngine(const RomData& rom)
+	{
+		return rom.game.gen == Gen::III && (!rom.game.modern || rom.game.hack.compare(0, 6, "glazed") == 0);
+	}
+	// in 0.1 kg (0: not known), with the two abilities of Gen V
+	static int weightOf(const RomData& rom, const Fighter& f)
+	{
+		enum { HEAVY_METAL = 134, LIGHT_METAL = 135 };
+		const Species* s = sp(rom, speciesIndex(rom, f.species, f.form));
+		const int w = s ? s->weight : 0;
+		return f.ability == HEAVY_METAL ? 2 * w : f.ability == LIGHT_METAL ? std::max(1, w / 2) * (w > 0) : w;
+	}
+
+	MoveUse moveUse(const RomData& rom, const Mon& m, int slot, int friendship, const Fighter& a, const Fighter& d)
+	{
+		const Gen g = rom.game.gen;
+		MoveUse u;
+		const uint16_t id = m.moves[slot];
+		if (!id || id >= rom.moves.size()) return u;
+		u.move = rom.moves[id];
+		const Rule rule = ruleOf(rom, id);
+		if (rule == Rule::NONE || u.move.cat == MoveCategory::STATUS) return u;
+		// (the power said too, where it isn't the one the move is known by)
+		auto power = [&](int p)
+		{
+			p = std::max(1, std::min(255, p));
+			u.move.power = (uint8_t)std::max(2, p);	// (1 is "not known" to damage())
+			u.note = "power " + std::to_string(p);
+		};
+		auto twice = [&](bool on) { if (on) power(2 * u.move.power); };
+		auto fixed = [&](int lo, int hi) { u.fixedLo = std::max(0, lo); u.fixedHi = std::max(0, hi); };
+		const int base = u.move.power;
+		int boosts = 0;
+		for (int i = 1; i < 8; i++) boosts += std::max<int>(0, (rule == Rule::OWN_STAGES ? a : d).stages[i]);
+		switch (rule)
+		{
+		case Rule::LEVEL: fixed(a.level, a.level); break;
+		case Rule::TWENTY: if (base <= 1) fixed(20, 20); break;	// (Glazed gave both an ordinary power)
+		case Rule::FORTY: if (base <= 1) fixed(40, 40); break;
+		case Rule::PSYWAVE: fixed(std::max(1, a.level / 2), a.level * 3 / 2); break;
+		case Rule::HALF_HP: fixed(std::max(1, d.hp / 2), std::max(1, d.hp / 2)); break;
+		case Rule::ENDEAVOR: if (d.hp > a.hp) fixed(d.hp - a.hp, d.hp - a.hp); else { fixed(0, 0); u.note = "fails: its HP is lower"; } break;
+		case Rule::OWN_HP: fixed(a.hp, a.hp); u.faints = true; u.note = "it faints too"; break;
+		case Rule::ONE_HIT:
+		{
+			const int STURDY = 5;
+			fixed(0, 0);
+			if (d.ability == STURDY && a.ability != A_MOLD_BREAKER) u.note = "its ability blocks it";
+			else if (d.level > a.level) u.note = "fails: its level is higher";
+			// (30 %, and one more for each level above; the newest hacks' Sheer Cold has its own)
+			else u.note = rom.game.modern ? std::string("KO if it hits") : "KO, " + std::to_string(std::min(100, 30 + a.level - d.level)) + "% to hit";
+			break;
+		}
+		case Rule::WEIGHT:
+		{
+			static const int STEP[5] = { 100, 250, 500, 1000, 2000 };
+			const int w = weightOf(rom, d);
+			if (!w) break;
+			int i = 0;
+			while (i < 5 && (g == Gen::IV ? w > STEP[i] : w >= STEP[i])) i++;	// (Gen IV's table has them the other way)
+			power(20 * (i + 1));
+			break;
+		}
+		case Rule::HEAVIER:
+		{
+			const int wa = weightOf(rom, a), wd = weightOf(rom, d);
+			if (!wa || !wd) break;
+			const int n = wa / wd;
+			power(n >= 5 ? 120 : n == 4 ? 100 : n == 3 ? 80 : n == 2 ? 60 : 40);
+			break;
+		}
+		case Rule::LOW_HP:
+		{
+			// (the HP bar's length: of 64 in Gen IV, of 48 before and after)
+			static const int IV[5] = { 1, 5, 12, 21, 42 }, REST[5] = { 1, 4, 9, 16, 32 }, POWER[6] = { 200, 150, 100, 80, 40, 20 };
+			const int bar = std::max(1, (g == Gen::IV ? 64 : 48) * a.hp / a.maxHp);
+			int i = 0;
+			while (i < 5 && bar > (g == Gen::IV ? IV : REST)[i]) i++;
+			power(POWER[i]);
+			break;
+		}
+		case Rule::FRIEND: if (friendship >= 0) power(friendship * 10 / 25); break;
+		case Rule::NO_FRIEND: if (friendship >= 0) power((255 - friendship) * 10 / 25); break;
+		case Rule::SLOWER: power(std::min(150, 1 + 25 * effectiveSpeed(d) / std::max(1, effectiveSpeed(a)))); break;
+		case Rule::FASTER:
+		{
+			const int n = effectiveSpeed(a) / std::max(1, effectiveSpeed(d));
+			power(n >= 4 ? 150 : n == 3 ? 120 : n == 2 ? 80 : n == 1 ? 60 : 40);
+			break;
+		}
+		case Rule::FOE_HP: power((g == Gen::IV) + (base > 1 ? base : rom.moves[id].name == "Hard Press" ? 100 : 120) * d.hp / d.maxHp); break;
+		case Rule::FOE_STAGES: power(std::min(200, 60 + 20 * boosts)); break;
+		case Rule::OWN_STAGES: power(20 + 20 * boosts); break;
+		case Rule::LAST_PP:
+		{
+			static const int POWER[5] = { 200, 80, 60, 50, 40 };		// (by the PP left once it is used)
+			power(POWER[std::max(0, std::min(4, m.pp[slot] - 1))]);
+			break;
+		}
+		case Rule::HIDDEN:
+			u.move.type = (Type)m.hiddenPowerType();
+			if (base <= 1) power(m.hiddenPowerPower());
+			// (the GBA games' own: the type says physical or special)
+			if (g == Gen::III && !rom.game.modern)
+				u.move.cat = u.move.type <= STEEL ? MoveCategory::PHYSICAL : MoveCategory::SPECIAL;
+			break;
+		case Rule::MAGNITUDE: u.powerLo = 10; u.move.power = 150; u.note = "power 10 to 150"; break;
+		case Rule::PRESENT: u.powerLo = 40; u.move.power = 120; u.note = "may heal it"; break;
+		case Rule::FULL_HP: power(std::max(1, base * a.hp / a.maxHp)); break;
+		case Rule::STATUSED: twice(a.status & (0x08 | 0x10 | 0x40 | 0x80)); break;
+		case Rule::FOE_HALF: twice(d.hp * 2 <= d.maxHp); break;
+		case Rule::FOE_POISON: twice(d.status & (0x08 | 0x80)); break;
+		case Rule::FOE_STATUS: twice(d.status & 0xFF); break;
+		case Rule::FOE_PARALYSED: twice(d.status & 0x40); break;
+		case Rule::FOE_ASLEEP: twice(d.status & 7); break;
+		case Rule::NO_ITEM: twice(!a.item); break;
+		case Rule::EXPLODE:
+			u.halfDefence = oldEngine(rom) || (g == Gen::IV && rom.game.hack.empty());
+			u.faints = true; u.note = "it faints too";
+			break;
+		default: break;
+		}
+		return u;
+	}
+
+	DamageRange damage(Gen g, const MoveUse& u, const Fighter& a, const Fighter& d, int spread)
+	{
+		if (u.fixedLo >= 0)
+		{
+			// (the types only say whether it hits at all)
+			MoveData any = u.move;
+			any.power = 50;
+			DamageRange r = damage(g, any, a, d);
+			if (r.quarters == 0) return r;
+			r.quarters = 4; r.stab = false; r.lo = u.fixedLo; r.hi = u.fixedHi; r.note = u.note;
+			return r;
+		}
+		DamageRange r = damage(g, u.move, a, d, spread, u.halfDefence);
+		if (u.powerLo && r.hi > 0)
+		{
+			MoveData low = u.move;
+			low.power = (uint8_t)u.powerLo;
+			r.lo = damage(g, low, a, d, spread).lo;
+		}
+		if (r.note.empty()) r.note = u.note;
 		return r;
 	}
 
@@ -841,48 +1032,122 @@ namespace banana::nds
 		return 1 + (ours.ability == PRESSURE ? (used + 1) / 2 : used);
 	}
 
-	static void battleAdvice(Gen g, const RomData& rom, const Live& l, Advice& a)
+	// each of a battler's moves against one foe
+	static void rateMoves(const RomData& rom, const Battler& oursB, const Battler& theirsB, int friendship,
+		const std::function<int(const MoveData&)>& spread, std::vector<MoveVerdict>& out)
 	{
-		const Battle& b = l.battle;
-		if (b.kind == BattleKind::NONE || !b.ours[0].present || !b.foes[0].present) return;
-		const Fighter me = fighterOf(b.ours[0], rom), foe = fighterOf(b.foes[0], rom);
+		const Fighter me = fighterOf(oursB, rom), foe = fighterOf(theirsB, rom);
 		// the foe's move to compare speed against: its first attack without priority (a wild one's are in the battle
 		// copy), else its first attack, else none. (Its first attack alone made a priority move the yardstick: Black 2's
 		// Krookodile, Speed 117, read "slower" than a Tranquill with Quick Attack.)
 		MoveData theirs;
 		bool found = false;
-		for (auto m : b.foes[0].mon.moves) if (auto* d = move(rom, m); damaging(d) && (int8_t)d->priority == 0) { theirs = *d; found = true; break; }
-		if (!found) for (auto m : b.foes[0].mon.moves) if (auto* d = move(rom, m); damaging(d)) { theirs = *d; break; }
+		for (auto m : theirsB.mon.moves) if (auto* d = move(rom, m); damaging(d) && (int8_t)d->priority == 0) { theirs = *d; found = true; break; }
+		if (!found) for (auto m : theirsB.mon.moves) if (auto* d = move(rom, m); damaging(d)) { theirs = *d; break; }
 		float bestAvg = -1;
 		size_t bestI = 0;
 		for (int k = 0; k < 4; k++)
 		{
-			const MoveData* d = move(rom, b.ours[0].mon.moves[k]);
-			if (!d) continue;
+			if (!move(rom, oursB.mon.moves[k])) continue;
 			MoveVerdict v;
-			v.move = b.ours[0].mon.moves[k];
-			const DamageRange r = damage(g, *d, me, foe);
+			v.move = oursB.mon.moves[k];
+			const MoveUse u = moveUse(rom, oursB.mon, k, friendship, me, foe);
+			const DamageRange r = damage(rom.game.gen, u, me, foe, spread(u.move));
+			v.type = u.move.type;
+			v.damages = u.move.cat != MoveCategory::STATUS && u.move.power > 0;
 			v.quarters = r.quarters;
 			const float hp = std::max<int>(1, foe.maxHp);
 			v.dmgLo = 100.0f * r.lo / hp; v.dmgHi = 100.0f * r.hi / hp;
-			v.movesFirst = movesFirst(*d, me, theirs, foe) > 0;
-			if (!r.note.empty()) v.note = r.note;
-			else if (r.lo >= foe.hp) v.note = "KO";
-			else if (r.hi >= foe.hp) v.note = "may KO";
-			else if (r.hi > 0) { const int hits = (foe.hp + r.hi - 1) / r.hi; v.note = std::to_string(hits) + "+ hits"; }
-			if (b.ours[0].mon.pp[k] == 0) v.note = "no PP left";
-			else if (r.hi > 0 && (r.lo + r.hi) / 2.0f > bestAvg) { bestAvg = (r.lo + r.hi) / 2.0f; bestI = a.moves.size(); }
-			a.moves.push_back(v);
+			v.movesFirst = movesFirst(u.move, me, theirs, foe) > 0;
+			if (v.damages) v.note = r.note;		// (the KO and the number of hits: the page's words)
+			if (oursB.mon.pp[k] == 0) v.note = "no PP left";
+			else if (!u.faints && r.hi > 0 && (r.lo + r.hi) / 2.0f > bestAvg) { bestAvg = (r.lo + r.hi) / 2.0f; bestI = out.size(); }
+			out.push_back(v);
 		}
-		if (bestAvg > 0) a.moves[bestI].best = true;
+		if (bestAvg > 0) out[bestI].best = true;
+	}
+
+	static void battleAdvice(Gen g, const RomData& rom, const Live& l, Advice& a)
+	{
+		const Battle& b = l.battle;
+		if (b.kind == BattleKind::NONE) return;
+		auto stands = [&](const Battler& x) { return x.present && x.mon.hp; };
+		const int ours = stands(b.ours[0]) + stands(b.ours[1]), foes = stands(b.foes[0]) + stands(b.foes[1]);
+		// what a move that hits more than one keeps: three quarters. The GBA games' own: half, and all of it when it hits
+		// its ally too; Gaia: all of it then as well (by its damage code)
+		const bool old = oldEngine(rom), gaia = rom.game.hack == "gaia";
+		auto spread = [&](const MoveData& m, int there, int here)
+		{
+			if (m.reach == Reach::ONE || there + (m.reach == Reach::ALL ? here - 1 : 0) < 2) return 4;
+			return m.reach == Reach::ALL && (old || gaia) ? 4 : old ? 2 : 3;
+		};
+		// (a GBA battler comes without its friendship: the party has it)
+		auto friendship = [&](const Mon& m) -> int
+		{
+			if (m.friendship) return m.friendship;
+			for (auto& p : l.party) if (p.pid == m.pid) return p.friendship;
+			return -1;
+		};
+		for (int i = 0; i < 2; i++)
+			for (int j = 0; j < 2; j++)
+				if (b.ours[i].present && b.foes[j].present)
+					rateMoves(rom, b.ours[i], b.foes[j], friendship(b.ours[i].mon),
+						[&](const MoveData& m) { return spread(m, foes, ours); }, a.moves[i][j]);
+		// whom to switch to: its best move on a foe, and the worst a foe's known moves do to it
+		float bestScore = 0;
+		size_t best = 0;
+		for (size_t n = 0; n < l.party.size(); n++)
+		{
+			const Mon& m = l.party[n];
+			// (by its personality alone: a Ditto that transformed has another species in the battle)
+			auto fights = [&](const Battler& x) { return x.present && x.mon.pid == m.pid; };
+			if (m.egg || !m.hp || !m.species || fights(b.ours[0]) || fights(b.ours[1])) continue;
+			const Fighter me = fighterOf(m, rom);
+			SwitchVerdict v;
+			v.party = (int)n;
+			v.faster = true;
+			for (int j = 0; j < 2; j++)
+			{
+				if (!stands(b.foes[j])) continue;
+				const Fighter foe = fighterOf(b.foes[j], rom);
+				v.faster = v.faster && effectiveSpeed(me) > effectiveSpeed(foe);
+				for (int k = 0; k < 4; k++)
+				{
+					if (!m.moves[k] || !m.pp[k]) continue;
+					const MoveUse u = moveUse(rom, m, k, m.friendship, me, foe);
+					const DamageRange r = damage(g, u, me, foe, spread(u.move, foes, std::max(1, ours)));
+					const float lo = 100.0f * r.lo / foe.maxHp, hi = 100.0f * r.hi / foe.maxHp;
+					v.unsure = v.unsure || (u.move.cat != MoveCategory::STATUS && r.quarters && r.hi <= 0);
+					if (u.faints || r.hi <= 0 || lo + hi <= v.dmgLo + v.dmgHi) continue;
+					v.foe = j; v.move = m.moves[k]; v.type = u.move.type; v.quarters = r.quarters; v.dmgLo = lo; v.dmgHi = hi;
+				}
+				const Mon& f = b.foes[j].mon;
+				v.theirsUnsure = v.theirsUnsure || !(f.moves[0] || f.moves[1] || f.moves[2] || f.moves[3]);
+				for (int k = 0; k < 4; k++)
+				{
+					if (!f.moves[k]) continue;
+					const MoveUse u = moveUse(rom, f, k, friendship(f), foe, me);
+					const DamageRange r = damage(g, u, foe, me, spread(u.move, std::max(1, ours), foes));
+					const float hi = 100.0f * r.hi / me.maxHp;
+					v.theirsUnsure = v.theirsUnsure || (u.move.cat != MoveCategory::STATUS && r.quarters && r.hi <= 0);
+					if (r.hi <= 0 || hi <= v.takesHi) continue;
+					v.theirMove = f.moves[k]; v.takesLo = 100.0f * r.lo / me.maxHp; v.takesHi = hi; v.mayFall = r.hi >= m.hp;
+				}
+			}
+			if (!foes) continue;
+			const float score = std::min(100.0f, (v.dmgLo + v.dmgHi) / 2) - std::min(100.0f, v.takesHi * me.maxHp / m.hp);
+			if (a.switches.empty() || score > bestScore) { bestScore = score; best = a.switches.size(); }
+			a.switches.push_back(v);
+		}
+		if (!a.switches.empty()) a.switches[best].best = true;
+		if (!b.ours[0].present && !b.ours[1].present) return;
 		if (b.kind != BattleKind::WILD && b.kind != BattleKind::DOUBLE_WILD) return;
 		// catching: each ball in the bag
 		auto bi = l.bag.find(POCKET_BALLS);
 		if (bi == l.bag.end()) return;
 		// (of two, the one still standing: no ball can be thrown while both are)
-		auto stands = [&](int i) { return b.foes[i].present && b.foes[i].mon.hp; };
-		const bool two = b.kind == BattleKind::DOUBLE_WILD && stands(0) && stands(1);
-		if (b.kind == BattleKind::DOUBLE_WILD && !stands(0) && stands(1)) a.catchFoe = 1;
+		const bool two = b.kind == BattleKind::DOUBLE_WILD && foes == 2;
+		if (b.kind == BattleKind::DOUBLE_WILD && !stands(b.foes[0]) && stands(b.foes[1])) a.catchFoe = 1;
 		const Mon& wild = b.foes[a.catchFoe].mon;
 		CatchContext c;
 		bool darkMaybe;

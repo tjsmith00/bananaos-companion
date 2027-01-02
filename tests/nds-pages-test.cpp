@@ -159,13 +159,28 @@ static void renderAll(int width, const std::string& look, bool light, bool all, 
 	page(Page::PARTY, "b2-party");
 	page(Page::TEAM, "b2-team");
 	// a double battle (two foes, compact cards)
-	pg.setData(with(pt, [](Live& l)
+	const PageData plain = with(pt, [](Live& l)
 	{
 		Battle& b = l.battle;
 		b.kind = BattleKind::DOUBLE_TRAINER;
 		b.ours[1].mon = l.party[1]; b.ours[1].types[0] = NORMAL; b.ours[1].types[1] = FLYING; b.ours[1].present = true;
 		b.foes[1].mon = b.foeParty[0]; b.foes[1].mon.hp = 30; b.foes[1].types[0] = b.foes[1].types[1] = GRASS; b.foes[1].present = true;
-	}));
+	});
+	PageData dd = plain;
+	{
+		auto ad = std::make_shared<Advice>(*plain.advice);
+		using namespace ndsfx;
+		auto& m = ad->moves;
+		m[0][1] = { verdict(FLAME_WHEEL, 8, 104, 123, true, true, ""), verdict(MACH_PUNCH, 4, 21, 25, false, true, ""),
+			verdict(FURY_SWIPES, 4, 7, 9, false, true, ""), verdict(TAUNT, 4, 0, 0, false, true, "") };
+		m[0][0][2].dmgHi = 0; m[0][0][2].note = "no effect";
+		m[1][0] = { verdict(WING_ATTACK, 8, 40, 48, true, false, ""), verdict(QUICK_ATTACK, 4, 12, 15, false, true, ""),
+			verdict(TACKLE, 4, 15, 18, false, false, ""), verdict(LEER, 4, 0, 0, false, false, "") };
+		m[1][1] = m[1][0];
+		for (auto& a2 : m) for (auto& f : a2) for (auto& v : f) v.damages = v.move != TAUNT && v.move != LEER;
+		dd.advice = ad;
+	}
+	pg.setData(dd);
 	const Picture two = page(Page::BATTLE, "pt-battle-double");
 	a.tap(470, 150);	// (the second foe's)
 	const Picture second = shot("pt-battle-double-matchups");
@@ -175,6 +190,67 @@ static void renderAll(int width, const std::string& look, bool light, bool all, 
 	CHECK(first != two && first != second, "the first foe's matchups aren't its own");
 	a.tap(300, 220);	// (the matchups themselves)
 	CHECK(shot("pt-battle-double-again") == two, "a tap on the first foe's matchups didn't bring the moves back");
+	{	// one of ours fallen (the DS games keep it there, at 0 HP): the other's moves
+		auto l = std::make_shared<Live>(*dd.live);
+		l->battle.ours[0].mon.hp = 0;
+		PageData w = dd;
+		w.live = l;
+		pg.setData(w);
+		const Picture one = shot("pt-battle-double-fallen");
+		a.tap(160, 90);
+		CHECK(shot("pt-battle-double-fallen-tap") == one, "the fallen one's moves came up");
+		pg.show(Page::PARTY); pg.show(Page::BATTLE);
+		pg.setData(dd);
+		CHECK(shot("pt-battle-double-risen") == two, "its moves aren't back");
+	}
+	// two wild ones (smaller cards, over the catch panel)
+	{
+		auto l = std::make_shared<Live>(*dd.live);
+		l->battle.kind = BattleKind::DOUBLE_WILD;
+		PageData w = dd;
+		w.live = l;
+		pg.setData(w); shot("pt-battle-double-wild");
+		pg.setData(dd);
+	}
+	// our second: its moves, then whom to switch to
+	a.tap(160, 150);
+	const Picture mate = shot("pt-battle-double-mate");
+	CHECK(mate != two, "a tap on our second changed nothing");
+	a.tap(160, 90);
+	CHECK(shot("pt-battle-double-first") == two, "a tap on our first didn't bring its moves back");
+	// whom to switch to
+	{
+		PageData sw = pt.data();
+		auto ad = std::make_shared<Advice>(*sw.advice);
+		using namespace ndsfx;
+		auto one = [](int party, uint16_t mv, Type t, int q, float lo, float hi, uint16_t theirs, float tl, float th, bool fall, bool fast, bool best)
+		{
+			SwitchVerdict v;
+			v.party = party; v.move = mv; v.type = t; v.quarters = q; v.dmgLo = lo; v.dmgHi = hi; v.theirMove = theirs;
+			v.takesLo = tl; v.takesHi = th; v.mayFall = fall; v.faster = fast; v.best = best;
+			return v;
+		};
+		ad->switches = { one(1, WING_ATTACK, FLYING, 8, 62, 74, MAGICAL_LEAF, 22, 26, false, false, true),
+			one(2, HEADBUTT, NORMAL, 4, 31, 37, GRASS_KNOT, 96, 114, true, false, false), one(3, SPARK, ELECTRIC, 2, 14, 17, MAGICAL_LEAF, 54, 64, false, false, false),
+			one(5, 0, NO_TYPE, 4, 0, 0, 0, 0, 0, false, true, false) };
+		sw.advice = ad;
+		pg.setData(sw);
+		const Picture own = page(Page::BATTLE, "pt-battle-own");
+		a.tap(160, 110);
+		const Picture list = shot("pt-battle-switch");
+		CHECK(list != own, "a tap on our card changed nothing");
+		a.tap(300, 250);
+		CHECK(shot("pt-battle-switch-back") == own, "a tap on the list didn't bring the moves back");
+		a.tap(160, 110);
+		auto l = std::make_shared<Live>(*sw.live);
+		l->battle.ours[0].mon = l->party[1];
+		sw.live = l;
+		pg.setData(sw);
+		shot("pt-battle-switched");
+		a.tap(160, 110);
+		CHECK(shot("pt-battle-switch-again") != own, "no list for the one switched in");
+		a.tap(160, 110);
+	}
 	// the states before the pages: reading the game, waiting for a save, no data
 	PageData d;
 	d.reading = true; d.readProgress = 0.42f; d.readWhat = "Sprites: 212 of 493";

@@ -1242,10 +1242,12 @@ namespace banana::nds
 		void message(const std::string& title, const std::string& body, float progress = -1, const std::string& what = "");
 		void battle();
 		void allBalls(float y);
+		void switches(float y);
 		void battlerCard(const Battler& b, bool foe, float x, float y, float w, float h, bool compact, const std::string& speed,
-			const std::string& hint = "");
+			const std::string& hint = "", bool pale = false);
 		void moveCard(const Mon& m, int i, const MoveVerdict* v, const Battler& foe, float x, float y, float w, float h, bool compact,
 			const std::string& firstNote);
+		void moveCardTwo(const Mon& m, int i, const MoveVerdict* const v[2], float x, float y, float w, float h);
 		void party();
 		void team();
 		void here();
@@ -1432,11 +1434,12 @@ namespace banana::nds
 
 	// ---- Battle --------------------------------------------------------------------------------------------------------
 	// speed: who moves first ("faster" / "slower", "" not known), under the lead's ability
+	// pale: one of our two whose moves aren't the ones shown
 	void Pages::Impl::battlerCard(const Battler& b, bool foe, float x, float y, float w, float h, bool compact, const std::string& speed,
-		const std::string& hint)
+		const std::string& hint, bool pale)
 	{
 		const Mon& m = b.mon;
-		box(foe ? "bubble" : "hero", x, y, w, h);
+		box(foe || pale ? "bubble" : "hero", x, y, w, h);
 		float st = compact ? h - 16 : h - 20;
 		stage(m.species, m.female, m.form, m.shiny() ? 1 : 0, x + 10, y + 10, st, st, true);
 		float tx = x + 10 + st + 12, tw = x + w - 12 - tx;
@@ -1451,7 +1454,9 @@ namespace banana::nds
 		float ex = typeChips(ts, tx, cy);
 		// (what a tap on the card does, at the right of the types)
 		// (not over them: two long types in the bigger font sizes leave it no room)
-		const bool hinted = !hint.empty() && !compact && ex + measure(hint, false, 11, true) <= x + w - 12;
+		// (nor in place of a stat that went up or down: that says more)
+		const bool staged = std::any_of(b.stages + 1, b.stages + 8, [](int8_t v) { return v != 0; });
+		const bool hinted = !hint.empty() && !compact && !staged && ex + measure(hint, false, 11, true) <= x + w - 12;
 		const float hintW = hinted ? textR(hint, false, 11, x + w - 12, cy + 3, p.accent, true) + 8 : 0;
 		std::string sn = statusName(m.status);
 		if (m.hp == 0) sn = "FNT";
@@ -1476,8 +1481,10 @@ namespace banana::nds
 		if (compact)
 		{
 			// (a double battle's half-height card: the HP bar beside the types)
-			float bx = ex + 4;
-			if (bx < x + w - 40) hpBar(m.hp, m.maxHp, bx, cy + 6, x + w - 12 - bx, 7);
+			float bx = ex + 4, right = x + w - 12;
+			if (!hint.empty() && bx + 50 + measure(hint, false, 11, true) < right)
+				right -= textR(hint, false, 11, right, cy + 3, p.accent, true) + 8;
+			if (bx < right - 28) hpBar(m.hp, m.maxHp, bx, cy + 6, right - bx, 7);
 			return;
 		}
 		float by = y + h - 38;
@@ -1514,15 +1521,16 @@ namespace banana::nds
 		float pw = textR(pp, true, 13, x + w - 14, y + 11, out ? bad() : p.ink, true);
 		const float ppw = textR(tr("PP"), false, 11, x + w - 14 - pw - 4, y + 13, p.muted);
 		int q = v ? v->quarters : 4;
-		bool status = md->cat == MoveCategory::STATUS || md->power == 0;
+		bool status = v && v->damages ? false : md->cat == MoveCategory::STATUS || md->power == 0;
+		const Type type = v && v->type != NO_TYPE ? v->type : md->type;	// (Hidden Power's own)
 		uint32_t mc = q == 0 ? 0x55525a : q > 4 ? 0x3c9c4c : q < 4 ? 0xc89a20 : (light ? 0xd8d0c0 : 0x4a4650);
 		if (compact)
 		{
-			float tw = typeChip(md->type, 0, 0, true);
+			float tw = typeChip(type, 0, 0, true);
 			// (the bigger font sizes: all there is, up to the numbers)
 			const float room = grow > 0 ? w - 46 - pw - ppw - tw : w - 110 - pw - tw;
 			float nameW = text(md->name, true, 16, x + 14, y + 9, out ? p.muted : p.ink, true, room);
-			typeChip(md->type, x + 14 + nameW + 8, y + 9);
+			typeChip(type, x + 14 + nameW + 8, y + 9);
 		}
 		else text(md->name, true, 16, x + 14, y + 9, out ? p.muted : p.ink, true, w - 90 - pw);
 		float by;	// the damage bar's top
@@ -1531,7 +1539,7 @@ namespace banana::nds
 		if (!compact)
 		{
 			float cy = y + 32 - up;
-			float cx = x + 14 + typeChip(md->type, x + 14, cy) + 8;
+			float cx = x + 14 + typeChip(type, x + 14, cy) + 8;
 			Color vc = status ? p.muted : q == 0 ? p.line : q > 4 ? good() : q < 4 ? warn() : p.ink;
 			std::string vt = status ? (v && !v->note.empty() ? v->note : tr("Status move")) : tr(verdict(q));
 			if (!status)
@@ -1567,6 +1575,8 @@ namespace banana::nds
 		fill(x + 14, by, at(v->dmgLo) - (x + 14), 8, solid);
 		fill(at(v->dmgLo), by, at(v->dmgHi) - at(v->dmgLo), 8, soft);
 		fill(at(cur) - 1, by - 3, 2, 14, Color::hex(BAD));
+		// (nothing to count, but something to say: a one-hit KO's chance, a power that isn't known)
+		if (v->dmgHi <= 0 && !v->note.empty()) { text(v->note, false, 12, x + 14, by + 11, p.muted, true, w - 28); return; }
 		char d[64];
 		snprintf(d, sizeof d, "%d-%d%%", (int)std::lround(v->dmgLo), (int)std::lround(v->dmgHi));
 		std::string what;
@@ -1586,12 +1596,112 @@ namespace banana::nds
 		if (!right.empty()) text(right, false, 12, x + 14 + dw + ww + 18, ty, p.muted, !v->note.empty(), x + w - 14 - (x + 14 + dw + ww + 18));
 	}
 
+	// a move against both foes of a double battle: a line for each
+	void Pages::Impl::moveCardTwo(const Mon& m, int i, const MoveVerdict* const v[2], float x, float y, float w, float h)
+	{
+		const uint16_t mv = m.moves[i];
+		const MoveData* md = move(mv);
+		box((v[0] && v[0]->best) || (v[1] && v[1]->best) ? "best" : "bubble", x, y, w, h);
+		if (!md) { text("-", true, 16, x + 14, y + 10, p.muted, true); return; }
+		const bool out = m.pp[i] == 0;
+		const std::string pp = std::to_string(m.pp[i]) + "/" + std::to_string(md->pp + md->pp * m.ppUps[i] / 5);
+		const float pw = textR(pp, true, 13, x + w - 14, y + 9, out ? bad() : p.ink, true);
+		const Type type = v[0] && v[0]->type != NO_TYPE ? v[0]->type : md->type;
+		const float tw = typeChip(type, 0, 0, true);
+		const float nameW = text(md->name, true, 15, x + 14, y + 8, out ? p.muted : p.ink, true, w - 44 - pw - tw);
+		typeChip(type, x + 14 + nameW + 8, y + 7);
+		if (!(v[0] && v[0]->damages) && !(v[1] && v[1]->damages)) { text(tr("Status move"), false, 12, x + 14, y + h / 2 + 2, p.muted); return; }
+		const float first = h > 70 ? 31 : 27, step = h > 70 ? 21 : 16;
+		for (int j = 0; j < 2; j++)
+		{
+			const Mon& f = dt.live->battle.foes[j].mon;
+			const float ry = y + first + j * step;
+			text(speciesName(f.species), false, 12, x + 14, ry, v[j] && v[j]->best ? p.accent : p.muted, true, 76);
+			if (!v[j]) continue;
+			const MoveVerdict& d = *v[j];
+			const float right = x + w - 14;
+			if (d.dmgHi <= 0)
+			{
+				text(d.note.empty() ? tr("No effect") : d.note, false, 12, x + 96, ry, p.muted, true, right - x - 96);
+				continue;
+			}
+			const float cur = 100.0f * f.hp / std::max<int>(1, f.maxHp);
+			char pct[40]; snprintf(pct, sizeof pct, "%d-%d%%", (int)std::lround(d.dmgLo), (int)std::lround(d.dmgHi));
+			textR(times(d.quarters), true, 12, right, ry, d.quarters > 4 ? good() : d.quarters < 4 ? warn() : p.muted, true);
+			const float ptw = textR(pct, true, 12, right - 36, ry, d.dmgLo >= cur ? good() : p.ink, true);
+			const float bx = x + 96, bw = right - 36 - std::max(62.0f, ptw) - 8 - bx;
+			if (bw < 24) continue;
+			// (the whole bar is its whole HP, the red line where it is now)
+			const float top = std::max(100.0f, std::min(150.0f, d.dmgHi));
+			auto at = [&](float q) { return bw * std::min(q, top) / top; };
+			const Color solid = d.best ? p.accent : d.quarters > 4 ? Color::hex(GOOD) : d.quarters < 4 ? Color::hex(HP_YELLOW) : p.ink;
+			fill(bx, ry + 4, bw, 7, barTrack());
+			fill(bx, ry + 4, at(d.dmgHi), 7, rnds::mix(solid, 0.45f, light ? p.screenBand : p.bubbleBody));
+			fill(bx, ry + 4, at(d.dmgLo), 7, solid);
+			fill(bx + at(cur) - 1, ry + 2, 2, 11, Color::hex(BAD));
+		}
+	}
+
+	// whom to switch to, from y down: each of the party's others with its best move and the worst it has to take
+	void Pages::Impl::switches(float y)
+	{
+		const Battle& b = dt.live->battle;
+		const float bottom = 416;
+		const auto back = [this] { o.switchFor = 0; };
+		const size_t n = dt.advice ? dt.advice->switches.size() : 0;
+		if (!n)
+		{
+			box("bubble", 12, y, 616, 60);
+			text(tr("Nobody else can fight"), true, 14, 26, y + 20, p.ink);
+			hit(12, y, 616, 60, back);
+			return;
+		}
+		const float step = std::min(56.0f, (bottom - y + 4) / std::max<size_t>(4, n)), h = step - 4;
+		for (size_t i = 0; i < n; i++, y += step)
+		{
+			const SwitchVerdict& v = dt.advice->switches[i];
+			if (v.party < 0 || (size_t)v.party >= dt.live->party.size()) continue;
+			const Mon& m = dt.live->party[v.party];
+			const float l1 = y + h / 2 - 17, l2 = y + h / 2 + 2;
+			box(v.best ? "best" : "bubble", 12, y, 616, h);
+			mon(m.species, m.female, m.form, m.shiny() ? 1 : 0, 20, y + h / 2 - 18, 40, 36, false);
+			const float lw = textR(std::to_string(m.level), true, 12, 192, l1, p.muted, true);
+			text(monLabel(m), true, 14, 68, l1 - 1, p.ink, true, 192 - lw - 6 - 68);
+			hpBar(m.hp, m.maxHp, 68, l2 + 5, 124, 7);
+			// what it does
+			if (v.move)
+			{
+				char pct[40]; snprintf(pct, sizeof pct, "%d-%d%%", (int)std::lround(v.dmgLo), (int)std::lround(v.dmgHi));
+				const float cw = typeChip(v.type, 0, 0, true);
+				const float nw = text(moveName(v.move), true, 14, 206, l1 - 1, p.ink, true, 400 - 206 - cw - 8);
+				typeChip(v.type, 206 + nw + 8, l1 - 2);
+				float x = 206 + text(pct, true, 12, 206, l2 + 2, p.ink, true) + 8;
+				x += text(times(v.quarters), true, 12, x, l2 + 2, v.quarters > 4 ? good() : v.quarters < 4 ? warn() : p.muted, true) + 8;
+				if (b.foes[0].present && b.foes[1].present)
+					text(speciesName(b.foes[v.foe].mon.species), false, 12, x, l2 + 2, p.muted, true, 404 - x);
+			}
+			else text(tr(v.unsure ? "Its damage isn't known" : "No move hurts it"), false, 12, 206, l1 + 8, p.muted, false, 194);
+			// what it takes
+			if (v.theirMove)
+			{
+				char pct[40]; snprintf(pct, sizeof pct, "%d-%d%%", (int)std::lround(v.takesLo), (int)std::lround(v.takesHi));
+				const float tw = text(tr("Takes"), false, 12, 414, l1, p.muted);
+				text(pct, true, 12, 414 + tw + 5, l1, v.mayFall ? bad() : v.takesHi >= 50 ? warn() : good(), true);
+				text(moveName(v.theirMove), false, 12, 414, l2 + 2, p.muted, true, 130);
+			}
+			else if (v.theirsUnsure) text(tr("Damage not known"), false, 12, 414, l1 + 8, p.muted, false, 130);
+			else text(tr("Takes no damage"), false, 12, 414, l1 + 8, good(), false, 130);
+			textR(tr(v.faster ? "faster" : "slower"), false, 12, 614, l2 + 2, v.faster ? good() : warn());
+			hit(12, y, 616, h, back);
+		}
+	}
+
 	void Pages::Impl::battle()
 	{
 		const Battle& b = dt.live->battle;
 		if (b.kind == BattleKind::NONE)
 		{
-			o.allBalls = false;
+			o.allBalls = false; o.mover = 0; o.switchFor = 0;
 			header(tr("Battle"), tr("No battle right now"));
 			box("bubble", 12, 60, 616, 140);
 			text(tr("This page fills in when a battle starts"), true, 16, 32, 80, p.ink);
@@ -1621,10 +1731,17 @@ namespace banana::nds
 		if (b.turn) sub += (sub.empty() ? "" : ", ") + tr("turn") + " " + std::to_string(b.turn);
 		header(title, sub, true, true);
 		// who moves first: what most of the lead's moves say (a priority move that differs says so itself)
-		const Mon& lead = b.ours[0].mon;
+		auto stands = [](const Battler& x) { return x.present && x.mon.hp; };
+		// (of our two the one picked, or the one still there; the same for the foe the page's words are about)
+		if (!dbl) o.mover = 0;
+		else if (!stands(b.ours[o.mover]) && stands(b.ours[!o.mover])) o.mover = !o.mover;
+		const int us = o.mover, them = dbl && !stands(b.foes[0]) && stands(b.foes[1]);
+		const bool both = dbl && stands(b.foes[0]) && stands(b.foes[1]);
+		const Mon& lead = b.ours[us].mon;
+		if (o.switchFor && o.switchFor != lead.pid) o.switchFor = 0;	// (it has switched: the new one's moves)
 		int firsts = 0, rated = 0;
 		if (dt.advice)
-			for (auto& mv : dt.advice->moves) { rated++; firsts += mv.movesFirst; }
+			for (auto& mv : dt.advice->moves[us][them]) { rated++; firsts += mv.movesFirst; }
 		bool mostlyFirst = rated && firsts * 2 > rated;
 		std::string speed = rated ? tr(mostlyFirst ? "faster" : "slower") : "";
 		float y = 58;
@@ -1632,10 +1749,24 @@ namespace banana::nds
 		// a tap on a foe's card shows its type matchups where the moves are, till it (or the panel) is tapped again
 		int mf = o.matchFoe;
 		if (mf >= 0 && (mf > (dbl ? 1 : 0) || !b.foes[mf].present)) mf = o.matchFoe = -1;	// (that foe gone: the moves again)
-		auto toggle = [this](int i) { return [this, i] { o.matchFoe = o.matchFoe == i ? -1 : i; }; };
+		auto toggle = [this](int i) { return [this, i] { o.matchFoe = o.matchFoe == i ? -1 : i; o.switchFor = 0; }; };
+		// a tap on ours: its moves, and once they show whom to switch to
+		auto pick = [this, &b](int i)
+		{
+			const uint32_t pid = b.ours[i].mon.pid;
+			return [this, i, pid]
+			{
+				const bool shown = o.mover == i && o.matchFoe < 0 && !o.allBalls;
+				o.switchFor = shown && !o.switchFor ? pid : 0;
+				o.mover = i; o.matchFoe = -1; o.allBalls = false;
+			};
+		};
+		const bool moves = mf < 0 && !o.allBalls && !o.switchFor;	// (they are what shows)
+		const std::string offer = tr(moves ? "Switch" : "Moves");
 		if (!dbl)
 		{
-			battlerCard(b.ours[0], false, 12, y, 304, ch, false, speed);
+			battlerCard(b.ours[0], false, 12, y, 304, ch, false, speed, offer);
+			hit(12, y, 304, ch, pick(0));
 			battlerCard(b.foes[0], true, 324, y, 304, ch, false, "", tr(mf == 0 ? "Moves" : "Matchups"));
 			hit(324, y, 304, ch, toggle(0));
 			y += ch + 8;
@@ -1644,13 +1775,18 @@ namespace banana::nds
 		{
 			for (int i = 0; i < 2; i++)
 			{
-				if (b.ours[i].present) battlerCard(b.ours[i], false, 12, y + i * 58, 304, 54, true, "");
+				if (b.ours[i].present)
+				{
+					battlerCard(b.ours[i], false, 12, y + i * 58, 304, 54, true, "", i == us ? offer : tr("Moves"), i != us);
+					hit(12, y + i * 58, 304, 54, pick(i));
+				}
 				if (b.foes[i].present) { battlerCard(b.foes[i], true, 324, y + i * 58, 304, 54, true, ""); hit(324, y + i * 58, 304, 54, toggle(i)); }
 			}
 			y += 120;
 		}
 		if (!wild) o.allBalls = false;
 		if (o.allBalls && mf < 0 && dt.advice && !dt.advice->catching.empty()) { allBalls(y); return; }
+		if (o.switchFor && mf < 0) { switches(y); return; }
 		float mh = wild ? 62 : 78;
 		if (mf >= 0)
 		{
@@ -1663,14 +1799,25 @@ namespace banana::nds
 			matchups(f.types[0], f.types[1], 26, y + 34, 588, y + ph - 8);
 			hit(12, y, 616, ph, toggle(mf));
 		}
-		// the lead's four moves against the first foe
+		// its four moves against the foe, or both
 		for (int i = 0; mf < 0 && i < 4; i++)
 		{
-			const MoveVerdict* v = nullptr;
-			if (dt.advice)
-				for (auto& mv : dt.advice->moves) if (mv.move == lead.moves[i] && lead.moves[i]) v = &mv;
+			auto of = [&](int foe) -> const MoveVerdict*
+			{
+				if (dt.advice && lead.moves[i])
+					for (auto& mv : dt.advice->moves[us][foe]) if (mv.move == lead.moves[i]) return &mv;
+				return nullptr;
+			};
+			const float mx = 12 + (i % 2) * 312, my = y + (i / 2) * (mh + 8);
+			if (both)
+			{
+				const MoveVerdict* const two[2] = { of(0), of(1) };
+				moveCardTwo(lead, i, two, mx, my, 304, mh);
+				continue;
+			}
+			const MoveVerdict* v = of(them);
 			std::string fn = v && v->movesFirst != mostlyFirst ? tr(v->movesFirst ? "moves first" : "moves second") : "";
-			moveCard(lead, i, v, b.foes[0], 12 + (i % 2) * 312, y + (i / 2) * (mh + 8), 304, mh, wild, fn);
+			moveCard(lead, i, v, b.foes[them], mx, my, 304, mh, wild, fn);
 		}
 		y += 2 * (mh + 8);
 		float bottom = 416;
@@ -1750,7 +1897,7 @@ namespace banana::nds
 		{
 			// what the foe knows (the trainer's team in the ROM), and its team: the fainted ones as silhouettes
 			box("bubble", 12, y, 616, bottom - y);
-			const Mon& f = b.foes[0].mon;
+			const Mon& f = b.foes[them].mon;
 			std::vector<std::string> known;
 			if (tr0)
 				for (auto& tm : tr0->team)
@@ -3045,7 +3192,7 @@ namespace banana::nds
 	{
 		if (pg >= Page::COUNT) return;
 		if (pg != cur) { d->stopFling(); d->onDetail = false; }
-		if (pg == Page::BATTLE && pg != cur) { matchFoe = -1; allBalls = false; }	// (a battle's page opens on the moves, not the last one's matchups)
+		if (pg == Page::BATTLE && pg != cur) { matchFoe = -1; allBalls = false; mover = 0; switchFor = 0; }	// (a battle's page opens on the moves, not the last one's matchups)
 		cur = pg;
 		d->markSeen(pg);
 	}
