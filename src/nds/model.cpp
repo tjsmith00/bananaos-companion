@@ -170,6 +170,45 @@ namespace banana::nds
 		return b * 40 / 63 + 30;
 	}
 
+	bool RomData::setRegional(const char* name, const std::vector<uint16_t>& of, int first, int last)
+	{
+		if (last < first) return false;
+		std::vector<uint16_t> order((size_t)(last - first) + 1, 0);
+		for (size_t s = 1; s < of.size() && s <= (size_t)game.dexSize; s++)
+		{
+			if (of[s] < first || of[s] > last) continue;
+			uint16_t& at = order[(size_t)(of[s] - first)];
+			if (at) return false;
+			at = (uint16_t)s;
+		}
+		if (std::find(order.begin(), order.end(), 0) != order.end()) return false;
+		regional = std::move(order);
+		regionalFirst = (uint8_t)first;
+		region = name;
+		return true;
+	}
+
+	std::vector<uint16_t> wildZones(const RomData& rom, const std::string& place, int map, float x, float y)
+	{
+		std::vector<std::string> names;
+		if (!place.empty()) names.push_back(place);
+		for (auto& z : rom.zones)
+		{
+			const MapSpot& s = z.second.spot;
+			if (s.map == map && map >= 0 && x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h && !z.second.name.empty() && !z.second.encounters.empty() &&
+				std::find(names.begin(), names.end(), z.second.name) == names.end()) names.push_back(z.second.name);
+		}
+		std::vector<uint16_t> v;
+		for (auto& n : names)
+		{
+			const size_t first = v.size();
+			for (auto& z : rom.zones)
+				if (z.second.name == n && !z.second.encounters.empty() &&
+					std::none_of(v.begin() + first, v.end(), [&](uint16_t o) { return rom.zones.at(o).encounters == z.second.encounters; })) v.push_back(z.first);
+		}
+		return v;
+	}
+
 	bool sameArea(const RomData* rom, uint16_t a, uint16_t b)
 	{
 		if (a == b) return true;

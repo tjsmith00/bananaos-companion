@@ -30,6 +30,9 @@ The app's own tile, on the Apps shelf, lists the games on your card that it know
 
 - **Pokémon games**, **Other games** and **Challenge mode:** on or off.
 - **Font size:** Normal, Large or Extra large, on every page. Text with no room for it stays smaller.
+- **Map (Pokémon):** tap a place to see its wild Pokémon, and those of the caves there where the game's map tells.
+- **Dex (Pokémon):** in the region's own order or the national one; each game remembers which. ROM hacks only have the
+  national one.
 - **Left stick:** off at first. When on, left and right change the page, and up and down scroll it. In the Party and Dex
   lists, up and down pick, right goes into the details and left comes back. The game gets the stick too, so it also moves
   there in games that use it.

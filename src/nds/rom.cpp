@@ -320,6 +320,29 @@ namespace banana::nds
 				return true;
 			}
 
+			// the region's own Pokédex. Sinnoh's: the species in order, after a 0th that is none of it. Johto's: each
+			// species' number, 0 for none. Unova's: the same, 999 for none (Victini is its 0), the last of the personal
+			// data's tables. A game without one where it should be just shows the national one
+			void regionalDex()
+			{
+				Bytes buf; Narc n;
+				const bool sinnoh = gen() == Gen::IV && !isHgss(id());
+				if (!rom.file(sinnoh ? "poketool/shinzukan.narc" : gen() == Gen::V ? f.personal : "a/1/3/8", buf) || !n.parse(buf) || !n.size()) return;
+				const Span p = n[gen() == Gen::V ? n.size() - 1 : 0];
+				std::vector<uint16_t> of((size_t)out.game.dexSize + 1, 0xffff);
+				int last = 0;
+				for (size_t i = 1; 2 * i + 2 <= p.n; i++)
+				{
+					const uint16_t v = p.u16((uint32_t)(2 * i));
+					const size_t species = sinnoh ? v : i, number = sinnoh ? i : v;
+					if (species >= of.size() || number == 999) continue;
+					of[species] = (uint16_t)number;
+					last = std::max(last, (int)number);
+				}
+				if (last < 100 || last > out.game.dexSize) return;	// (no region has so few)
+				out.setRegional(sinnoh ? "Sinnoh" : gen() == Gen::V ? "Unova" : "Johto", of, gen() == Gen::V ? 0 : 1, last);
+			}
+
 			// personal data: 44 bytes (Gen IV), 60 (Black/White), 76 (Black 2/White 2): RESEARCH.md §6.4
 			bool personal()
 			{
@@ -1364,6 +1387,9 @@ namespace banana::nds
 			w.u32((uint32_t)r.items.size());
 			for (auto& i : r.items) { w.str(i.name); w.str(i.description); w.u8(i.pocket); w.u16(i.price); }
 			w.strs(r.locationNames);
+			w.str(r.region); w.u8(r.regionalFirst);
+			w.u32((uint32_t)r.regional.size());
+			for (uint16_t s : r.regional) w.u16(s);
 			w.u32((uint32_t)r.zones.size());
 			for (auto& z : r.zones)
 			{
@@ -1425,6 +1451,9 @@ namespace banana::nds
 			r.items.resize(in.count(11));
 			for (auto& i : r.items) { i.name = in.str(); i.description = in.str(); i.pocket = in.u8(); i.price = in.u16(); }
 			r.locationNames = in.strs();
+			r.region = in.str(); r.regionalFirst = in.u8();
+			r.regional.resize(in.count(2));
+			for (uint16_t& s : r.regional) { s = in.u16(); if (!s || s >= r.species.size()) in.ok = false; }
 			size_t zones = in.count(10);
 			for (size_t k = 0; k < zones && in.ok; k++)
 			{
@@ -1627,6 +1656,7 @@ namespace banana::nds
 		step(0.3f);
 		if (!d.personal() || !d.learnsets() || !d.evolutions()) return fail(d.err);
 		step(0.45f);
+		d.regionalDex();
 		if (!d.moves() || !d.items()) return fail(d.err);
 		for (auto& s : r->species) for (auto& ev : s.evolutions) ev.how = d.evoHow(ev.method, ev.param);
 		step(0.55f);

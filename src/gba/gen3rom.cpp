@@ -750,6 +750,18 @@ namespace banana::gba
 			if (src.hack) return s < out->natOf.size() ? out->natOf[s].first : 0;
 			return s < t.natDex.size() && t.natDex[s] <= 386 ? t.natDex[s] : 0; };
 
+		// the region's own Pokédex. Kanto's: the national one's first 151. Hoenn's 202: each species' number, in the table
+		// right before the national one. (A hack's: not known where)
+		if (!src.hack)
+		{
+			const bool kanto = game.id == GameId::FIRERED || game.id == GameId::LEAFGREEN;
+			std::vector<uint16_t> of(387, 0xffff);
+			const long hoenn = t.natDexAt - 2 * (long)(nsp - 1);
+			for (int s = 1; s < nsp; s++)
+				if (const uint16_t d = nat((uint16_t)s)) { if (kanto) of[d] = d; else if (hoenn > 0) of[d] = le16(rom + hoenn + 2 * (s - 1)); }
+			out->setRegional(kanto ? "Kanto" : "Hoenn", of, 1, kanto ? 151 : 202);
+		}
+
 		// items (first: the evolutions and the trainers name them). A hack's by their names: Gen IV's ids where they
 		// are Gen IV items, the rest GEN3_ONLY + their own
 		auto pocketOf = [&](uint8_t p) -> uint8_t {

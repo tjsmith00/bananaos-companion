@@ -207,6 +207,7 @@ namespace banana::pkmn
 		std::vector<int> gridImage;
 		uint8_t mapsecNone = 0xff;
 		std::vector<uint16_t> natDex;		// species -> national Pokédex number (0 none)
+		long natDexAt = -1;					// (species 1's place in the ROM)
 		std::vector<uint16_t> dexSpecies;	// national number -> species
 		std::shared_ptr<const RomBytes> rom;	// the whole ROM, for the look-ups below
 		uint32_t crc = 0;					// the whole ROM's CRC-32 (Companion::open works it out once; 0 not known)
