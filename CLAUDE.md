@@ -20,7 +20,7 @@ build/companion --home-picture <out> 640x480    # the app's own screen: <out>-to
   `CHECK`, `EQ`, bytes, files, a temporary folder.
 - `GBA_ROMS`, `GBA_HACKS`, `NDS_ROMS` (folders of real games) and `NDS_RAM_DUMPS` (a DS's recorded RAM) turn on more checks:
   `tests/run.sh` says which, and lists what it skipped. GitHub has no ROMs, so it skips them: say so when a change to a ROM
-  or memory reader was only tested without.
+  or memory reader was only tested without. `PAD=1` checks the open button with a made-up gamepad.
 - `make generators` builds the tools that read the player's ROMs: tables for `src/gba`, and dumps to look at by eye.
 - `make package` needs an aarch64 compiler (`CROSS`). GitHub's `build` job makes the same zip on an ARM machine.
 

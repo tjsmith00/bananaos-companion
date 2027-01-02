@@ -24,7 +24,8 @@ To try it on a BananaOS that has them, unpack the zip of the
 - **DS games (in BananaDS):** tap the icon in the corner of the bottom screen to open them.
 
 Beside a GBA game, **Close** shows the game's own menu there, and the icon in the corner brings the pages back. In a DS
-game, it goes back to the game.
+game, it goes back to the game. You can also set a button of the handheld to open and close them: see **Open button**
+below.
 
 In Pokémon games, tap a place on the **Map** to see its wild Pokémon, and those of the caves there where the game's map
 tells. The **Dex** lists the region's own order or the national one, and each game remembers which. GBA ROM hacks only have
@@ -37,6 +38,12 @@ The app's own tile, on the Apps shelf, lists the games on your card that it know
 - **Left stick:** off at first. When on, left and right change the page, and up and down scroll it. In the Party and Dex
   lists, up and down pick, right goes into the details and left comes back. The game gets the stick too, so it also moves
   there in games that use it.
+- **Open button:** off at first. L2, R2, L3 or R3 opens the pages, and closes them again, in GBA and DS games. BananaOS
+  has its own job for these buttons, so set the one you chose to **Nothing** there too, or it does both: Settings >
+  Nintendo DS > Buttons, and Settings > Other systems > Buttons > Game Boy Advance. While this setting is picked, the top
+  screen says what the button still does in each. With F held, the button stays the emulator's. The RG DS Plus has no R3.
+- **Corner icon:** on at first. Off, no icon is drawn over the game. It can only be turned off once an open button is
+  chosen, so there is always a way to the pages.
 
 If something goes wrong, look in `/data/banana/logs/companion-app.log`.
 

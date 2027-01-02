@@ -1,7 +1,8 @@
 // The app's tile on the Apps shelf. The companion has nothing to play by itself, so its screen says how to use it: on the
 // top screen whether what it needs is on, on the bottom one its switches and the games on the card it knows.
 //   companion --home                              on the panels, till B, Back or SIGTERM
-//   companion --home-picture <out> <w>x<h>        both screens as <out>-top.ppm and <out>-bot.ppm (tests, the Store)
+//   companion --home-picture <out> <w>x<h>        both screens as <out>-top.ppm and <out>-bot.ppm (tests, the Store);
+//                                                 a number after it: the setting picked
 #include "app.h"
 #include "input.h"
 #include "kms.h"
@@ -9,6 +10,7 @@
 #include "soft.h"
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <fstream>
@@ -112,6 +114,12 @@ static void look(const std::string& dir, bool ds, int depth, Known& known, const
 	}
 }
 
+static std::string named(OpenButton b)
+{
+	static const char* const N[(int)OpenButton::COUNT] = { "Off", "L2", "R2", "L3", "R3" };
+	return N[(int)b];
+}
+
 static std::vector<nds::HomeInfo::Check> checks(const std::string& data)
 {
 	std::vector<nds::HomeInfo::Check> v;
@@ -122,11 +130,82 @@ static std::vector<nds::HomeInfo::Check> checks(const std::string& data)
 	else v.push_back({ "Companion", pokemon && games ? "On" : pokemon ? "Pokémon games only" : games ? "Other games only" : "Off",
 		pokemon && games ? "BananaOS starts it with the games on the bottom screen's list." :
 		"Games switched off start without it.", pokemon || games });
-	v.push_back({ "Game Boy Advance", !panel ? "Second screen is off" : pokemon || games ? "Ready" : "Off", panel ? "Its pages are on the second screen. Close shows the game's own menu there, and the icon in the corner brings them back." :
+	const OpenButton b = openButton(W);
+	const bool icon = iconShown(W, data);
+	const std::string n = named(b);
+	v.push_back({ "Game Boy Advance", !panel ? "Second screen is off" : pokemon || games ? "Ready" : "Off", panel ? b == OpenButton::OFF ?
+		std::string("Its pages are on the second screen. Close shows the game's own menu there, and the icon in the corner brings them back.") :
+		"Its pages are on the second screen. " + n + " switches between them and the game's own menu" + (icon ? ", and so do Close and the icon." : ".") :
 		"Turn it on: Settings > Other systems > Second screen.", (pokemon || games) && panel });
-	v.push_back({ "Nintendo DS", !bds ? "Needs BananaDS" : pokemon ? "Ready" : "Off", bds ? "Pokémon games. Tap the icon in the bottom screen's corner to open its pages, and Close to go back to the game." :
+	v.push_back({ "Nintendo DS", !bds ? "Needs BananaDS" : pokemon ? "Ready" : "Off", bds ? b == OpenButton::OFF ?
+		std::string("Pokémon games. Tap the icon in the bottom screen's corner to open its pages, and Close to go back to the game.") :
+		"Pokémon games. Press " + n + (icon ? ", or tap the icon in the bottom screen's corner," : "") + " to open its pages, and " + n + " or Close to go back to the game." :
 		"Choose BananaDS as the Nintendo DS emulator in Settings.", pokemon && bds });
 	return v;
+}
+
+// ---- the button that opens the pages, and the icon: how to set them up, on the top screen while one of them is picked
+
+// what BananaOS has a button do in the games of a system, by the names its settings show ("Nothing": only ours then). No
+// line in its settings: what it does then
+static std::string bananaJob(const std::string& data, bool ds, OpenButton b)
+{
+	static const std::map<std::string, std::string> DS = { { "swap", "Swap screens" }, { "ff", "Fast-forward" }, { "blow", "Blow on the mic" },
+		{ "save", "Save state" }, { "load", "Load state" }, { "menu", "Menu" }, { "none", "Nothing" } };
+	static const std::map<std::string, std::string> GBA = { { "game", "Game's own" }, { "ff", "Fast-forward" }, { "save", "Save state" },
+		{ "load", "Load state" }, { "menu", "Menu" }, { "pause", "Pause" }, { "screenshot", "Screenshot" }, { "companion", "Companion" }, { "none", "Nothing" } };
+	static const char* const DS_WITHOUT[(int)OpenButton::COUNT] = { "none", "swap", "ff", "blow", "none" };
+	const std::string n = OPEN_BUTTON_NAME[(int)b];
+	const std::string v = ds ? setting(data, "nds_btn_" + n, DS_WITHOUT[(int)b]) : setting(data, "ra_btn_" + n + ".gba", "game");
+	const auto& names = ds ? DS : GBA;
+	const auto i = names.find(v);
+	return i != names.end() ? i->second : ds ? "A DS button" : "Game's own";
+}
+
+static void buttonHelp(nds::HomeInfo& info, const std::string& data)
+{
+	const OpenButton b = openButton(W);
+	const std::string n = named(b);
+	info.title = "Open button";
+	info.intro = "One button to open and close the pages, in Game Boy Advance and DS games.";
+	info.checks.clear();
+	info.checks.push_back({ "1. Choose the button", n, b == OpenButton::OFF ? "Press A, or tap the setting, until it shows the button you want. Off: the icon and Close only." :
+		"In a game, press " + n + " to open the pages and " + n + " again to close them.", b != OpenButton::OFF });
+	const bool pokemon = switchedOn(SW_POKEMON, data), games = switchedOn(SW_GAMES, data);
+	for (const bool ds : { true, false })
+	{
+		// (no pages there: no reason to take the button off what it does)
+		const bool can = ds ? setting(data, "nds_emulator", "superdrastic") == "bananads" : setting(data, "retroarch_panel", "panel") == "panel";
+		if (!can || !(pokemon || (games && !ds)))
+		{
+			info.checks.push_back({ ds ? "2. DS games" : "3. GBA games", can ? "Off" : ds ? "Needs BananaDS" : "Second screen is off",
+				can ? "Switched off below: no pages in these games, so leave your button as it is there." :
+				ds ? "No pages without it, so leave your button as it is there. Choose BananaDS as the Nintendo DS emulator in Settings first." :
+				"No pages without it, so leave your button as it is there. Turn it on first: Settings > Other systems > Second screen.", false });
+			continue;
+		}
+		const std::string where = ds ? "Settings > Nintendo DS > Buttons" : "Settings > Other systems > Buttons > Game Boy Advance";
+		const std::string job = b == OpenButton::OFF ? "" : bananaJob(data, ds, b);
+		const bool ok = job == "Nothing";
+		info.checks.push_back({ ds ? "2. Free it in DS games" : "3. Free it in GBA games", b == OpenButton::OFF ? "" : ok ? "Ready" : "Now: " + job,
+			b == OpenButton::OFF ? "In BananaOS: " + where + ". Set your button to Nothing, or it does two things at once." :
+			ok ? "BananaOS has " + n + " set to Nothing, so it only opens and closes the pages." :
+			"In BananaOS: " + where + ". Set " + n + " to Nothing, or it does both.", ok });
+	}
+}
+
+static void iconHelp(nds::HomeInfo& info, const std::string& data)
+{
+	const OpenButton b = openButton(W);
+	const bool shown = iconShown(W, data);
+	info.title = "Corner icon";
+	info.intro = "The icon that opens the pages, in the top corner of the bottom screen. Turn it off to keep that corner clear.";
+	info.checks = {
+		{ "Open button", named(b), b == OpenButton::OFF ? "Choose an open button first. Without one, the icon is the only way to open the pages, so it stays." :
+			"The icon can go: " + named(b) + " opens and closes the pages.", b != OpenButton::OFF },
+		{ "Corner icon", shown ? "On" : "Off", shown ? "Tap it to open the pages. Its number says how many new things there are to see." :
+			"Nothing is drawn over the game. Close on the pages still goes back to it.", shown },
+	};
 }
 
 static bool ppm(const std::string& path, const uint32_t* p)
@@ -154,12 +233,25 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 			{ "Challenge mode", "For a Nuzlocke-style run: notes first encounters and lost Pokémon.", switchedOn(SW_CHALLENGE, data) },
 			{ "Font size", "On every page", info.textSize != nds::TextSize::NORMAL, SIZES[(int)info.textSize] },
 			{ "Left stick", "Turns the pages. The game gets it too.", switchedOn(SW_STICK, data) },
+			{ "Open button", "Opens the pages", openButton(W) != OpenButton::OFF, named(openButton(W)) },
+			{ "Corner icon", "Opens the pages too", iconShown(W, data) },
 		};
 		info.pokemonOn = info.switches[SW_POKEMON].on;
 		info.othersOn = info.switches[SW_GAMES].on;
-		info.checks = checks(data);
+	};
+	// the top screen: about the setting picked, or the app (read again only when one or the other changed)
+	int helpFor = -2;
+	auto help = [&]
+	{
+		if (helpFor == info.focus) return;
+		helpFor = info.focus;
+		info.title = info.intro = "";
+		if (info.focus == SW_BUTTON) buttonHelp(info, data);
+		else if (info.focus == SW_ICON) iconHelp(info, data);
+		else info.checks = checks(data);
 	};
 	state();
+	if (picture && argc > 4) info.focus = atoi(argv[4]);	// (the setting picked: tests)
 	info.looking = true;
 	std::mutex m;
 	std::vector<nds::HomeInfo::Game> pokemon, others;
@@ -195,6 +287,7 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 	};
 	auto draw = [&]
 	{
+		help();
 		be.beginScreen(0); top.drawHome(info, true); be.endScreen();
 		be.beginScreen(1); bottom.drawHome(info, false); be.endScreen();
 	};
@@ -222,21 +315,28 @@ int runHome(int argc, char** argv, const std::string& data, const std::string& a
 	{
 		if (k < 0 || k >= (int)info.switches.size()) return;
 		info.focus = k;
-		const nds::TextSize next = (nds::TextSize)(((int)info.textSize + 1) % (int)nds::TextSize::COUNT);
-		info.problem = (k == SW_FONT ? setTextSize(next) : setSwitch((Switch)k, !info.switches[k].on)) ? "" : "That couldn't be kept: is the card full?";
-		state();
 		dirty = true;
+		if (k == SW_ICON && openButton(W) == OpenButton::OFF) { info.problem = "Choose an open button first."; return; }
+		const nds::TextSize next = (nds::TextSize)(((int)info.textSize + 1) % (int)nds::TextSize::COUNT);
+		// (the RG DS Plus has no R3)
+		const OpenButton button = (OpenButton)(((int)openButton(W) + 1) % (W >= 1024 ? (int)OpenButton::R3 : (int)OpenButton::COUNT));
+		info.problem = (k == SW_FONT ? setTextSize(next) : k == SW_BUTTON ? setOpenButton(button) : setSwitch((Switch)k, !info.switches[k].on)) ? "" : "That couldn't be kept: is the card full?";
+		state();
+		helpFor = -2;
 	};
 	// up and down: through the rows of switches, then the list (its top leads back up)
 	auto step = [&](int dir)
 	{
+		using HI = nds::HomeInfo;
+		const int last = HI::switchRow(SWITCHES - 1), row = HI::switchRow(info.focus);
+		info.problem = "";
 		if (info.focus < 0)
 		{
-			if (dir < 0 && info.scroll <= 0) info.focus = SW_FONT;
-			else return scroll(info.scroll + dir * nds::HomeInfo::ROW);
+			if (dir < 0 && info.scroll <= 0) info.focus = HI::rowStart(last);
+			else return scroll(info.scroll + dir * HI::ROW);
 		}
-		else if (dir < 0) { if (info.focus >= SW_CHALLENGE) info.focus = info.focus == SW_CHALLENGE ? SW_POKEMON : SW_CHALLENGE; }
-		else if (info.focus <= SW_CHALLENGE) info.focus = info.focus == SW_CHALLENGE ? SW_FONT : SW_CHALLENGE;
+		else if (dir < 0) { if (row > 0) info.focus = HI::rowStart(row - 1); }
+		else if (row < last) info.focus = HI::rowStart(row + 1);
 		else if (info.scrollMax() > 0) info.focus = -1;
 		dirty = true;
 	};

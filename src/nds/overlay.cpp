@@ -179,9 +179,10 @@ namespace banana::nds
 	void Overlay::setIcon(int badge)
 	{
 		if (!shm) return;
-		badge = std::max(0, badge);
-		if (badge == iconBadge && iconW) return;
+		badge = iconOn ? std::max(0, badge) : 0;	// (hidden: no picture made for each new count)
+		if (badge == iconBadge && iconOn == iconWas && iconW) return;
 		iconBadge = badge;
+		iconWas = iconOn;
 		const float k = scale();
 		const Bitmap pic = iconPicture(k, badge);
 		// premultiplied 0xAARRGGBB for the file
@@ -195,7 +196,7 @@ namespace banana::nds
 		iconW = pic.w;
 		iconH = pic.h;
 		// in its corner, 2 px in; taps reach iconSlop() around the picture (BananaDS: while closed)
-		bovl_set_icon(shm, px.data(), (uint32_t)pic.w, (uint32_t)pic.h, 1, (uint32_t)badge, ICON_CORNER,
+		bovl_set_icon(shm, px.data(), (uint32_t)pic.w, (uint32_t)pic.h, iconOn, (uint32_t)badge, ICON_CORNER,
 			(uint32_t)std::lround(2 * k), (uint32_t)iconSlop());
 	}
 
@@ -266,7 +267,7 @@ namespace banana::nds
 
 	// ---- the loop ----
 
-	void runUntil(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, const std::function<void(double)>& idle)
+	void runUntil(Overlay& ov, OverlayPage& page, const std::function<bool()>& done, const std::function<void(double)>& idle, const std::function<void()>& away)
 	{
 		// (BANANA_NDS_PERFLOG=<file>: a line per loop turn that did any work, for the companion's speed checks: the time
 		// (CLOCK_MONOTONIC ms), then the stages' times in us: idle (the Session), touches (count, the newest one's age in ms), tick,
@@ -292,6 +293,7 @@ namespace banana::nds
 			if (done()) break;
 			if (!ov.presenter())
 			{
+				if (away) away();
 				ov.setIcon(page.badge());
 				// (10 s without one: an emulator that has none, or a game that takes long to start)
 				usleep(monoMs() - started < 10000 || ov.framesSent ? 20000 : 250000);

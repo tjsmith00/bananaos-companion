@@ -50,9 +50,10 @@ namespace banana::nds
 		std::string version;
 		struct Check { std::string name, value, help; bool ok = false; };
 		std::vector<Check> checks;		// the top screen: what has to be on, and whether it is
+		std::string title, intro;		// over them, when they are about one setting ("": about the app)
 		struct Game { std::string name; bool ds = false; };
 		struct Switch { std::string name, note; bool on = false; std::string value; };	// value: of more than on and off, the one it is
-		std::vector<Switch> switches;	// the bottom one: the switches, in rows of two, one and two
+		std::vector<Switch> switches;	// the bottom one: the switches, in rows of two, one, two and two
 		TextSize textSize = TextSize::NORMAL;
 		int focus = 0;					// the one A turns (-1: the buttons are on the list)
 		std::string problem;			// (a switch that couldn't be kept)
@@ -60,12 +61,13 @@ namespace banana::nds
 		bool pokemonOn = true, othersOn = true;	// (whether it starts with them: quieter when not)
 		bool looking = false;			// (still going through them)
 		float scroll = 0;				// CSS px
-		static constexpr float ROW = 42, HEAD = 34, SWITCH_Y = 58, SWITCH_H = 54, SWITCH_STEP = 62, LIST_Y = 250, LIST_H = 184;
+		static constexpr float ROW = 42, HEAD = 34, SWITCH_Y = 58, SWITCH_H = 54, SWITCH_STEP = 62, LIST_Y = 312, LIST_H = 126;
 		float listH() const { return (pokemon.empty() ? 0 : HEAD + pokemon.size() * ROW) + (others.empty() ? 0 : HEAD + others.size() * ROW); }
 		float scrollMax() const { return std::max(0.0f, listH() - LIST_H); }
-		static float switchW(int i) { return i == 2 ? 600.0f : i < 2 ? 296.0f : i == 3 ? 236.0f : 356.0f; }
-		static float switchX(int i) { return i == 1 ? 324.0f : i == 4 ? 264.0f : 20.0f; }
-		static int switchRow(int i) { return i < 2 ? 0 : i == 2 ? 1 : 2; }
+		static float switchW(int i) { return i == 2 ? 600.0f : i == 3 ? 236.0f : i == 4 ? 356.0f : 296.0f; }
+		static float switchX(int i) { return i == 1 || i == 6 ? 324.0f : i == 4 ? 264.0f : 20.0f; }
+		static int switchRow(int i) { return i < 2 ? 0 : i == 2 ? 1 : i < 5 ? 2 : 3; }
+		static int rowStart(int row) { return row <= 0 ? 0 : row == 1 ? 2 : row == 2 ? 3 : 5; }
 		static float switchY(int i) { return SWITCH_Y + switchRow(i) * SWITCH_STEP; }
 		int switchAt(float x, float y) const	// -1 none
 		{

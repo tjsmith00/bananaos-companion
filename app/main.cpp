@@ -31,6 +31,7 @@
 #include <cstring>
 #include <fstream>
 #include <future>
+#include <linux/input-event-codes.h>
 #include <memory>
 #include <poll.h>
 #include <string>
@@ -71,7 +72,7 @@ std::string appDir()
 	return env("COMPANION_DIR", p.substr(0, p.rfind('/')));
 }
 
-static const char* const SWITCH_NAME[SWITCHES] = { "pokemon", "games", "challenge", "font", "stick" };
+static const char* const SWITCH_NAME[SWITCHES] = { "pokemon", "games", "challenge", "font", "stick", "button", "icon" };
 static const char* const SIZE_NAME[(int)nds::TextSize::COUNT] = { "normal", "large", "largest" };
 
 // switch.conf's lines ("" one that isn't there)
@@ -113,6 +114,17 @@ nds::TextSize textSize()
 	return nds::TextSize::NORMAL;
 }
 bool setTextSize(nds::TextSize t) { return keepSwitch(SW_FONT, SIZE_NAME[(int)t]); }
+
+const char* const OPEN_BUTTON_NAME[(int)OpenButton::COUNT] = { "off", "l2", "r2", "l3", "r3" };
+OpenButton openButton(int width)
+{
+	const std::string v = readSwitches()[SW_BUTTON];
+	for (int i = 0; i < (int)OpenButton::COUNT; i++)
+		if (v == OPEN_BUTTON_NAME[i]) return (OpenButton)i == OpenButton::R3 && width >= 1024 ? OpenButton::OFF : (OpenButton)i;
+	return OpenButton::OFF;
+}
+bool setOpenButton(OpenButton b) { return keepSwitch(SW_BUTTON, OPEN_BUTTON_NAME[(int)b]); }
+bool iconShown(int width, const std::string& data) { return openButton(width) == OpenButton::OFF || switchedOn(SW_ICON, data); }
 
 // a theme's pictures
 static rnds::Bitmap decode(const std::string& path)
@@ -226,6 +238,40 @@ private:
 	int x = 0, y = 0;
 };
 
+// the button that opens and closes the pages, when the player set one, and the icon that does too. The game and the
+// emulator have the button as well: BananaOS's settings are where it is taken off them
+class OpenAndClose
+{
+public:
+	explicit OpenAndClose(Run& r) : button(code(openButton(r.ov.width()))), icon(iconShown(r.ov.width(), r.data))
+	{
+		button.open();
+		look(r);
+	}
+	// at each turn of the loop
+	void turn(Run& r)
+	{
+		const int n = button.presses();
+		look(r);
+		// (what was pressed while nothing could show the pages is not for them)
+		if (ready && n % 2) r.ov.requestOpen(!r.ov.shown());
+		ready = true;
+	}
+	void away() { ready = false; }	// (nothing there to show the pages: no turns)
+
+private:
+	static int code(OpenButton b)
+	{
+		static const int CODE[(int)OpenButton::COUNT] = { 0, BTN_TL2, BTN_TR2, BTN_THUMBL, BTN_THUMBR };
+		return CODE[(int)b];
+	}
+	// (no pad with that button: the icon stays, or there would be no way to the pages)
+	void look(Run& r) { r.ov.showIcon(icon || !button.there()); }
+	PadButton button;
+	const bool icon;
+	bool ready = false;
+};
+
 // the game ended while its ROM was still being read: nothing to keep, and BananaOS waits (the reader can't be stopped; its
 // cache file only gets its name once whole)
 static void leaveReading(Run& r)
@@ -250,12 +296,14 @@ static int runGba(Run& r)
 	nds::PagesPage page(r.ov, r.assets, r.light);
 	page.raw().setTextSize(textSize());
 	StickOnPages stick(switchedOn(SW_STICK, r.data));
+	OpenAndClose openAndClose(r);
 	gba::Host host(comp, state, switchedOn(SW_CHALLENGE, r.data));
 	bool linked = false, inBattle = false;
 	DexOrder dex(page.raw(), state);
 	std::shared_ptr<const nds::RomData> rom;
 	nds::runUntil(r.ov, page, over, [&](double now)
 	{
+		openAndClose.turn(r);
 		stick.turn(r, page, now);
 		// (asked only once somebody can answer: a set that gets none isn't asked again for a while)
 		if (r.link.attached())
@@ -277,7 +325,7 @@ static int runGba(Run& r)
 			page.setLook(r.light);	// (drawn again)
 			inBattle = b;
 		}
-	});
+	}, [&] { openAndClose.away(); });
 	fprintf(stderr, "companion: %s: party of %zu, %llu states read, %llu pictures\n", comp.game()->name, comp.snapshot().party.size(),
 		(unsigned long long)host.fed, (unsigned long long)r.ov.framesSent);
 	if (host.reading()) leaveReading(r);
@@ -309,11 +357,13 @@ static int runGame(Run& r)
 	nds::PagesPage page(r.ov, r.assets, r.light);
 	page.raw().setTextSize(textSize());
 	StickOnPages stick(switchedOn(SW_STICK, r.data));
+	OpenAndClose openAndClose(r);
 	page.raw().setGame(&eng);
 	bool linked = false;
 	unsigned long long sets = 0;
 	nds::runUntil(r.ov, page, over, [&](double now)
 	{
+		openAndClose.turn(r);
 		stick.turn(r, page, now);
 		if (!r.ov.shown()) eng.want(-1);	// (nobody looks: only whether a fight is on)
 		if (r.link.attached())
@@ -324,7 +374,7 @@ static int runGame(Run& r)
 		}
 		if (r.link.waiting()) { const std::string a = r.link.receive(); if (!a.empty()) { eng.feed(a.data(), a.size()); sets++; } }
 		if (eng.takeChanged()) { page.raw().gameChanged(); page.redraw(); }
-	});
+	}, [&] { openAndClose.away(); });
 	fprintf(stderr, "companion: %llu answers read, %llu pictures\n", sets, (unsigned long long)r.ov.framesSent);
 	return 0;
 }
@@ -337,6 +387,7 @@ static int runNds(Run& r)
 	nds::PagesPage page(r.ov, r.assets, r.light);
 	page.raw().setTextSize(textSize());
 	StickOnPages stick(switchedOn(SW_STICK, r.data));
+	OpenAndClose openAndClose(r);
 	nds::PageData base;
 	base.reading = true;
 	page.setData(base);
@@ -373,6 +424,7 @@ static int runNds(Run& r)
 	std::unique_ptr<nds::SessionThread> session;
 	nds::runUntil(r.ov, page, over, [&](double now)
 	{
+		openAndClose.turn(r);
 		stick.turn(r, page, now);
 		if (load.valid() && load.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
 		{
@@ -403,7 +455,7 @@ static int runNds(Run& r)
 			d.seenNotices = n.seen;
 			page.setData(d);
 		}
-	});
+	}, [&] { openAndClose.away(); });
 	stop = true;
 	session.reset();	// (it keeps the journey as it stops, before the link goes)
 	if (load.valid())

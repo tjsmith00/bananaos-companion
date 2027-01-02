@@ -724,6 +724,11 @@ static void testStick()
 	pg.touchDown(300, 300, t);
 	CHECK(!hold(1, 0, 16) && !hold(0, 1, 100) && pg.page() == Page::TEAM, "a finger on the page: the stick waits");
 	pg.touchUp(300, 300, t);
+	// closed by the pad's button under a finger, whose lift never came: opened again, nobody holds the page
+	pg.touchDown(300, 300, t);
+	pg.opened(t);
+	pg.show(Page::TEAM);
+	CHECK(hold(1, 0, 16) && pg.page() == Page::HERE, "the stick works again (%d)", (int)pg.page());
 	// the Dex: through the list, which comes along, faster after a while; the ends hold
 	pg.showSpecies(1); pg.render();
 	CHECK(!hold(0, -1, 100) && pg.dexSpecies() == 1, "the first stays");

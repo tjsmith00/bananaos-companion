@@ -8,8 +8,11 @@
 #include "test.h"
 #include <csignal>
 #include <cstring>
+#include <fcntl.h>
 #include <functional>
+#include <linux/uinput.h>
 #include <map>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -77,7 +80,8 @@ struct Game
 	uint64_t frame = 0;
 	std::string log;
 
-	bool up(const std::string& sys, const std::string& rom, int w, int h, const std::string& n, const std::string& language = "en")
+	bool up(const std::string& sys, const std::string& rom, int w, int h, const std::string& n, const std::string& language = "en",
+		const std::string& folder = ".")
 	{
 		const std::string cf = DIR + "/app-" + n + "-c.shm", of = DIR + "/app-" + n + "-o.shm", data = DIR + "/app-data";
 		mkdir(data.c_str(), 0755);
@@ -87,7 +91,7 @@ struct Game
 		o = bovl_create(of.c_str(), (uint32_t)w, (uint32_t)h, 3);
 		if (!c || !o) return false;
 		pid = start({}, { { BCOMP_ENV, cf }, { BOVL_ENV, of }, { "BANANA_SYSTEM", sys }, { "BANANA_ROM", rom }, { "BANANA_DATA", data },
-			{ "BANANA_THEME", "dark" }, { "BANANA_COMPANION_VIEW", sys == "nds" ? "overlay" : "panel" }, { "COMPANION_DIR", "." } }, log);
+			{ "BANANA_THEME", "dark" }, { "BANANA_COMPANION_VIEW", sys == "nds" ? "overlay" : "panel" }, { "COMPANION_DIR", folder } }, log);
 		return until([&] { return bovl_painting(o); }, 2000);
 	}
 	bool until(const std::function<bool()>& f, double ms) { for (const double t = now(); now() - t < ms; usleep(3000)) if (f()) return true; return f(); }
@@ -176,6 +180,21 @@ static void testStickReader()
 	CHECK(!in.rescanDue(), "a quiet /dev/input");
 }
 
+// the button that opens the pages: each press of it, but with F held it is the emulator's hotkey
+static void testOpenButton()
+{
+	using banana::InputEvent;
+	auto event = [](int code, bool down) { InputEvent e; e.type = down ? InputEvent::PRESS : InputEvent::RELEASE; e.code = code; return e; };
+	banana::PadButton b(BTN_TL2);
+	CHECK(b.take(event(BTN_TL2, true)) && !b.take(event(BTN_TL2, false)), "a press, once");
+	CHECK(!b.take(event(BTN_TL, true)) && !b.take(event(BTN_TR2, true)), "other buttons");
+	CHECK(!b.take(event(BTN_MODE, true)) && !b.take(event(BTN_TL2, true)), "F + L2 is not ours");
+	CHECK(!b.take(event(BTN_TL2, false)) && !b.take(event(BTN_MODE, false)) && b.take(event(BTN_TL2, true)), "F let go: ours again");
+	banana::PadButton none(0);
+	none.open();
+	CHECK(!none.there() && !none.presses() && !none.take(event(0, true)), "off: nothing opened, nothing pressed");
+}
+
 static void testWhichGames()
 {
 	CHECK(takes("gba", EMERALD), "a made-up Emerald");
@@ -226,6 +245,36 @@ static void testSwitches()
 	CHECK(!normal.empty() && normal != large && large != largest && normal != largest, "three font sizes");
 	CHECK(screen("font = normal\nstick = off\n") == normal && screen("font = huge\n") == normal, "the normal one, and the stick off, when nothing else is kept");
 	CHECK(stick != normal, "the stick's switch");
+	// the button that opens the pages, and the corner icon, that can only go when there is a button
+	const std::string l2 = screen("button = l2\n"), r3 = screen("button = r3\n");
+	CHECK(l2 != normal && r3 != normal && l2 != r3, "the open button, by its name");
+	CHECK(screen("button = off\nicon = on\n") == normal && screen("button = start\n") == normal, "off, and the icon on, when nothing else is kept");
+	CHECK(screen("icon = off\n") == normal, "no button: the icon stays on");
+	CHECK(screen("button = l2\nicon = off\n") != l2, "with one it goes");
+	// what the top screen says while one of the two is picked: how to set it up, and what BananaOS has the button do now
+	const std::string data = DIR + "/app-home", conf = data + "/settings.conf";
+	mkdir(data.c_str(), 0755);
+	auto help = [&](const char* kept, const char* banana, const char* picked, const char* size = "640x480")
+	{
+		keep(kept);
+		writeText(conf, banana);
+		const int st = run({ "--home-picture", DIR + "/app-help", size, picked }, { { "BANANA_ROMS", "/nowhere" }, { "BANANA_DATA", data },
+			{ "COMPANION_DIR", d } }, "/dev/null");
+		CHECK(st == 0, "its help drawn with \"%s\"", kept);
+		return readText(DIR + "/app-help-top.ppm");
+	};
+	const std::string about = help("", "", "0"), button = help("", "", "5"), icon = help("", "", "6");
+	CHECK(button != about && icon != about && button != icon, "each has its own help");
+	const std::string bds = "nds_emulator = bananads\n", none = bds + "nds_btn_l2 = none\n", both = none + "ra_btn_l2.gba = none\n";
+	CHECK(help("button = l2\n", bds.c_str(), "5") == help("button = l2\n", (bds + "nds_btn_l2 = swap\nra_btn_l2.gba = game\n").c_str(), "5"), "BananaOS's own jobs for it");
+	CHECK(help("button = l2\n", bds.c_str(), "5") != help("button = l2\n", none.c_str(), "5"), "set to Nothing for the DS");
+	CHECK(help("button = l2\n", none.c_str(), "5") != help("button = l2\n", both.c_str(), "5"), "and for the GBA");
+	// where there are no pages, nothing about what the button does there: another DS emulator, no second screen, switched off
+	CHECK(help("button = l2\n", "", "5") == help("button = l2\n", "nds_btn_l2 = none\n", "5") && help("button = l2\n", "", "5") != help("button = l2\n", bds.c_str(), "5"), "no BananaDS");
+	CHECK(help("button = l2\n", (bds + "retroarch_panel = game\n").c_str(), "5") == help("button = l2\n", (bds + "retroarch_panel = game\nra_btn_l2.gba = none\n").c_str(), "5"), "no second screen");
+	CHECK(help("pokemon = off\nbutton = l2\n", bds.c_str(), "5") == help("pokemon = off\nbutton = l2\n", none.c_str(), "5"), "Pokémon games switched off: no DS ones");
+	CHECK(help("button = r3\n", "", "5", "1024x768") == help("", "", "5", "1024x768"), "the RG DS Plus has no R3");
+	remove(conf.c_str());
 }
 
 // its tile's screen: the games on the card it knows, folders in it too, and nothing else's
@@ -334,17 +383,107 @@ static void testDsGame()
 	g.end();
 }
 
+// the icon hidden: only when the pad has the button that opens the pages too. And with PAD=1 a pad made up for this
+// (/dev/uinput; the computer sees it as one plugged in), its button opening and closing the pages beside each kind of game
+static void testButtonBesideGames()
+{
+	const std::string d = DIR + "/app-pad";
+	CHECK(shell("rm -rf '" + d + "'; mkdir '" + d + "'; for l in games assets lang guides; do ln -s \"$PWD/$l\" '" + d + "/'$l; done"), "a folder for it");
+	writeText(d + "/switch.conf", "button = l2\nicon = off\n");
+	auto icon = [](Game& g, uint32_t& seq) { static bovl_icon ic; return g.until([&] { return bovl_icon_read(g.o, &seq, &ic) == 1; }, 2000) ? (int)ic.on : -1; };
+	banana::PadButton real(BTN_TL2);
+	real.open();
+	if (!real.there())
+	{
+		Game g;
+		uint32_t seq = 0;
+		CHECK(g.up("nds", PLATINUM, 640, 480, "nopad", "en", d), "%s", g.said().c_str());
+		CHECK(icon(g, seq) == 1, "no pad with that button: the icon stays");
+		g.end();
+	}
+	if (!getenv("PAD")) return;
+	auto pad = [](const std::vector<int>& keys)
+	{
+		const int u = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
+		CHECK(u >= 0, "/dev/uinput: %s", strerror(errno));
+		if (u < 0) return u;
+		ioctl(u, UI_SET_EVBIT, EV_KEY);
+		for (int k : keys) ioctl(u, UI_SET_KEYBIT, k);
+		uinput_setup us = {};
+		us.id.bustype = BUS_VIRTUAL;
+		strcpy(us.name, "companion app-test pad");
+		CHECK(ioctl(u, UI_DEV_SETUP, &us) == 0 && ioctl(u, UI_DEV_CREATE) == 0, "a made-up pad");
+		usleep(500000);	// (its file, and the right to read it)
+		return u;
+	};
+	// (F on a device of its own: a pad needs only the button)
+	const int l2 = pad({ BTN_TL2, BTN_SOUTH }), f = pad({ BTN_MODE, BTN_SOUTH });
+	if (l2 < 0 || f < 0) return;
+	auto key = [&](int code, int down)
+	{
+		const int u = code == BTN_MODE ? f : l2;
+		input_event e[2] = {};
+		e[0].type = EV_KEY; e[0].code = (uint16_t)code; e[0].value = down;
+		e[1].type = EV_SYN; e[1].code = SYN_REPORT;
+		CHECK(write(u, e, sizeof e) == (ssize_t)sizeof e, "a button");
+		usleep(40000);
+	};
+	for (const auto& game : { std::pair<std::string, std::string>{ "nds", PLATINUM }, { "gba", EMERALD }, { "gba", GOLDEN_SUN } })
+	{
+		Game g;
+		uint32_t seq = 0, want = 9;
+		CHECK(g.up(game.first, game.second, 640, 480, "pad", "en", d), "%s", g.said().c_str());
+		CHECK(icon(g, seq) == 0, "%s: no icon", game.second.c_str());
+		key(BTN_TL2, 1); key(BTN_TL2, 0);	// (nobody there yet to show the pages)
+		bovl_presenter_ready(g.o, 1);
+		usleep(200000);
+		CHECK(!bovl_take_request(g.o, &want), "a press from before");
+		key(BTN_MODE, 1); key(BTN_TL2, 1); key(BTN_TL2, 0); key(BTN_MODE, 0);
+		usleep(100000);
+		CHECK(!bovl_take_request(g.o, &want), "F + L2");
+		for (const uint32_t open : { 1u, 0u, 1u })
+		{
+			key(BTN_TL2, 1); key(BTN_TL2, 0);
+			CHECK(g.until([&] { return bovl_take_request(g.o, &want) != 0; }, 1000) && want == open, "%s: asks to %s", game.second.c_str(), open ? "open" : "close");
+			bovl_set_open(g.o, want);
+			if (open) CHECK(g.picture() > 3, "a page");
+		}
+		// what shows the pages away for a while: what was pressed then is not for them
+		bovl_presenter_ready(g.o, 0);
+		usleep(300000);
+		key(BTN_TL2, 1); key(BTN_TL2, 0);
+		bovl_presenter_ready(g.o, 1);
+		usleep(200000);
+		CHECK(!bovl_take_request(g.o, &want), "a press while nobody was there");
+		// a pad plugged in with F held: still held
+		key(BTN_MODE, 1);
+		const int other = pad({ BTN_TL2, BTN_SOUTH });
+		key(BTN_TL2, 1); key(BTN_TL2, 0);
+		usleep(100000);
+		CHECK(!bovl_take_request(g.o, &want), "F + L2 after another pad came");
+		key(BTN_MODE, 0);
+		if (other >= 0) { ioctl(other, UI_DEV_DESTROY); close(other); }
+		usleep(200000);
+		key(BTN_TL2, 1); key(BTN_TL2, 0);
+		CHECK(g.until([&] { return bovl_take_request(g.o, &want) != 0; }, 1000) && !want, "and ours again");
+		g.end();
+	}
+	for (int u : { l2, f }) { ioctl(u, UI_DEV_DESTROY); close(u); }
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 3) { fprintf(stderr, "FAIL usage: app-test <companion> <folder with poke.gba>\n"); return 2; }
 	APP = argv[1]; DIR = argv[2];
 	makeGames();
 	testStickReader();
+	testOpenButton();
 	testWhichGames();
 	testSwitches();
 	testHomeScreen();
 	for (int w : { 640, 1024 }) testPokemonGame(w);
 	testOtherGame();
 	testDsGame();
+	testButtonBesideGames();
 	return report("app-test");
 }
