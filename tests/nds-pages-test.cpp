@@ -735,6 +735,133 @@ static void testStick()
 	CHECK(pg.dexSpecies() == 493, "to the last (%d)", pg.dexSpecies());
 }
 
+// the Dex in the region's own order: its two to pick from, its numbers and counts, and one it hasn't got
+static void testRegionalDex(int width)
+{
+	Panel a(width);
+	Pages& pg = a.pg;
+	ndsfx::Fixture pt = ndsfx::platinum();
+	pg.setData(pt.data());
+	pg.showSpecies(63);
+	const Picture national = a.picture();
+	pg.setDexRegional(true);
+	CHECK(a.picture() == national && pg.scrollOf(Page::DEX, 0) == 62 * 36 - 160, "a game without one: its list as ever");
+	// a region of 120: the starters first, Abra its 100th, no Zubat
+	std::vector<uint16_t> of(494, 0xffff);
+	for (int i = 0; i < 99; i++) of[(size_t)(387 + i)] = (uint16_t)(i + 1);
+	of[63] = 100;
+	for (int i = 0; i < 20; i++) of[(size_t)(200 + i)] = (uint16_t)(101 + i);
+	CHECK(!pt.rom->setRegional("Sinnoh", of, 1, 121) && !pt.rom->setRegional("Sinnoh", of, 0, 120) && pt.rom->regional.empty(), "a number missing: no region's");
+	of[64] = 100;
+	CHECK(!pt.rom->setRegional("Sinnoh", of, 1, 120), "a number there twice: neither");
+	of[64] = 0xffff;
+	CHECK(pt.rom->setRegional("Sinnoh", of, 1, 120) && pt.rom->regional[99] == 63, "the region's");
+	pg.setDexRegional(false);
+	pg.setData(pt.data());
+	pg.showSpecies(63);
+	const Picture both = a.picture();
+	CHECK(both != national, "the two to pick from");
+	CHECK(a.tap(60, 76) == Action::REDRAW && pg.dexRegional() && pg.dexSpecies() == 63, "the region's: the same one picked");
+	CHECK(pg.scrollOf(Page::DEX, 0) == 99 * 36 - 160, "and in sight (%.0f)", pg.scrollOf(Page::DEX, 0));
+	CHECK(a.picture() != both, "its own numbers");
+	a.save(OUT + "/" + std::to_string(width) + "x" + std::to_string(width * 3 / 4) + "-dark-dex-regional.png");
+	double t = 1000;
+	auto push = [&](int y) { pg.stick(0, y, t += 16); pg.stick(0, 0, t += 16); };
+	push(1);
+	CHECK(pg.dexSpecies() == 200, "down: the next of the region (%d)", pg.dexSpecies());
+	pg.showSpecies(41);
+	a.picture();
+	CHECK(pg.dexSpecies() == 41, "one it hasn't got still has its page");
+	push(1);
+	CHECK(pg.dexSpecies() == 387, "down from there: the region's first (%d)", pg.dexSpecies());
+	CHECK(a.tap(150, 76) == Action::REDRAW && !pg.dexRegional() && pg.dexSpecies() == 387 && pg.scrollOf(Page::DEX, 0) == 386 * 36 - 160, "and the national one again");
+	pg.showSpecies(41);
+	a.picture();
+	a.tap(60, 76);
+	CHECK(pg.dexRegional() && pg.dexSpecies() == 387 && pg.scrollOf(Page::DEX, 0) == 0, "picked with one it hasn't got: its first");
+}
+
+// a tap on the town map: who lives there, as the Here page shows it, with the caves there to pick from
+static void testMapPlaces(int width)
+{
+	using namespace ndsfx;
+	Panel a(width);
+	Pages& pg = a.pg;
+	Fixture pt = platinum();
+	FixtureRom& r = *pt.rom;
+	r.locationNames = { "Eterna City", "Route 205" };
+	RegionMap m;
+	m.name = "Sinnoh"; m.w = 160; m.h = 144; m.gridW = 20; m.gridH = 18; m.cell = 8;
+	m.cells.assign(20 * 18, 0xffff);
+	m.cells[5 * 20 + 5] = 0;
+	m.cells[5 * 20 + 4] = 1;
+	r.regionMaps = { m };
+	auto spot = [&](uint16_t z, float x, float y) { MapSpot& s = r.zones[z].spot; s.map = 0; s.x = x; s.y = y; s.w = s.h = 8; };
+	spot(Z_ETERNA, 40, 40); spot(Z_R205, 32, 40); spot(Z_ETERNA_FOREST, 32, 40); spot(Z_R203, 100, 100);
+	r.zones[900] = r.zones[Z_ETERNA_FOREST];	// (the forest's other part, with one more; and a third like the first)
+	r.zones[900].encounters.push_back(enc(41, 5, 5, 1));
+	r.zones[901] = r.zones[Z_ETERNA_FOREST];
+	const std::vector<uint16_t> there = wildZones(r, 0, 36, 44);
+	CHECK(there == (std::vector<uint16_t>{ Z_R205, Z_ETERNA_FOREST, 900 }), "the place first, then what is there, the same one once (%zu)", there.size());
+	std::string name;
+	CHECK(wildZones(r, 0, 44, 44, &name).empty() && name == "Eterna City" && wildZones(r, 1, 36, 44, &name).empty() && name.empty(), "nobody, and no such map");
+	// a bent route's rectangle holds squares that aren't its
+	r.zones[Z_R205].spot.w = r.zones[Z_R205].spot.h = 24;
+	CHECK(wildZones(r, 0, 44, 44).empty() && wildZones(r, 0, 36, 60).empty(), "a town and an empty square in a route's bend");
+	// a map in two layers, the caves on the second: both told by either
+	r.regionMaps.push_back(m);
+	r.regionMaps[1].cells.assign(20 * 18, 0xffff);
+	for (uint16_t z : { (uint16_t)Z_ETERNA_FOREST, (uint16_t)900, (uint16_t)901 }) r.zones[z].spot.map = 1;
+	CHECK(wildZones(r, 0, 36, 44, &name) == there && name == "Route 205" && wildZones(r, 1, 36, 44) == there, "two layers");
+	r.regionMaps[1].name = "Kanto";
+	CHECK(wildZones(r, 0, 36, 44).size() == 1 && wildZones(r, 1, 36, 44).size() == 2, "two maps");
+	r.regionMaps.pop_back();
+	for (uint16_t z : { (uint16_t)Z_ETERNA_FOREST, (uint16_t)900, (uint16_t)901 }) r.zones[z].spot.map = 0;
+	// (the picture is drawn at twice its size on the small panel, from 160, 93)
+	const float k = width == 640 ? 2 : std::floor(346 * a.s / 144) / a.s, ox = 12 + (616 - 160 * k) / 2, oy = 60 + (354 - 144 * k) / 2;
+	auto tapMap = [&](float x, float y) { return a.tap(ox + x * k, oy + y * k); };
+	a.show(pt.data(), Page::HERE);
+	const Picture own = a.show(pt.data(), Page::HERE);	// (its notices are told once)
+	a.show(pt.data(), Page::MAP);
+	CHECK(tapMap(44, 44) == Action::REDRAW && pg.page() == Page::MAP && pg.placeShown() < 0, "a town without any is only named");
+	a.picture();
+	a.save(OUT + "/" + std::to_string(width) + "x" + std::to_string(width * 3 / 4) + "-dark-map-none.png");
+	CHECK(tapMap(36, 44) == Action::REDRAW && pg.page() == Page::HERE && pg.placeShown() == Z_R205, "a route: who lives there");
+	CHECK(a.picture() != own, "and not where the player is");
+	a.save(OUT + "/" + std::to_string(width) + "x" + std::to_string(width * 3 / 4) + "-dark-map-place.png");
+	// the chips: back to the map, the route, the forest's two
+	bool forest = false, second = false;
+	for (float x = 20; x < 628; x += 10) { a.tap(x, 74); forest |= pg.placeShown() == Z_ETERNA_FOREST; second |= pg.placeShown() == 900; if (pg.page() != Page::HERE) { pg.show(Page::MAP); pg.render(); tapMap(36, 44); } pg.render(); }
+	CHECK(forest && second, "the forest's two parts to pick from");
+	CHECK(a.tap(40, 74) == Action::REDRAW && pg.page() == Page::MAP, "back to the map");
+	pg.render();
+	tapMap(36, 44);
+	pg.render();
+	CHECK(a.tap(Panel::tabX(Page::HERE), Panel::TAB_Y) == Action::REDRAW && pg.placeShown() < 0 && a.picture() == own, "the Here tab: where the player is");
+	// one long enough to scroll leaves the player's own page at its top
+	for (int i = 0; i < 12; i++) r.zones[Z_R205].encounters.push_back(enc((uint16_t)(1 + i), 5, 5, 1));
+	pg.show(Page::MAP);
+	pg.render();
+	tapMap(36, 44);
+	pg.render();
+	a.drag(300, 380, 100);
+	CHECK(pg.scrollOf(Page::HERE) > 100, "scrolled (%.0f)", pg.scrollOf(Page::HERE));
+	pg.show(Page::HERE);
+	CHECK(pg.scrollOf(Page::HERE) == 0 && a.picture() == own, "the player's own from its top");
+	// where the player is themself: that part first
+	PageData d = with(pt, [](Live& l) { l.zone = 900; });
+	a.show(d, Page::MAP);
+	tapMap(36, 44);
+	CHECK(pg.placeShown() == 900, "the part the player is in");
+	// (a notice for the Here page isn't seen by looking at another place)
+	pg.takeSeen();
+	a.show(pt.data(), Page::MAP);
+	pg.takeSeen();
+	tapMap(36, 44);
+	pg.render();
+	CHECK(pg.takeSeen().empty(), "no notice seen");
+}
+
 static rnds::Bitmap stbLoad(const std::string& path)
 {
 	rnds::Bitmap b;
@@ -764,6 +891,8 @@ int main(int argc, char** argv)
 		testParty(w);
 		testDex(w);
 		testDexBits(w);
+		testRegionalDex(w);
+		testMapPlaces(w);
 		testStages(w);
 		testGuidePages(w);
 		testFrames(w);

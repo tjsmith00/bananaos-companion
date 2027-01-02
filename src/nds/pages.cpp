@@ -937,6 +937,27 @@ namespace banana::nds
 		bool caught(uint16_t n) const { return dt.live && n && bit(dt.live->dexCaught, n - 1); }
 		bool seen(uint16_t n) const { return dt.live && n && (bit(dt.live->dexSeen, n - 1) || bit(dt.live->dexCaught, n - 1)); }
 		int dexSize() const { return dt.rom ? dt.rom->game.dexSize : 493; }
+		// the Dex list: the national Pokédex, or the region's own: how many, the species of a row, and a species' row (-1:
+		// not in it)
+		bool inRegion() const { return o.regionalDex && dt.rom && !dt.rom->regional.empty(); }
+		int dexRows() const { return inRegion() ? (int)dt.rom->regional.size() : dexSize(); }
+		uint16_t dexAt(int row) const { return inRegion() ? dt.rom->regional[(size_t)row] : (uint16_t)(row + 1); }
+		int dexRow(uint16_t n) const
+		{
+			if (!inRegion()) return n - 1;
+			const auto& v = dt.rom->regional;
+			const auto it = std::find(v.begin(), v.end(), n);
+			return it == v.end() ? -1 : (int)(it - v.begin());
+		}
+		int dexNumber(int row) const { return row + (inRegion() ? dt.rom->regionalFirst : 1); }
+		// (the list is under the two to pick from, where there are two)
+		float dexTop() const { return dt.rom && !dt.rom->regional.empty() ? 98 : 64; }
+		float dexH() const { return 410 - dexTop(); }
+		void dexShow(uint16_t n)	// the list scrolled so the species' row is about in its middle
+		{
+			const int row = dexRow(n);
+			if (row >= 0) scrolls[scrollId(Page::DEX, 0)].y = std::max(0.0f, row * DEX_ROW - 160);
+		}
 
 		// ---- sprites -------------------------------------------------------------------------------------------------
 		double now = 0;
@@ -1262,6 +1283,11 @@ namespace banana::nds
 		int mapPick = -1, lastMap = 0;
 		std::string mapTapped;
 		double mapTappedUntil = 0;
+		// the Here page for a place tapped on the Map: its zones, and the one shown (none: where the player is)
+		std::vector<uint16_t> places;
+		size_t place = 0;
+		void openPlace(const std::vector<uint16_t>& zones);
+		float placePicks(float y);
 		void guide();
 		void dex();
 		void dexDetail(uint16_t n, float x, float y, float w, float& bottom);
@@ -2493,35 +2519,66 @@ namespace banana::nds
 				if (animNext < 0 || nx < animNext) animNext = nx;
 			}
 		}
-		// a tap: the place under it named for 3 s
+		// a tap: the wild Pokémon of the place under it; one without any is named for 3 s
 		hit(ax, ay, aw, ah, [this, ox, oy, k, mi]
 		{
-			const RegionMap& mm = dt.rom->regionMaps[mi];
-			const int cx = (int)std::floor((X(pressUpX) - ox) / k - mm.cellX) / std::max(1, mm.cell);
-			const int cy = (int)std::floor((X(pressUpY) - oy) / k - mm.cellY) / std::max(1, mm.cell);
-			mapTapped.clear();
-			if (cx >= 0 && cy >= 0 && cx < mm.gridW && cy < mm.gridH)
-			{
-				const uint16_t id = mm.cells[(size_t)cy * mm.gridW + cx];
-				if (id != 0xFFFF && id < dt.rom->locationNames.size()) mapTapped = dt.rom->locationNames[id];
-			}
+			const std::vector<uint16_t> zs = wildZones(*dt.rom, mi, (X(pressUpX) - ox) / k, (X(pressUpY) - oy) / k, &mapTapped);
+			if (!zs.empty()) { mapTapped.clear(); openPlace(zs); return; }
+			if (!mapTapped.empty()) mapTapped += ": " + tr("No wild Pokémon here");
 			mapTappedUntil = now + 3000;
 		});
 		if (!mapTapped.empty() && now < mapTappedUntil)
 		{
-			const float w = measure(mapTapped, true, 14, true) + 28;
+			const float w = measure(mapTapped, true, 14, true, 580) + 28;
 			box("bubble", 320 - w / 2, ay + ah - 44, w, 36);
-			text(mapTapped, true, 14, 320 - w / 2 + 14, ay + ah - 36, p.ink, true);
+			text(mapTapped, true, 14, 320 - w / 2 + 14, ay + ah - 36, p.ink, true, 580);
 			const double nx = mapTappedUntil;
 			if (animNext < 0 || nx < animNext) animNext = nx;
 		}
 	}
 
+	// (not show(): the player isn't there, so the page's notices aren't seen by it)
+	void Pages::Impl::openPlace(const std::vector<uint16_t>& zones)
+	{
+		stopFling();
+		onDetail = false;
+		places = zones;
+		const auto here = std::find(places.begin(), places.end(), dt.live->zone);
+		place = here == places.end() ? 0 : (size_t)(here - places.begin());
+		scrolls[scrollId(Page::HERE, 0)].y = 0;
+		o.cur = Page::HERE;
+	}
+	// back to the map, and the place's zones to pick from: one a name, or numbered
+	float Pages::Impl::placePicks(float y)
+	{
+		float x = 12;
+		auto chip = [&](const std::string& l, bool on, const std::function<void()>& tap)
+		{
+			const float w = measure(l, true, 13, true, 240) + 24;
+			if (x > 12 && x + w > 628) { x = 12; y += 36; }
+			box(on ? "pick" : "bubble", x, y, w, 30);
+			text(l, true, 13, x + 12, y + 7, on ? p.onPick : p.ink, true, 240);
+			hit(x, y - 2, w, 34, tap);
+			x += w + 8;
+		};
+		chip(tr("Back to the map"), false, [this] { o.show(Page::MAP); });
+		for (size_t i = 0; places.size() > 1 && i < places.size(); i++)
+		{
+			const std::string n = zoneName(places[i]);
+			int of = 0, nth = 0;
+			for (size_t j = 0; j < places.size(); j++) if (zoneName(places[j]) == n) { of++; nth += j <= i; }
+			chip(of > 1 ? n + " (" + std::to_string(nth) + ")" : n, i == place, [this, i] { place = i; });
+		}
+		return y + 38;
+	}
+
 	void Pages::Impl::here()
 	{
 		const Live& lv = *dt.live;
+		const bool away = place < places.size();	// (a place tapped on the map)
+		const uint16_t zone = away ? places[place] : lv.zone;
 		const Location* loc = nullptr;
-		auto z = dt.rom->zones.find(lv.zone);
+		auto z = dt.rom->zones.find(zone);
 		if (z != dt.rom->zones.end()) loc = &z->second;
 		// the wild ones, one row each (a species met more ways: a row for each way)
 		// (condition: which of a kind's lists - the headbutt tree kind, the GBA game, the swarm's way: each list's odds
@@ -2558,10 +2615,11 @@ namespace banana::nds
 		if (dt.rom->game.gen != Gen::III || std::any_of(rows.begin(), rows.end(), [](const Row& r) { return r.timed; })) sub += ", " + tr(timeName(lv.timeOfDay));
 		if (lv.repelSteps) sub += ", " + tr("repel") + " " + std::to_string(lv.repelSteps) + " " + tr("steps");
 		std::string title = loc && !loc->name.empty() ? loc->name : tr("Here");
-		header(title, sub, loc && !loc->name.empty(), true, !(loc && !loc->name.empty()));
+		header(title, sub, loc && !loc->name.empty(), true, away || !(loc && !loc->name.empty()));
 		int id = scrollId(Page::HERE, 0);
 		float y = beginScroll(id, 0, 56, 640, 362) + 2;
-		notices(Page::HERE, 12, y, 616);
+		if (away) y = placePicks(y + 2);
+		else notices(Page::HERE, 12, y, 616);
 
 		// the season the odds below are for, and the four to pick from: the game's own is not readable, the handheld's
 		// month is the first guess (a game resumed from a state keeps the season it started in)
@@ -2588,7 +2646,7 @@ namespace banana::nds
 		if (dt.journey && dt.journey->challenge)
 		{
 			const RouteRecord* rr = nullptr;
-			for (auto& r : dt.journey->routes) if (sameArea(dt.rom.get(), r.zone, lv.zone)) rr = &r;
+			for (auto& r : dt.journey->routes) if (sameArea(dt.rom.get(), r.zone, zone)) rr = &r;
 			box("bubble", 12, y, 616, 44);
 			pixels(PX_SKULL, 7, 26, y + 15, k(), [&](char) { return p.accent; });
 			std::string t;
@@ -2663,7 +2721,7 @@ namespace banana::nds
 			for (auto& sc : dt.guide->secrets)
 			{
 				// (a place's secret holds all its zones - a town and its houses - as the badge counts them, logic.cpp)
-				if (!lv.zone || (sc.zone != lv.zone && std::find(sc.zones.begin(), sc.zones.end(), lv.zone) == sc.zones.end())) continue;
+				if (!zone || (sc.zone != zone && std::find(sc.zones.begin(), sc.zones.end(), zone) == sc.zones.end())) continue;
 				if (!any) { y = heading(tr("Secrets and hidden items"), 16, y + 2); any = true; }
 				float th = std::max(17.0f, wrapHeight(sc.text, 12, sc.x >= 0 ? 470 : 540, 2, true));
 				box("slot", 12, y, 616, th + 18);
@@ -2674,6 +2732,7 @@ namespace banana::nds
 				y += th + 24;
 			}
 		}
+		if (away) { endScroll(id, y + 4); return; }	// (the rest is the player's own)
 		// the roamers: where each is now
 		bool roamers = false;
 		for (auto& r : lv.roamers)
@@ -2866,24 +2925,40 @@ namespace banana::nds
 	// ---- Dex -------------------------------------------------------------------------------------------------------------
 	void Pages::Impl::dex()
 	{
-		int n = dexSize(), seenN = 0, caughtN = 0;
-		for (int i = 1; i <= n; i++) { seenN += seen(i); caughtN += caught(i); }
+		int n = dexRows(), seenN = 0, caughtN = 0;
+		for (int i = 0; i < n; i++) { seenN += seen(dexAt(i)); caughtN += caught(dexAt(i)); }
 		std::string sub = tr("Caught") + " " + std::to_string(caughtN) + ", " + tr("seen") + " " + std::to_string(seenN) + " " + tr("of") + " " + std::to_string(n);
 		header(tr("Pokédex"), sub, false, true);
 		// the list on the left (drag it, or along its rail for the whole Pokédex)
 		box("bubble", 12, 58, 196, 358);
+		if (!dt.rom->regional.empty())
+		{
+			box("well", 15, 62, 190, 32);
+			for (int i = 0; i < 2; i++)
+			{
+				const bool on = (i == 0) == inRegion();
+				const float x = 17 + i * 94;
+				if (on) box("pick", x, 64, 92, 28);
+				const std::string l = i ? tr("National") : dt.rom->region;
+				const float lw = measure(l, true, 13, true, 84);
+				text(l, true, 13, x + 46 - lw / 2, 69, on ? p.onPick : p.muted, true, 84);
+				hit(x, 58, 94, 38, [this, i] { o.setDexRegional(i == 0); });
+			}
+		}
+		const float listY = dexTop(), listH = dexH();
 		int lid = scrollId(Page::DEX, 0);
 		const float rowH = DEX_ROW;
 		Scroll& ls = scrolls[lid];
-		ls.max = std::max(0.0f, n * rowH + 4 - 346);
-		float top = beginScroll(lid, 15, 64, 176, 346);
-		int first = std::max(1, (int)((ls.y) / rowH)), last = std::min(n, (int)((ls.y + 346) / rowH) + 2);
-		for (int i = first; i <= last; i++)
+		ls.max = std::max(0.0f, n * rowH + 4 - listH);
+		float top = beginScroll(lid, 15, listY, 176, listH);
+		int first = std::max(0, (int)((ls.y) / rowH) - 1), last = std::min(n, (int)((ls.y + listH) / rowH) + 2);
+		for (int row = first; row < last; row++)
 		{
-			float y = top + (i - 1) * rowH;
+			const uint16_t i = dexAt(row);
+			float y = top + row * rowH;
 			bool on = i == o.dexSel;
 			if (on) box("pick", 17, y + 1, 172, rowH - 2);
-			char num[16]; snprintf(num, sizeof num, "%03d", i);
+			char num[16]; snprintf(num, sizeof num, "%03d", dexNumber(row));
 			Color ink = on ? p.onPick : p.ink, mut = on ? p.onPickAccent : p.muted;
 			text(num, false, 12, 26, y + 11, mut, true);
 			bool sn = seen(i);
@@ -2893,7 +2968,7 @@ namespace banana::nds
 			hit(15, y, 176, rowH, [this, i] { o.dexSel = i; scrolls[scrollId(Page::DEX, 1)].y = 0; });
 		}
 		endScroll(lid, top + n * rowH + 4);
-		rail = { 192, 64, 14, 346, lid };
+		rail = { 192, listY, 14, listH, lid };
 		// the detail on the right
 		box(onDetail ? "best" : "hero", 216, 58, 412, 358);
 		int did = scrollId(Page::DEX, 1);
@@ -2930,7 +3005,9 @@ namespace banana::nds
 		// the name and what it is
 		float tx = x + st + 14, tw = x + w - tx;
 		char num[16]; snprintf(num, sizeof num, "%03d", n);
-		text(tr("No.") + " " + num, false, 12, tx, y, p.muted, true);
+		std::string no = tr("No.") + " " + num;
+		if (const int row = dexRow(n); inRegion() && row >= 0) { snprintf(num, sizeof num, "%03d", dexNumber(row)); no += ", " + dt.rom->region + " " + num; }
+		text(no, false, 12, tx, y, p.muted, true, tw - 18);
 		if (got) ball(x + w - 14, y + 1, 1, std::max(1, (int)std::lround(1.3f * s)));
 		text(sn && sp ? sp->name : "???", true, 20, tx, y + 16, p.ink, true, tw);
 		if (!sn || !sp)
@@ -3202,6 +3279,15 @@ namespace banana::nds
 	}
 	void Pages::setGame(gcomp::Engine* e) { d->game = e; }
 	void Pages::gameChanged() { if (d->game) d->gameFight(); }
+	void Pages::setDexRegional(bool on)
+	{
+		regionalDex = on;
+		d->stopFling();
+		// (one the region hasn't got: its first)
+		if (d->dexRow(dexSel) < 0) { dexSel = d->dexAt(0); d->scrolls[d->scrollId(Page::DEX, 1)].y = 0; }
+		d->dexShow(dexSel);
+	}
+	int Pages::placeShown() const { return d->place < d->places.size() ? d->places[d->place] : -1; }
 	int Pages::gamePage() const { return d->gameView; }
 	void Pages::showGamePage(int p, int list, int row) { d->gameShow(p); d->gameList = list; d->gameRow = row; }
 	bool Pages::warmNext()
@@ -3263,6 +3349,8 @@ namespace banana::nds
 		if (pg != cur) { d->stopFling(); d->onDetail = false; }
 		if (pg == Page::BATTLE && pg != cur) { matchFoe = -1; allBalls = false; mover = 0; switchFor = 0; }	// (a battle's page opens on the moves, not the last one's matchups)
 		cur = pg;
+		// (from a place of the Map's to the player's own: from its top, where its new notices are)
+		if (!d->places.empty()) { d->stopFling(); d->scrolls[d->scrollId(Page::HERE, 0)].y = 0; d->places.clear(); }
 		d->markSeen(pg);
 	}
 	void Pages::showSpecies(uint16_t sp)
@@ -3270,9 +3358,7 @@ namespace banana::nds
 		if (!sp) return;
 		dexSel = sp;
 		d->scrolls[d->scrollId(Page::DEX, 1)].y = 0;
-		// the list scrolled so the row shows (in its middle)
-		Impl::Scroll& ls = d->scrolls[d->scrollId(Page::DEX, 0)];
-		ls.y = std::max(0.0f, (sp - 1) * DEX_ROW - 160);
+		d->dexShow(sp);
 		show(Page::DEX);
 	}
 
@@ -3412,16 +3498,16 @@ namespace banana::nds
 	bool Pages::Impl::stickStep(int dir)
 	{
 		const bool dex = o.cur == Page::DEX;
-		const int from = dex ? o.dexSel : o.partyIdx;
-		const int to = dex ? std::max(1, std::min(dexSize(), from + dir)) : std::max(0, std::min(std::min(6, (int)dt.live->party.size()) - 1, from + dir));
+		const int from = dex ? dexRow(o.dexSel) : o.partyIdx;
+		const int to = dex ? std::max(0, std::min(dexRows() - 1, from + dir)) : std::max(0, std::min(std::min(6, (int)dt.live->party.size()) - 1, from + dir));
 		if (to == from) return false;
 		stopFling();
 		scrolls[scrollId(o.cur, 1)].y = 0;
 		if (!dex) { o.partyIdx = to; return true; }
-		o.dexSel = (uint16_t)to;
+		o.dexSel = dexAt(to);
 		Scroll& ls = scrolls[scrollId(Page::DEX, 0)];
-		const float top = (to - 1) * DEX_ROW;
-		ls.y = std::max(0.0f, std::min(top - DEX_ROW, std::max(ls.y, top + 2 * DEX_ROW - 346)));	// (a row past it shows too)
+		const float top = to * DEX_ROW;
+		ls.y = std::max(0.0f, std::min(top - DEX_ROW, std::max(ls.y, top + 2 * DEX_ROW - dexH())));	// (a row past it shows too)
 		return true;
 	}
 

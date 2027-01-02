@@ -722,6 +722,7 @@ namespace banana::pkmn
 			if (best < 0 && cand.size() > first && cand[first] + 2 * (size_t)t.numSpecies <= n) best = (long)cand[first];
 			if (best >= 0)
 			{
+				t.natDexAt = best;
 				t.natDex.assign(1, 0);
 				for (int s = 1; s < t.numSpecies; s++) t.natDex.push_back(le16(rom + best + (s - 1) * 2));
 				for (int s = 1; s < t.numSpecies; s++)

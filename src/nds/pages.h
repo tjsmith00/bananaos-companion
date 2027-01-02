@@ -138,6 +138,11 @@ namespace banana::nds
 		int season() const;
 		int seasonPick() const { return pickedSeason; }	// -1: not picked (the logic may take it: Session::setSeason)
 
+		// the Dex in the region's own order in place of the national one, where the game's is known (RomData::regional): the
+		// player's pick, for the host to keep
+		bool dexRegional() const { return regionalDex; }
+		void setDexRegional(bool on);
+
 		// notices shown since the last call (their page was opened): the logic marks them seen
 		std::vector<std::string> takeSeen();
 
@@ -148,6 +153,7 @@ namespace banana::nds
 		bool shiny() const { return dexShiny; }
 		uint16_t dexSpecies() const { return dexSel; }
 		int partySel() const { return partyIdx; }
+		int placeShown() const;		// (the zone the Here page shows for the Map's; -1: where the player is)
 
 	private:
 		struct Impl;
@@ -157,6 +163,7 @@ namespace banana::nds
 		uint16_t dexSel = 1;
 		int partyIdx = 0;
 		int pickedSeason = -1;
+		bool regionalDex = false;
 		bool allBalls = false;		// the Battle page: every ball's chance shows in place of the catch panel and the moves
 		int mover = 0;				// the Battle page: whose moves show, of our two in a double battle
 		uint32_t switchFor = 0;		// the Battle page: the party shows as whom to switch to, in place of this one (its pid)

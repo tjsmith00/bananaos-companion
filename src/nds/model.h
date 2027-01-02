@@ -97,7 +97,9 @@ namespace banana::nds
 		EncounterKind::GRASS; TimeOfDay time = TimeOfDay::ANY; uint8_t season = 0xff; uint8_t form = 0;
 		// DUAL_SLOT: the GBA game in slot 2 (1 Ruby 2 Sapphire 3 Emerald 4 FireRed 5 LeafGreen); SWARM: 0 grass 1 surf
 		// 2 fishing; HEADBUTT: the tree kind
-		uint8_t condition = 0; };
+		uint8_t condition = 0;
+		bool operator==(const Encounter& e) const { return species == e.species && minLevel == e.minLevel && maxLevel == e.maxLevel && percent == e.percent &&
+			kind == e.kind && time == e.time && season == e.season && form == e.form && condition == e.condition; } };
 	// where a zone is on a region map (the Map page, 2026-11-03): its rectangle in the map picture's pixels, and the
 	// zone's own size in tiles, so Live::mapX/mapY puts the marker inside it (a route several squares long). map -1: not
 	// on any region map (a cave the map doesn't show).
@@ -140,11 +142,24 @@ namespace banana::nds
 		std::map<uint16_t, Location> zones;		// by the game's zone/map id (encounters)
 		std::map<uint16_t, Trainer> trainers;
 		std::vector<uint16_t> tmMoves;			// TM/HM number-1 -> move
+		// the region's own Pokédex: its species in its order, the first one numbered regionalFirst (Unova's Victini is 0).
+		// Empty: this game's isn't known, only the national one is shown
+		std::vector<uint16_t> regional;
+		uint8_t regionalFirst = 1;
+		std::string region;						// "Sinnoh"
+		// regional from each species' number in it (of[species]; a number over last: not in it). False, and nothing set,
+		// when a number from first to last is missing or there twice: no such table then
+		bool setRegional(const char* name, const std::vector<uint16_t>& of, int first, int last);
 		std::vector<RegionMap> regionMaps;		// the game's town map(s); zones[...].spot places them (empty: no Map page)
 		// sprites on demand (decoding all is slow): species, female, shiny-agnostic (the palettes are in Sprite)
 		virtual std::shared_ptr<const Sprite> sprite(uint16_t species, bool female = false, uint8_t form = 0) const = 0;
 		virtual ~RomData() = default;
 	};
+
+	// the zones with wild Pokémon at a point of a town map (its picture's px): those named by the map's square there (a cave
+	// is a zone a floor), then those of the caves and buildings whose spot is there. Two of a name with the same ones count
+	// once. Maps of one name are one drawn in layers (FireRed's places and dungeons). place: what the square is named
+	std::vector<uint16_t> wildZones(const RomData& rom, int map, float x, float y, std::string* place = nullptr);
 
 	// ---- live state (the RAM reader's product, refreshed a few times a second) --------------------------------
 	struct Mon

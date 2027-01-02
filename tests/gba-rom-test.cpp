@@ -306,6 +306,10 @@ static void testRom(const std::string& path, const std::string& pngDir)
 	if (!r) return;
 	const bool frlg = g.id == GameId::FIRERED || g.id == GameId::LEAFGREEN, emerald = g.id == GameId::EMERALD;
 	checkSpecies(*r);
+	// the region's own Pokédex: the national one's first 151 in Kanto, Treecko to Deoxys in Hoenn
+	EQ(r->region, frlg ? "Kanto" : "Hoenn");
+	EQ(r->regional.size(), frlg ? 151 : 202);
+	if (!r->regional.empty()) { EQ(r->regional.front(), frlg ? 1 : 252); EQ(r->regional[9], frlg ? 10 : 261); EQ(r->regional.back(), frlg ? 151 : 386); }
 	checkEvolutions(*r);
 	checkMoves(*r);
 	checkItems(*r);

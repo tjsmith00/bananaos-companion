@@ -620,6 +620,15 @@ static void checkSpecies(const RomData& r)
 	if (g.id == GameId::HEARTGOLD) CHECK(r.species[25].dexText.find("roasts") != std::string::npos);	// (Gold's)
 	if (g.id == GameId::SOULSILVER) CHECK(r.species[25].dexText.find("raises its tail") != std::string::npos);	// (Silver's)
 	EQ(r.species[g.dexSize].name, g5 ? "Genesect" : "ARCEUS");
+	// the region's own Pokédex: how many, and its first and last
+	const bool dp = isDp(g.id), hgss = isHgss(g.id), b2w2 = isB2w2(g.id);
+	EQ(r.region, g5 ? "Unova" : hgss ? "Johto" : "Sinnoh");
+	EQ((int)r.regionalFirst, g5 ? 0 : 1);
+	EQ(r.regional.size(), b2w2 ? 301 : g5 ? 156 : hgss ? 256 : dp ? 151 : 210);
+	if (r.regional.empty()) return;
+	EQ(r.regional.front(), g5 ? 494 : hgss ? 152 : 387);
+	EQ(r.regional.back(), g5 ? 649 : hgss ? 251 : dp ? 490 : 487);
+	EQ(r.regional[12], b2w2 ? 509 : g5 ? 506 : hgss ? 21 : 399);	// (Purrloin, Lillipup, Spearow, Bidoof)
 }
 
 static void checkMoves(const RomData& r)
@@ -898,6 +907,7 @@ static std::string digestOf(const RomData& r)
 	for (auto& z : r.zones) { n(z.first); d += z.second.name; for (auto& e : z.second.encounters) { n(e.species); n(e.minLevel); n(e.maxLevel); n(e.percent); n((int)e.kind); n((int)e.time); n(e.season); n(e.form); n(e.condition); } }
 	for (auto& t : r.trainers) { n(t.first); d += t.second.cls + t.second.name; n(t.second.doubleBattle); for (auto& m : t.second.team) { n(m.species); n(m.item); n(m.level); for (auto mv : m.moves) n(mv); } }
 	for (auto m : r.tmMoves) n(m);
+	d += r.region; n(r.regionalFirst); for (auto s : r.regional) n(s);
 	for (size_t i = 0; i < r.species.size(); i++) n(speciesIndex(r, (uint16_t)i, 1));
 	return d;
 }

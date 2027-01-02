@@ -26,6 +26,10 @@ To try it on a BananaOS that has them, unpack the zip of the
 Beside a GBA game, **Close** shows the game's own menu there, and the icon in the corner brings the pages back. In a DS
 game, it goes back to the game.
 
+In Pokémon games, tap a place on the **Map** to see its wild Pokémon, and those of the caves there where the game's map
+tells. The **Dex** lists the region's own order or the national one, and each game remembers which. GBA ROM hacks only have
+the national one.
+
 The app's own tile, on the Apps shelf, lists the games on your card that it knows, and has the settings:
 
 - **Pokémon games**, **Other games** and **Challenge mode:** on or off.
