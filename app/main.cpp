@@ -157,6 +157,34 @@ static bool takes(const std::string& system, const std::string& rom, const std::
 
 struct Run { std::string rom, data, assets; bool light = false; nds::Overlay ov; CompLink link; };
 
+// the Dex's order (the region's or the national one) as the player last had it in this game: a file of its own beside the
+// journeys, there while it is the region's
+class DexOrder
+{
+public:
+	DexOrder(nds::Pages& p, const std::string& dir) : pages(p), dir(dir) {}
+	// at each turn of the loop, with the game's data once it is read
+	void turn(const nds::RomData* rom)
+	{
+		if (!rom) return;
+		if (file.empty())
+		{
+			file = dir + "/" + (rom->game.hack.empty() ? rom->game.code : rom->game.hack) + ".regional-dex";
+			pages.setDexRegional(was = access(file.c_str(), F_OK) == 0);
+		}
+		if (pages.dexRegional() == was) return;
+		was = !was;
+		if (!was) unlink(file.c_str());
+		else if (FILE* f = fopen(file.c_str(), "w")) fclose(f);
+	}
+
+private:
+	nds::Pages& pages;
+	const std::string dir;
+	std::string file;
+	bool was = false;
+};
+
 // the left stick on the pages, when the player turned that on. The game has it too (no way to tell it apart from here).
 // The pad is open only while the pages are on the screen: closed, nothing here wakes for it
 class StickOnPages
@@ -198,34 +226,6 @@ private:
 	int x = 0, y = 0;
 };
 
-// the Dex's order (the region's or the national one) as the player last had it in this game: a file of its own beside the
-// journeys, there while it is the region's
-class DexOrder
-{
-public:
-	DexOrder(nds::Pages& p, const std::string& dir) : pages(p), dir(dir) {}
-	// at each turn of the loop, with the game's data once it is read
-	void turn(const nds::RomData* rom)
-	{
-		if (!rom) return;
-		if (file.empty())
-		{
-			file = dir + "/" + (rom->game.hack.empty() ? rom->game.code : rom->game.hack) + ".regional-dex";
-			pages.setDexRegional(was = access(file.c_str(), F_OK) == 0);
-		}
-		if (pages.dexRegional() == was) return;
-		was = !was;
-		if (!was) unlink(file.c_str());
-		else if (FILE* f = fopen(file.c_str(), "w")) fclose(f);
-	}
-
-private:
-	nds::Pages& pages;
-	const std::string dir;
-	std::string file;
-	bool was = false;
-};
-
 // the game ended while its ROM was still being read: nothing to keep, and BananaOS waits (the reader can't be stopped; its
 // cache file only gets its name once whole)
 static void leaveReading(Run& r)
@@ -251,9 +251,9 @@ static int runGba(Run& r)
 	page.raw().setTextSize(textSize());
 	StickOnPages stick(switchedOn(SW_STICK, r.data));
 	gba::Host host(comp, state, switchedOn(SW_CHALLENGE, r.data));
+	bool linked = false, inBattle = false;
 	DexOrder dex(page.raw(), state);
 	std::shared_ptr<const nds::RomData> rom;
-	bool linked = false, inBattle = false;
 	nds::runUntil(r.ov, page, over, [&](double now)
 	{
 		stick.turn(r, page, now);
@@ -337,10 +337,10 @@ static int runNds(Run& r)
 	nds::PagesPage page(r.ov, r.assets, r.light);
 	page.raw().setTextSize(textSize());
 	StickOnPages stick(switchedOn(SW_STICK, r.data));
-	DexOrder dex(page.raw(), cache);
 	nds::PageData base;
 	base.reading = true;
 	page.setData(base);
+	DexOrder dex(page.raw(), cache);
 	struct Loaded { nds::PageData d; nds::RamHints hints; };
 	std::atomic<bool> stop{ false };
 	// the ROM's names, sprites, places and trainers (decoded once, then from the card's cache), and our guide
