@@ -175,6 +175,9 @@ namespace banana::nds
 		uint16_t trainerId = 0;					// the opponent (RomData::trainers), 0 wild
 		std::vector<Mon> foeParty;				// a trainer's whole team as the game holds it
 		uint32_t turn = 0;
+		// (Gen III) in the Safari Zone: none of ours is there. The balls and the steps left, the wild one's catch and flee
+		// factors, 0-20 (-1: not known), and the turns it still is angry (a rock) or eats (bait)
+		struct Safari { bool on = false; int balls = -1, steps = -1, caught = -1, flee = -1, angry = 0, eating = 0; } safari;
 	};
 	// the bag's pockets in Live::bag below (the same keys for both generations; Gen V keeps its Poké Balls among the items)
 	enum Pocket : uint8_t { POCKET_ITEMS, POCKET_MEDICINE, POCKET_BALLS, POCKET_TMS, POCKET_BERRIES, POCKET_MAIL,
@@ -281,6 +284,7 @@ namespace banana::nds
 		std::vector<CatchChance> catching;		// wild battles: every ball in the bag, the best first
 		int catchFoe = 0;						// whose chances they are (Battle::foes)
 		std::string catchHint;					// what would raise them, or keeps a ball from being thrown
+		float safariCatch = -1, safariFlee = -1;	// the Safari Zone: one ball's chance, and that it runs after a turn (%; -1 not known)
 		int teamScore = 0; std::vector<ScorePart> scoreParts;
 		const Milestone* next = nullptr; std::vector<std::string> nextProblems;
 		std::vector<bool> done;					// the guide's milestones, by their place in it: done

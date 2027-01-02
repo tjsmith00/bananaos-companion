@@ -377,6 +377,7 @@ namespace banana::nds
 		bool newHeavy = false;			// its steps are 100, 200 and 300 kg
 		bool byType = false;			// Heart & Soul's Apricorn Balls: x4 for some types too
 		float sleep = 2, freeze = 2;
+		bool safariSlip = false;		// (Unbound's Safari Ball keeps what the division by 100 leaves over, not its result)
 		int lowLevel = 0;				// 9: (36 - 2 * level) / 10 to level 13; 8: (30 - level) / 10 to level 20
 		const uint8_t* badgeLevels = nullptr;	// each badge missing of the eight, for a Pokémon above its level: x0.8
 	};
@@ -392,7 +393,7 @@ namespace banana::nds
 		else if (h == "unbound")
 		{
 			r.net = r.repeat = 3.5f; r.quick = 5; r.timer = 0.3f; r.nestFrom = 41; r.nestTo = 30; r.diveOnWater = true;
-			r.sleep = 2.5f; r.freeze = 1.5f; r.lowLevel = 8;
+			r.sleep = 2.5f; r.freeze = 1.5f; r.lowLevel = 8; r.safariSlip = true;
 		}
 		else if (h == "heart-and-soul")
 		{
@@ -487,7 +488,8 @@ namespace banana::nds
 		const uint32_t st = wild.status;
 		const bool other = st & (0x08 | 0x10 | 0x40 | 0x80);
 		const float sm = st & 7 ? r.sleep : st & 0x20 ? r.freeze : other ? 1.5f : 1.0f;
-		const int rate = std::max(1, s->catchRate + more);
+		int rate = std::max(1, s->catchRate + more);
+		if (c.safariFactor >= 0) rate = r.safariSlip ? c.safariFactor * 1275 % 100 : c.safariFactor * 1275 / 100;
 		if (g != Gen::V)
 		{
 			double by = b;
@@ -1067,10 +1069,31 @@ namespace banana::nds
 		if (bestAvg > 0) out[bestI].best = true;
 	}
 
+	// the Safari Zone: a ball's chance by the catch factor, which a rock or going near raises and bait lowers, and that the
+	// wild one runs: 5% for each of its flee factor, which FireRed and LeafGreen double while it is angry and quarter while
+	// it eats. It makes up its mind before the player does: what the player does counts from the next turn on
+	static void safariAdvice(Gen g, const RomData& rom, const Live& l, Advice& a)
+	{
+		const Battle& b = l.battle;
+		const Battle::Safari& z = b.safari;
+		const Mon& wild = b.foes[0].mon;
+		if (!b.foes[0].present) return;
+		if (z.caught >= 0)
+		{
+			CatchContext c;
+			c.badges = __builtin_popcount(l.badges & 0xff);
+			c.safariFactor = z.caught;
+			a.safariCatch = 100 * catchChance(g, rom, wild, I_SAFARI, c);
+		}
+		if (z.flee >= 0)
+			a.safariFlee = 5.0f * (z.angry ? std::min(20, z.flee * 2) : z.eating ? std::max(1, z.flee / 4) : z.flee);
+	}
+
 	static void battleAdvice(Gen g, const RomData& rom, const Live& l, Advice& a)
 	{
 		const Battle& b = l.battle;
 		if (b.kind == BattleKind::NONE) return;
+		if (b.safari.on) { safariAdvice(g, rom, l, a); return; }
 		auto stands = [&](const Battler& x) { return x.present && x.mon.hp; };
 		const int ours = stands(b.ours[0]) + stands(b.ours[1]), foes = stands(b.foes[0]) + stands(b.foes[1]);
 		// what a move that hits more than one keeps: three quarters. The GBA games' own: half, and all of it when it hits

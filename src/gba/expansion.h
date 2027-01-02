@@ -61,6 +61,9 @@ namespace banana::gba
 		// Care and the roaming Pokémon in SaveBlock1, and where that one's map is kept (RAM)
 		int morningFrom = 6, dayFrom = 10, nightFrom = 20;	// (the clock's hours they start at: the engine's own unless its code says)
 		uint32_t turn = 0, clock = 0, dayCare = 0, roamer = 0, roamerAt = 0;
+		// the Safari Zone's balls left (the steps two bytes on), the pointer to the battle's struct, and in that the flee
+		// factor (the catch factor after it)
+		uint32_t safariBalls = 0, battleStruct = 0; int safariFlee = 0;
 		int monSize = 0, battlerSize = 0, sb1Pos = 0;
 		bool plainMons = false;			// (SoulGold: no encryption, its own field layout)
 		std::vector<std::string> checks;	// how each was found and what agreed (or didn't)

@@ -722,6 +722,76 @@ static void testDoubles()
 	CHECK(c.takeChanged() && c.snapshot().turn == 3);
 }
 
+// a Safari Zone battle: nobody of ours in it, the balls and the steps, and the wild one's factors in the battle's struct,
+// where its pointer says (Ruby: always at one place)
+static void testSafari()
+{
+	struct Game { const char* code; uint32_t balls, pointer, at; bool moods; };
+	static const Game GAMES[] = {
+		{ "AXVE", 0x02038808, 0, 0x02016086, false }, { "BPEE", 0x0203a04c, 0x0202449c, 0x02000079, false },
+		{ "BPRE", 0x02039994, 0x02023fe8, 0x02000079, true },
+	};
+	for (const Game& g : GAMES)
+	{
+		char balls[24];
+		snprintf(balls, sizeof balls, "%x 4", g.balls);
+		const std::vector<uint8_t> h = header(g.code);
+		Companion c;
+		c.openWith(detectGame(h.data(), h.size()));
+		c.setTables(someTables());
+		const std::vector<uint8_t> ours = party({ partySlot(Plain{ 0x11111111, 0x22222222, "MUDKIP", 283, 0, { 33, 0, 0, 0 }, { 35, 0, 0, 0 }, 0, 0, 12, 30, 35, false }) });
+		std::vector<uint8_t> mons = slots({ std::vector<uint8_t>(0x58, 0), battler(286, "POOCHYENA", 25, 50, 50, DARK, DARK, { 33 }) }, 4 * 0x58);
+		// (the wild one in its party; the battle's slot still has the last battle's at first)
+		const std::vector<uint8_t> met = party({ partySlot(Plain{ 0x99999999, 0x1234, "POOCHYENA", 286, 0, { 33, 0, 0, 0 }, { 35, 0, 0, 0 }, 0, 0, 25, 50, 50, false }) });
+		put32(&mons[0x58 + 0x48], 0x77777777);
+		uint8_t flags = 0x84;
+		uint32_t moved = 0;		// (the struct, on the heap)
+		std::vector<uint8_t> factors = { 0, 0, 0, 0 };
+		double now = 0;
+		std::string asked;
+		auto round = [&]
+		{
+			asked = c.requests(now += 300);
+			feed(c, answerReads(asked, [&](uint32_t a, size_t n)
+			{
+				std::vector<uint8_t> v(n, 0);
+				if (a == c.game()->mainFlags) v[0] = 2;
+				else if (a == c.game()->partyCount) v[0] = 1;
+				else if (a == c.game()->party) v = ours;
+				else if (a == c.game()->battleFlags) v[0] = flags;
+				else if (a == c.game()->battleMons) v = mons;
+				else if (a == c.game()->enemyParty) v = met;
+				else if (a == g.balls) v = { 28, 0, 0xf4, 0x01 };
+				else if (a == g.pointer) put32(v.data(), 0x02000000 + moved);
+				else if (a == g.at + moved) v = factors;
+				return v;
+			}));
+		};
+		round(); round();
+		const Snapshot& s = c.snapshot();
+		CHECK(s.inBattle && s.safari.on && !s.lead.species && s.foes.empty(), "%s", g.code);
+		put32(&mons[0x58 + 0x48], 0x99999999);
+		round(); round(); round();
+		CHECK(s.foes.size() == 1 && s.safari.caught == -1 && s.safari.flee == -1);	// (the factors not set yet)
+		factors = { 2, 0, 7, 12 };
+		round();
+		EQ(s.safari.balls, 28); EQ(s.safari.steps, 500); EQ(s.safari.flee, 7); EQ(s.safari.caught, 12);
+		CHECK(asks(asked, balls));
+		EQ(s.safari.angry, g.moods ? 2 : 0);
+		c.takeChanged(); round();
+		CHECK(!c.takeChanged());
+		factors[3] = 20; round();
+		CHECK(c.takeChanged() && s.safari.caught == 20);
+		// the struct moved: what was read where it was doesn't count, and the next set reads it where it is
+		if (g.pointer) { moved = 0x400; factors = { 0, 0, 3, 5 }; round(); EQ(s.safari.caught, 20); round(); EQ(s.safari.caught, 5); }
+		factors = { 0, 0, 99, 200 }; round();		// (not a battle's)
+		CHECK(s.safari.flee <= 20 && s.safari.caught <= 20);
+		// an ordinary battle: none of it read
+		flags = 4; round(); round();
+		CHECK(!s.safari.on && s.safari.balls == -1 && !asks(asked, balls));
+	}
+}
+
 // what the Here page shows, from a save block as each game lays it out: the Repel, the Day Care with its steps, the roaming
 // Pokémon and its map, the clock
 // one in a box: a build whose reader takes a slot without a level for an empty one (SoulGold's, with its 96 bytes)
@@ -1069,6 +1139,7 @@ int main(int argc, char** argv)
 	testReplies();
 	testRounds();
 	testDoubles();
+	testSafari();
 	testBoxed();
 	testHere();
 	testFile(argc > 1 ? argv[1] : "");

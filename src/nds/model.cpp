@@ -59,7 +59,9 @@ namespace banana::nds
 	static bool sameBattle(const Battle& a, const Battle& b)
 	{
 		auto one = [](const Battler& x, const Battler& y) { return x.present == y.present && same(x.types, y.types) && same(x.stages, y.stages) && sameMon(x.mon, y.mon); };
-		return a.kind == b.kind && a.trainerId == b.trainerId && a.turn == b.turn && one(a.ours[0], b.ours[0]) && one(a.ours[1], b.ours[1]) &&
+		auto safari = [](const Battle::Safari& z) { return std::tie(z.on, z.balls, z.steps, z.caught, z.flee, z.angry, z.eating); };
+		return a.kind == b.kind && safari(a.safari) == safari(b.safari) &&
+			a.trainerId == b.trainerId && a.turn == b.turn && one(a.ours[0], b.ours[0]) && one(a.ours[1], b.ours[1]) &&
 			one(a.foes[0], b.foes[0]) && one(a.foes[1], b.foes[1]) && same(a.foeParty, b.foeParty, sameMon);
 	}
 

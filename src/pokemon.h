@@ -89,6 +89,11 @@ namespace banana::pkmn
 	// the hours the game's morning, day and night start at (the night goes on past midnight, to the morning). Ruby,
 	// Sapphire and Emerald: day from noon, night from midnight (what their day and night evolutions ask)
 	struct DayHours { uint8_t morning = 12, day = 12, night = 24; };
+	// where a Safari Zone battle's own numbers are in RAM (0: not known where). The balls left: a byte, the steps left two
+	// bytes on. The battle's struct (gBattleStruct; fixed: at that address, else a pointer to it is there), and in it the
+	// flee factor, the catch factor after it; FireRed and LeafGreen's turns of anger (a rock) and of eating (bait) before
+	// them (moods)
+	struct SafariAt { uint32_t balls = 0, battle = 0; bool fixed = false; int flee = 0; bool moods = false; };
 	// a game, or one release of it: what the companion reads and where. Told by the header's code, and by the ROM's
 	// CRC-32 for a profile that names one (a hack that keeps its base game's code but not its RAM: the one with the
 	// CRC is preferred over the code's own)
@@ -107,6 +112,7 @@ namespace banana::pkmn
 		uint32_t turn = 0;		// the battle's turns done (gBattleResults.battleTurnCounter, a byte; 0: not known where)
 		uint32_t roamerAt = 0;	// the map the roaming Pokémon is on (RAM: its group, its number)
 		uint32_t hour = 0;		// the game's own clock's hour (gLocalTime.hours, a byte; 0: none, or not known where)
+		SafariAt safari;
 		DayHours day;
 	};
 	// a ROM whose RAM and layouts its own code says (gba/expansion.cpp: pokeemerald-expansion builds, "RHHEXP" in the
@@ -260,6 +266,9 @@ namespace banana::pkmn
 		std::vector<Mon> foes;		// battler 1 (and 3 in a double battle), still standing
 		std::vector<Mon> foeParty;	// the other side's party (its count and who has fainted)
 		int turn = -1;				// the battle's turns done (-1 not known)
+		// a Safari Zone battle (gBattleTypeFlags' SAFARI bit: no Pokémon of the player's in it). What is left of the balls
+		// and the steps, and the wild one's factors, 0-20 (-1 not read); how many turns it stays angry, or eats
+		struct Safari { bool on = false; int balls = -1, steps = -1, flee = -1, caught = -1, angry = 0, eating = 0; } safari;
 		// the save's own data (read while wantExt is on: the pages want it from the start)
 		bool ext = false;
 		std::string player;
@@ -333,6 +342,8 @@ namespace banana::pkmn
 		std::string part;
 		Snapshot snap, next;
 		std::vector<uint8_t> count, party, flags, mainB, battle, enemy, foeIdB, turnB, hourB;
+		std::vector<uint8_t> safariB, structB, factorB;
+		uint32_t structUsed = 0, structSeen = 0;	// the battle's struct the set's read used, and where the last read said it is
 		bool ext = false, wantSave = false;
 		uint32_t bagPockets = 0;	// the set's bag read through gBagPockets, here (0 the save's)
 		uint32_t bagSeen[5] = {}; int bagCap[5] = {};	// its pockets, as the last read of gBagPockets had them
@@ -347,6 +358,7 @@ namespace banana::pkmn
 		bool wentBack = false;		// the last reading's play time was before the one's before it
 		void finish();
 		void saveData(Snapshot& s);
+		void safariData(Snapshot& s);
 		void hereData(Snapshot& s);		// (saveData's: what the Here page shows)
 		MonLayout monLayout() const;	// (the profile's, with what the tables say of the encryption)
 	};

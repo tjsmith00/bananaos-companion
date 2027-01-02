@@ -66,6 +66,7 @@ namespace banana::nds
 		int badges = 8;					// of the first eight (two hacks make strong Pokémon harder without them)
 		uint8_t ourLevel = 0;			// (Level Ball)
 		uint16_t ourSpecies = 0; bool ourFemale = false;	// (Love Ball)
+		int safariFactor = -1;			// a Safari Zone battle's catch factor, 0-20: in the species' catch rate's place
 	};
 	// the chance (0..1) that one throw of `ball` catches the wild Pokémon; *mult (optional) the ball's multiplier used
 	float catchChance(Gen g, const RomData& rom, const Mon& wild, uint16_t ball, const CatchContext& c, float* mult = nullptr);

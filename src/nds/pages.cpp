@@ -1242,6 +1242,8 @@ namespace banana::nds
 		void message(const std::string& title, const std::string& body, float progress = -1, const std::string& what = "");
 		void battle();
 		void allBalls(float y);
+		void safari();
+		void wildPanel(const Mon& f, float x, float y, float w, float h);
 		void switches(float y);
 		void battlerCard(const Battler& b, bool foe, float x, float y, float w, float h, bool compact, const std::string& speed,
 			const std::string& hint = "", bool pale = false);
@@ -1728,8 +1730,14 @@ namespace banana::nds
 			for (auto& m : b.foeParty) left += m.hp > 0;
 			sub = std::to_string(left) + " " + tr("of") + " " + std::to_string(b.foeParty.size()) + " " + tr("left");
 		}
+		if (b.safari.on) sub = tr("Safari Zone");
 		if (b.turn) sub += (sub.empty() ? "" : ", ") + tr("turn") + " " + std::to_string(b.turn);
+		// (what a wild one holds can be stolen, or kept with a catch; the Safari Zone's page has a place for it)
+		for (auto& f : b.foes)
+			if (wild && !b.safari.on && f.present && f.mon.item && !itemName(f.mon.item).empty())
+				sub += (sub.empty() ? "" : ", ") + (dbl ? speciesName(f.mon.species) + " " : "") + tr("holds") + " " + itemName(f.mon.item);
 		header(title, sub, true, true);
+		if (b.safari.on) { o.allBalls = false; o.mover = 0; o.switchFor = 0; o.matchFoe = -1; safari(); return; }
 		// who moves first: what most of the lead's moves say (a priority move that differs says so itself)
 		auto stands = [](const Battler& x) { return x.present && x.mon.hp; };
 		// (of our two the one picked, or the one still there; the same for the foe the page's words are about)
@@ -1860,38 +1868,7 @@ namespace banana::nds
 				}
 			}
 			else text(tr("No balls in your bag"), false, 13, 26, ry, p.muted);
-			box("bubble", 360, y, 268, bottom - y);
-			std::string nat = dt.rom && f.nature < dt.rom->natures.size() ? dt.rom->natures[f.nature] : "";
-			text(nat, true, 14, 374, y + 8, p.ink, true);
-			// (the stats the nature raises and lowers: arrows over the IV columns below)
-			int up = f.nature / 5 + 1, dn = f.nature % 5 + 1;
-			// Hidden Power at the right of the nature
-			{
-				Type ht = (Type)f.hiddenPowerType(); int hpow = f.hiddenPowerPower();
-				std::string pw = std::to_string(hpow);
-				float pww = textR(pw, true, 13, 614, y + 8, p.ink, true);
-				float cw = typeChip(ht, 0, 0, true);
-				typeChip(ht, 614 - pww - 6 - cw, y + 7);
-				const std::string hp = tr("Hidden Power");
-				const float hr = 614 - pww - 12 - cw, room = grow > 0 ? hr - 374 - measure(nat, true, 14, true) - 8 : 0;
-				text(hp, false, 12, hr - measure(hp, false, 12, false, room), y + 10, p.muted, false, room);
-			}
-			// the six IVs as columns (31 the top)
-			float iy = y + 32, cw = 40, hgt = std::max(16.0f, bottom - y - 32 - 34);
-			for (int i = 0; i < 6; i++)
-			{
-				float cx = 374 + i * cw;
-				float f31 = f.ivs[i] / 31.0f;
-				fill(cx, iy, cw - 10, hgt, barTrack());
-				fill(cx, iy + hgt * (1 - f31), cw - 10, hgt * f31, f.ivs[i] >= 30 ? p.accent : f.ivs[i] >= 20 ? Color::hex(GOOD) : f.ivs[i] >= 10 ? Color::hex(HP_YELLOW) : Color::hex(BAD));
-				std::string v = std::to_string(f.ivs[i]);
-				float vw = measure(v, true, 12, true), lw2 = measure(STAT_SHORT[i], false, 11, true);
-				text(v, true, 12, cx + (cw - 10) / 2 - vw / 2, iy + hgt + 2, p.ink, true);
-				text(STAT_SHORT[i], false, 11, cx + (cw - 10) / 2 - lw2 / 2, iy + hgt + 16, p.muted, true);
-				if (up != dn && (i == up || i == dn))
-					pixels(i == up ? PX_UP : PX_DOWN, 4, cx + (cw - 10) / 2 + lw2 / 2 + 2, iy + hgt + 20, k() > 2 ? 2 : 1,
-						[&](char) { return Color::hex(i == up ? GOOD : BAD); });
-			}
+			wildPanel(f, 360, y, 268, bottom - y);
 		}
 		else
 		{
@@ -1927,6 +1904,98 @@ namespace banana::nds
 				}
 			}
 		}
+	}
+
+	// what a wild one is: its nature, its Hidden Power and its IVs
+	void Pages::Impl::wildPanel(const Mon& f, float x, float y, float w, float h)
+	{
+		box("bubble", x, y, w, h);
+		const float bottom = y + h, left = x + 14, right = x + w - 14;
+		std::string nat = dt.rom && f.nature < dt.rom->natures.size() ? dt.rom->natures[f.nature] : "";
+		text(nat, true, 14, left, y + 8, p.ink, true);
+		// (the stats the nature raises and lowers: arrows over the IV columns below)
+		int up = f.nature / 5 + 1, dn = f.nature % 5 + 1;
+		// Hidden Power at the right of the nature
+		{
+			Type ht = (Type)f.hiddenPowerType(); int hpow = f.hiddenPowerPower();
+			std::string pw = std::to_string(hpow);
+			float pww = textR(pw, true, 13, right, y + 8, p.ink, true);
+			float cw = typeChip(ht, 0, 0, true);
+			typeChip(ht, right - pww - 6 - cw, y + 7);
+			const std::string hp = tr("Hidden Power");
+			const float hr = right - pww - 12 - cw, room = grow > 0 ? hr - left - measure(nat, true, 14, true) - 8 : 0;
+			text(hp, false, 12, hr - measure(hp, false, 12, false, room), y + 10, p.muted, false, room);
+		}
+		// the six IVs as columns (31 the top)
+		float iy = y + 32, cw = (right - left) / 6, hgt = std::max(16.0f, bottom - y - 32 - 34);
+		for (int i = 0; i < 6; i++)
+		{
+			float cx = left + i * cw;
+			float f31 = f.ivs[i] / 31.0f;
+			fill(cx, iy, cw - 10, hgt, barTrack());
+			fill(cx, iy + hgt * (1 - f31), cw - 10, hgt * f31, f.ivs[i] >= 30 ? p.accent : f.ivs[i] >= 20 ? Color::hex(GOOD) : f.ivs[i] >= 10 ? Color::hex(HP_YELLOW) : Color::hex(BAD));
+			std::string v = std::to_string(f.ivs[i]);
+			float vw = measure(v, true, 12, true), lw2 = measure(STAT_SHORT[i], false, 11, true);
+			text(v, true, 12, cx + (cw - 10) / 2 - vw / 2, iy + hgt + 2, p.ink, true);
+			text(STAT_SHORT[i], false, 11, cx + (cw - 10) / 2 - lw2 / 2, iy + hgt + 16, p.muted, true);
+			if (up != dn && (i == up || i == dn))
+				pixels(i == up ? PX_UP : PX_DOWN, 4, cx + (cw - 10) / 2 + lw2 / 2 + 2, iy + hgt + 20, k() > 2 ? 2 : 1,
+					[&](char) { return Color::hex(i == up ? GOOD : BAD); });
+		}
+	}
+
+	// the Safari Zone: nobody of ours in the battle, so no moves. What is left of the balls and the steps, the wild one,
+	// and the two chances that go up and down with what the player does
+	void Pages::Impl::safari()
+	{
+		const Battle& b = dt.live->battle;
+		const Battle::Safari& z = b.safari;
+		const Battler& foe = b.foes[0];
+		const float bottom = 416;
+		float y = 58;
+		box("bubble", 12, y, 304, 104);
+		const std::pair<const char*, int> left[2] = { { "Balls left", z.balls }, { "Steps left", z.steps } };
+		for (int i = 0; i < 2; i++)
+		{
+			const float x = 26 + i * 142;
+			text(tr(left[i].first), false, 13, x, y + 18, p.muted, false, 134);
+			text(left[i].second < 0 ? "-" : std::to_string(left[i].second), true, 30, x, y + 42, p.ink, true);
+		}
+		if (!foe.present) return;
+		battlerCard(foe, true, 324, y, 304, 104, false, "");
+		y += 112;
+		box("bubble", 12, y, 340, 132);
+		const float catches = dt.advice ? dt.advice->safariCatch : -1, runs = dt.advice ? dt.advice->safariFlee : -1;
+		auto chance = [&](const std::string& what, float percent, bool goodHigh, float at)
+		{
+			char pc[16] = "-";
+			if (percent >= 0) snprintf(pc, sizeof pc, "%.0f%%", percent);
+			const float pw = textR(pc, true, 15, 338, at, p.ink, true);
+			text(what, true, 14, 26, at, p.ink, false, 338 - pw - 10 - 26);
+			const float good = goodHigh ? percent : 100 - percent;
+			bar(26, at + 23, 312, 8, std::max(0.0f, percent) / 100, Color::hex(good >= 50 ? GOOD : good >= 20 ? HP_YELLOW : BAD));
+		};
+		chance(tr("Catch chance"), catches, true, y + 10);
+		chance(tr("Chance it runs away"), runs, false, y + 54);
+		if (z.angry || z.eating)
+		{
+			pixels(PX_SPARK, 7, 26, y + 107, k(), [&](char) { return p.accent; });
+			text(tr(z.angry ? "Angry: easier to catch, but runs sooner" : "Eating: stays longer, but harder to catch"), false, 12, 46, y + 104,
+				p.accent, false, 292);
+		}
+		const float iy = y + 140;
+		box("bubble", 12, iy, 340, bottom - iy);
+		const std::string held = itemName(foe.mon.item);
+		const std::pair<std::string, std::string> rows[2] = { { tr("Held item"), held.empty() ? tr("none") : held },
+			{ tr("Ability"), abilityName(foe.mon.ability) } };
+		for (int i = 0; i < 2; i++)
+		{
+			const float ry = iy + 20 + i * 36;
+			const float lw = text(rows[i].first, false, 13, 26, ry + 1, p.muted, false, 120);
+			const float vx = 26 + std::max(96.0f, lw + 10);
+			text(rows[i].second, true, 15, vx, ry, p.ink, true, 338 - vx);
+		}
+		wildPanel(foe.mon, 360, y, 268, bottom - y);
 	}
 
 	// every ball in the bag and its chance, from y down (a tap goes back to the moves)

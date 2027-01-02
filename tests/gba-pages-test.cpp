@@ -102,10 +102,14 @@ static bool drawGame(const std::string& f, const std::string& out, const std::st
 	b.foes[0].mon = makeMon(*r, wild, 5, 0xABCDE); b.foes[0].present = true;
 	b.foes[0].types[0] = r->species[wild].types[0]; b.foes[0].types[1] = r->species[wild].types[1];
 	b.turn = 3;
+	b.foes[0].mon.item = gba::itemToGen4(139);		// (an Oran Berry)
+	nds::Live inSafari = inBattle;
+	inSafari.battle.ours[0] = nds::Battler();
+	inSafari.battle.safari = { true, 27, 438, 14, 7, 0, 0 };
 	const nds::AdviceState st;
-	for (int pass = 0; pass < 2; pass++)
+	for (int pass = 0; pass < 3; pass++)
 	{
-		const nds::Live& l = pass ? inBattle : *live;
+		const nds::Live& l = pass == 2 ? inSafari : pass ? inBattle : *live;
 		nds::PageData pd;
 		pd.rom = r; pd.guide = gd;
 		pd.live = std::make_shared<nds::Live>(l);
@@ -117,13 +121,13 @@ static bool drawGame(const std::string& f, const std::string& out, const std::st
 		const nds::Page pages[] = { nds::Page::BATTLE, nds::Page::PARTY, nds::Page::TEAM, nds::Page::HERE, nds::Page::MAP, nds::Page::GUIDE, nds::Page::DEX, nds::Page::LOG };
 		for (nds::Page p : pages)
 		{
-			if (pass == 1 && p != nds::Page::BATTLE) continue;
+			if (pass && p != nds::Page::BATTLE) continue;
 			if (p == nds::Page::DEX) pg.showSpecies(live->party[0].species);
 			pg.show(p);
 			pg.render();
 			pg.update(0);
 			pg.render();
-			const std::string name = out + "/" + tag + "-" + nds::pageName(p) + (pass ? "-wild" : "") + ".png";
+			const std::string name = out + "/" + tag + "-" + nds::pageName(p) + (pass == 2 ? "-safari" : pass ? "-wild" : "") + ".png";
 			CHECK(savePng(be, 1, name), "%s", name.c_str());
 		}
 	}

@@ -257,6 +257,39 @@ static void testBallRules()
 	CHECK(mult(Gen::III, "unbound", 4, badges(8, 5)).second > mult(Gen::III, "unbound", 4, badges(8, 40)).second);
 }
 
+// the Safari Zone: the chances by the battle's own factors
+static void testSafari()
+{
+	auto chances = [](const char* hack, Battle::Safari z)
+	{
+		auto r = std::make_shared<FakeRom>(rom(Gen::III));
+		r->game.hack = hack; r->game.modern = *hack != 0;
+		r->species[129].catchRate = 255;	// (the factor counts, not this)
+		Live l; l.valid = true; l.badges = 0xff;
+		l.battle.kind = BattleKind::WILD; l.battle.safari = z;
+		Battler& foe = l.battle.foes[0];
+		foe.present = true; foe.mon.species = 129; foe.mon.level = 25; foe.mon.hp = foe.mon.maxHp = 60;
+		GuideData g; AdviceState st;
+		const Advice a = computeAdvice(*r, l, &g, st);
+		CHECK(a.catching.empty() && a.switches.empty() && a.moves[0][0].empty());
+		return std::make_pair(a.safariCatch, a.safariFlee);
+	};
+	auto of = [](int caught, int flee, int angry = 0, int eating = 0) { return Battle::Safari{ true, 30, 500, caught, flee, angry, eating }; };
+	// factor 3: 3 * 1275 / 100 = 38, x1.5 = 57, a third of it at full HP = 19. The fourth roots as the game takes them
+	// (938 -> 30; 1048560 / 30 = 34952 of 65536, four times)
+	CHECK(std::fabs(chances("", of(3, 3)).first - 8.09f) < 0.05f, "%g%%", chances("", of(3, 3)).first);
+	CHECK(chances("", of(20, 3)).first > chances("", of(7, 3)).first);
+	EQ(chances("", of(3, 3)).second, 15.0f);
+	EQ(chances("", of(3, 20)).second, 100.0f);
+	// FireRed and LeafGreen: angry twice as likely to run, to 100%; eating a quarter, 5% at the least
+	EQ(chances("", of(3, 7, 2)).second, 70.0f); EQ(chances("", of(3, 15, 2)).second, 100.0f);
+	EQ(chances("", of(3, 9, 0, 3)).second, 10.0f); EQ(chances("", of(3, 2, 0, 3)).second, 5.0f);
+	// not read: not said
+	CHECK(chances("", of(-1, -1)).first < 0 && chances("", of(-1, -1)).second < 0);
+	// Unbound keeps what the division leaves over: 4 * 1275 = 5100, so nothing
+	CHECK(chances("unbound", of(4, 3)).first < chances("unbound", of(1, 3)).first);
+}
+
 static void testCatchContext()
 {
 	auto odds = [](Gen gen, std::vector<Encounter> met, Ground ground, auto change)
@@ -1171,6 +1204,7 @@ int main()
 	testNewEntries();
 	testDamage();
 	testCatch();
+	testSafari();
 	testCatchContext();
 	testBallRules();
 	testMovePowers();

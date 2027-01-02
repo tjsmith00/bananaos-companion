@@ -931,6 +931,133 @@ namespace banana::gba
 			L.checks.push_back("battle results: " + hex(best) + ", the turn counter " + hex(L.turn));
 		}
 
+		// what the registers hold over a stretch of code, as far as it can be told: a number, or a pointer read from RAM at
+		// an address and a number added to it. Each byte read or written through such a pointer goes to
+		// seen(the RAM address of the pointer, the offset in what it points to)
+		struct Follow
+		{
+			enum Kind { NOTHING, NUMBER, POINTED };
+			struct Reg { Kind kind = NOTHING; uint32_t at = 0, n = 0; } r[16];
+			template <class F> void run(const Code& c, size_t a, int steps, F seen)
+			{
+				for (; steps-- > 0; a += 2)
+				{
+					const uint16_t i = c.h(a);
+					const int op = i >> 11, d = i & 7, s = i >> 3 & 7, m = i >> 6 & 7, d8 = i >> 8 & 7, imm = i >> 6 & 31;
+					auto sum = [](const Reg& x, const Reg& y) -> Reg
+					{
+						if (x.kind == NUMBER && y.kind == NUMBER) return { NUMBER, 0, x.n + y.n };
+						if (x.kind == POINTED && y.kind == NUMBER) return { POINTED, x.at, x.n + y.n };
+						if (x.kind == NUMBER && y.kind == POINTED) return { POINTED, y.at, x.n + y.n };
+						return {};
+					};
+					auto byte = [&](const Reg& to) { if (to.kind == POINTED) seen(to.at, to.n); };
+					if (op == 0x09) { const uint32_t v = c.literal(a); r[d8] = v ? Reg{ NUMBER, 0, v } : Reg{}; }
+					else if (op == 0x04) r[d8] = { NUMBER, 0, (uint32_t)(i & 0xff) };						// movs r, #n
+					else if (op == 0x06) r[d8] = sum(r[d8], { NUMBER, 0, (uint32_t)(i & 0xff) });			// adds r, #n
+					else if (op == 0x07) r[d8] = sum(r[d8], { NUMBER, 0, 0u - (i & 0xff) });				// subs r, #n
+					else if (i >> 9 == 0x0c) r[d] = sum(r[s], r[m]);										// adds rd, rs, rm
+					else if (i >> 9 == 0x0e) r[d] = sum(r[s], { NUMBER, 0, (uint32_t)m });				// adds rd, rs, #n
+					else if (op == 0x00) { r[d] = r[s]; if (imm) r[d] = r[s].kind == NUMBER ? Reg{ NUMBER, 0, r[s].n << imm } : Reg{}; }
+					else if (i >> 8 == 0x46) r[d | (i >> 4 & 8)] = r[i >> 3 & 15];						// mov, the high ones too
+					else if (op == 0x0d)	// ldr rd, [rs, #n]: a pointer out of RAM
+						r[d] = r[s].kind == NUMBER && r[s].n >> 24 == 2 ? Reg{ POINTED, r[s].n + (uint32_t)imm * 4, 0 } : Reg{};
+					else if (op == 0x0e) byte(sum(r[s], { NUMBER, 0, (uint32_t)imm }));				// strb rd, [rs, #n]
+					else if (op == 0x0f) { byte(sum(r[s], { NUMBER, 0, (uint32_t)imm })); r[d] = {}; }	// ldrb
+					else if (i >> 9 == 0x2a) byte(sum(r[s], r[m]));									// strb rd, [rs, rm]
+					else if (i >> 9 == 0x2e) { byte(sum(r[s], r[m])); r[d] = {}; }					// ldrb
+					else if (op == 0x1e) { for (int k = 0; k < 4; k++) r[k] = {}; r[12] = {}; a += 2; }	// bl: r0-r3 are its own
+					else if (op == 0x1c || i >> 8 == 0xbd || i >> 8 == 0x47) return;						// b, pop pc, bx
+					else if (op <= 0x03 || i >> 10 == 0x10 || op == 0x0b || op == 0x11) r[d] = {};			// (anything else put in rd)
+				}
+			}
+		};
+
+		// the Safari Zone: entering it sets 30 balls, and the steps in the halfword two bytes on. A battle starts there with
+		// the catch factor worked out (catch rate x 100 / 1275) and the flee factor, the byte before it, at 3
+		void findSafari(const Code& c, ExpansionLayout& L)
+		{
+			std::set<uint32_t> balls;
+			for (auto& e : c.loads)
+				for (const Load& l : e.second)
+				{
+					if (e.first >> 24 != 2) break;
+					int thirty = 0;			// the registers with 30 in them
+					bool set = false, steps = false;
+					for (size_t a = l.at < 8 ? 0 : l.at - 8; a < (size_t)l.at + 24; a += 2)
+					{
+						const uint16_t i = c.h(a);
+						if (i >> 11 == 0x1e) { a += 2; continue; }	// bl
+						if (i >> 11 == 4) thirty = (i & 0xff) == 30 ? thirty | 1 << (i >> 8 & 7) : thirty & ~(1 << (i >> 8 & 7));
+						set = set || (a > l.at && (i & ~7) == (0x7000 | l.reg << 3) && thirty >> (i & 7) & 1);	// strb #30, [base]
+						steps = steps || (set && (i & 0xfff8) == (0x8040 | l.reg << 3));					// strh r, [base, #2]
+						steps = steps || (set && c.literal(a) == e.first + 2);
+					}
+					if (set && steps) balls.insert(e.first);
+				}
+			if (balls.size() == 1) L.safariBalls = *balls.begin();
+			// where a battle's start puts the two: after the division, its result first, then the 3 a byte before it
+			int flee = -1;
+			for (size_t p = 0; p + 4 <= c.end && flee < 0; p += 4)
+			{
+				if (le32(c.rom + p) != 1275) continue;
+				for (size_t a = p < 1024 ? 0 : p - 1024; a < p && flee < 0; a += 2)
+				{
+					if (c.h(a) >> 11 != 9 || ((a + 4) & ~(size_t)3) + (size_t)(c.h(a) & 0xff) * 4 != p) continue;
+					size_t q = a + 2;
+					while (q < a + 12 && c.h(q) >> 11 != 0x1e) q += 2;	// bl
+					if (q >= a + 12) continue;
+					q += 4;
+					int caught = -1;
+					uint32_t num[8] = {};
+					bool known[8] = {};
+					for (int k = 0; k < 20 && flee < 0; k++, q += 2)
+					{
+						const uint16_t i = c.h(q);
+						const int op = i >> 11, d = i >> 8 & 7, lo = i & 7, s = i >> 3 & 7, m = i >> 6 & 7;
+						if (op == 4) { num[d] = i & 0xff; known[d] = true; }
+						else if (op == 6) num[d] += i & 0xff;
+						else if (op == 7) num[d] -= i & 0xff;
+						else if (op == 0 && i >> 6) { num[lo] = num[s] << (i >> 6 & 31); known[lo] = known[s]; }
+						else if (i >> 9 == 0x2a && known[m])	// strb r, [struct, #n]
+						{
+							if (caught < 0 && lo == 0) caught = (int)num[m];
+							else if (caught > 0 && (int)num[m] == caught - 1 && known[lo] && num[lo] == 3) flee = (int)num[m];
+						}
+						else if (op == 0x1e) break;
+					}
+				}
+			}
+			// the pointer to it: the one the code reads both through the most
+			if (flee > 0)
+			{
+				std::map<uint32_t, std::pair<int, int>> votes;
+				for (auto& e : c.loads)
+					for (const Load& l : e.second)
+					{
+						if (e.first >> 24 != 2) break;
+						Follow f;
+						f.run(c, l.at, 14, [&](uint32_t at, uint32_t off)
+						{
+							if (at - e.first > 0x40) return;
+							votes[at].first += off == (uint32_t)flee;
+							votes[at].second += off == (uint32_t)flee + 1;
+						});
+					}
+				int most = 0, next = 0;
+				for (auto& v : votes)
+				{
+					const int k = std::min(v.second.first, v.second.second);
+					if (k > most) { next = most; most = k; L.battleStruct = v.first; }
+					else next = std::max(next, k);
+				}
+				if (most < 1 || next * 2 >= most) L.battleStruct = 0;
+				else L.safariFlee = flee;
+			}
+			L.checks.push_back("Safari Zone: balls " + hex(L.safariBalls) + " (of " + std::to_string(balls.size()) + "), the battle's struct " +
+				hex(L.battleStruct) + ", its flee factor at " + hex((uint32_t)std::max(0, flee)));
+		}
+
 		// gLocalTime: worked out from the clock and SaveBlock2's localTimeOffset (at 0x98, or a little on in a fork) in one
 		// short function, their addresses beside each other
 		void findClock(const Code& c, ExpansionLayout& L)
@@ -1184,6 +1311,7 @@ namespace banana::gba
 			findOpponent(c, L);
 			findBattleResults(c, L);
 			findClock(c, L);
+			findSafari(c, L);
 			findDayCare(c, L);
 			findRoamer(c, L);
 		}
@@ -1586,6 +1714,7 @@ namespace banana::gba
 		p->fixedSave = false; p->sb1 = L.sb1; p->sb2 = L.sb2;
 		p->opponent = L.opponent;
 		p->turn = L.turn; p->roamerAt = L.roamerAt;
+		p->safari = { L.safariBalls, L.battleStruct, false, L.safariFlee, false };
 		p->hour = L.clock ? L.clock + 2 : 0;
 		p->day = { (uint8_t)L.morningFrom, (uint8_t)L.dayFrom, (uint8_t)L.nightFrom };	// (the evening, an hour, counted in the day)
 		pkmn::SaveLayout& S = p->save;

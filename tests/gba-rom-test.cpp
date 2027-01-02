@@ -240,6 +240,40 @@ static void checkSprites(const RomData& r, bool emerald, const std::string& pngD
 	}
 }
 
+// the Safari Zone's addresses, by the code that sets them: the balls and the steps stored from addresses kept side by side
+// (entering it), and the two factors after the catch rate's division by 1275 (a battle's start)
+static void checkSafari(const RomBytes& b, const pkmn::GameProfile* p)
+{
+	CHECK(p && p->safari.balls && p->safari.battle);
+	if (!p) return;
+	const pkmn::SafariAt& z = p->safari;
+	auto word = [&](size_t a) -> uint32_t
+	{
+		if (a + 4 > b.size()) return 0;
+		const uint8_t* p4 = b.data() + a;
+		return p4[0] | p4[1] << 8 | p4[2] << 16 | (uint32_t)p4[3] << 24;
+	};
+	bool entering = false, factors = false;
+	for (size_t a = 0; a + 4 <= b.size() && a < 0x200000; a += 4)
+	{
+		entering = entering || (word(a) == z.balls && word(a + 4) == z.balls + 2);
+		if (word(a) != 1275) continue;
+		// (the function's pool has the struct's address, or, in Ruby and Sapphire, the factors' places in it)
+		bool base = false, caught = false, flee = false;
+		for (size_t k = a < 0x400 ? 0 : a - 0x400; k < a + 0x100; k += 2)
+		{
+			const uint32_t v = k % 4 ? 0 : word(k);
+			const uint16_t i = (uint16_t)word(k);
+			base = base || v == z.battle;
+			flee = flee || (z.fixed ? v == (uint32_t)z.flee : (i & 0xf8ff) == (0x3000 | z.flee));	// adds r, #n
+			caught = caught || (z.fixed ? v == (uint32_t)z.flee + 1 : (i & 0xf8ff) == (0x3000 | (z.flee + 1)));
+		}
+		factors = factors || (base && caught && flee);
+	}
+	CHECK(entering, "%s: no code sets the balls at %08x", p->name, z.balls);
+	CHECK(factors, "%s: no battle starts with the factors at %x", p->name, (unsigned)z.flee);
+}
+
 static void testRom(const std::string& path, const std::string& pngDir)
 {
 	auto rom = std::make_shared<const RomBytes>(readFile(path));
@@ -248,6 +282,7 @@ static void testRom(const std::string& path, const std::string& pngDir)
 	double detectMs = msSince(t0);
 	if (g.id == GameId::NONE || g.id == GameId::HACK) { fprintf(stderr, "%s: not one of the five, skipped\n", path.c_str()); return; }
 	EQ(gba::detectGame(rom->data(), rom->size()).romHash, g.romHash);
+	checkSafari(*rom, pkmn::detectGame(rom->data(), rom->size()));
 	if (g.id != GameId::RUBY && g.id != GameId::SAPPHIRE)
 	{
 		// a ROM hack the list doesn't know isn't supported: its species names moved to a longer table (a CFRU FireRed, a

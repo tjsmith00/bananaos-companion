@@ -112,12 +112,18 @@ namespace banana::gba
 		l->trainerKnown = s.tid >= 0;
 		if (s.sid >= 0) l->sid = (uint16_t)s.sid;
 		for (const auto& m : s.party) l->party.push_back(toMon(m, t, rom, item, true, species));
-		if (s.inBattle && s.lead.species)
+		const bool safari = s.inBattle && s.safari.on && !s.foes.empty();	// (nobody of ours in that one)
+		if (safari || (s.inBattle && s.lead.species))
 		{
 			nds::Battle& b = l->battle;
 			b.kind = s.trainerBattle ? (s.doubles ? nds::BattleKind::DOUBLE_TRAINER : nds::BattleKind::TRAINER)
 				: (s.doubles ? nds::BattleKind::DOUBLE_WILD : nds::BattleKind::WILD);
-			b.ours[0] = battler(s.lead, t, rom, item, species);
+			if (safari)
+			{
+				const pkmn::Snapshot::Safari& z = s.safari;
+				b.safari = { true, z.balls, z.steps, z.caught, z.flee, z.angry, z.eating };
+			}
+			else b.ours[0] = battler(s.lead, t, rom, item, species);
 			if (s.doubles) b.ours[1] = battler(s.mate, t, rom, item, species);
 			for (size_t i = 0; i < s.foes.size() && i < 2; i++) b.foes[i] = battler(s.foes[i], t, rom, item, species);
 			for (const auto& m : s.foeParty) b.foeParty.push_back(toMon(m, t, rom, item, true, species));
