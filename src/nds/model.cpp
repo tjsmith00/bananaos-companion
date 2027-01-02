@@ -3,6 +3,8 @@
 #include "nds/model.h"
 #include <atomic>
 #include <algorithm>
+#include <cmath>
+#include <set>
 #include <iterator>
 #include <cstring>
 #include <tuple>
@@ -188,15 +190,36 @@ namespace banana::nds
 		return true;
 	}
 
-	std::vector<uint16_t> wildZones(const RomData& rom, const std::string& place, int map, float x, float y)
+	std::vector<uint16_t> wildZones(const RomData& rom, int map, float x, float y, std::string* place)
 	{
+		if (place) place->clear();
+		if (map < 0 || map >= (int)rom.regionMaps.size()) return {};
+		auto layer = [&](int i) { return i >= 0 && i < (int)rom.regionMaps.size() && rom.regionMaps[(size_t)i].name == rom.regionMaps[(size_t)map].name; };
 		std::vector<std::string> names;
-		if (!place.empty()) names.push_back(place);
+		std::set<uint16_t> drawn;	// (the names that have squares of their own)
+		for (int i = 0; i < (int)rom.regionMaps.size(); i++)
+		{
+			if (!layer(i)) continue;
+			const RegionMap& m = rom.regionMaps[(size_t)i];
+			const int cx = (int)std::floor((x - m.cellX) / std::max(1, m.cell)), cy = (int)std::floor((y - m.cellY) / std::max(1, m.cell));
+			for (size_t c = 0; c < m.cells.size(); c++)
+			{
+				if (m.cells[c] >= rom.locationNames.size()) continue;
+				drawn.insert(m.cells[c]);
+				if (cx < 0 || cy < 0 || cx >= m.gridW || c != (size_t)cy * (size_t)m.gridW + (size_t)cx) continue;
+				const std::string& n = rom.locationNames[m.cells[c]];
+				if (!n.empty() && std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
+			}
+		}
+		if (place && !names.empty()) *place = names[0];
+		// (one with squares is only at those: its spot is all of them in one rectangle, with a bent route's corner in it)
+		auto hasSquares = [&](const std::string& n) { return std::any_of(drawn.begin(), drawn.end(), [&](uint16_t id) { return rom.locationNames[id] == n; }); };
 		for (auto& z : rom.zones)
 		{
 			const MapSpot& s = z.second.spot;
-			if (s.map == map && map >= 0 && x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h && !z.second.name.empty() && !z.second.encounters.empty() &&
-				std::find(names.begin(), names.end(), z.second.name) == names.end()) names.push_back(z.second.name);
+			const std::string& n = z.second.name;
+			if (layer(s.map) && x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h && !n.empty() && !z.second.encounters.empty() &&
+				std::find(names.begin(), names.end(), n) == names.end() && !hasSquares(n)) names.push_back(n);
 		}
 		std::vector<uint16_t> v;
 		for (auto& n : names)

@@ -156,9 +156,10 @@ namespace banana::nds
 		virtual ~RomData() = default;
 	};
 
-	// the zones with wild Pokémon at a point of a town map (its picture's px): the place's own by its name (a cave is a zone
-	// a floor), then those of the caves and buildings whose spot is there. Two of a name with the same ones count once
-	std::vector<uint16_t> wildZones(const RomData& rom, const std::string& place, int map, float x, float y);
+	// the zones with wild Pokémon at a point of a town map (its picture's px): those named by the map's square there (a cave
+	// is a zone a floor), then those of the caves and buildings whose spot is there. Two of a name with the same ones count
+	// once. Maps of one name are one drawn in layers (FireRed's places and dungeons). place: what the square is named
+	std::vector<uint16_t> wildZones(const RomData& rom, int map, float x, float y, std::string* place = nullptr);
 
 	// ---- live state (the RAM reader's product, refreshed a few times a second) --------------------------------
 	struct Mon

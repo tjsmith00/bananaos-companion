@@ -801,9 +801,22 @@ static void testMapPlaces(int width)
 	r.zones[900] = r.zones[Z_ETERNA_FOREST];	// (the forest's other part, with one more; and a third like the first)
 	r.zones[900].encounters.push_back(enc(41, 5, 5, 1));
 	r.zones[901] = r.zones[Z_ETERNA_FOREST];
-	const std::vector<uint16_t> there = wildZones(r, "Route 205", 0, 36, 44);
+	const std::vector<uint16_t> there = wildZones(r, 0, 36, 44);
 	CHECK(there == (std::vector<uint16_t>{ Z_R205, Z_ETERNA_FOREST, 900 }), "the place first, then what is there, the same one once (%zu)", there.size());
-	CHECK(wildZones(r, "Eterna City", 0, 44, 44).empty() && wildZones(r, "", 1, 36, 44).empty(), "nobody, and another map");
+	std::string name;
+	CHECK(wildZones(r, 0, 44, 44, &name).empty() && name == "Eterna City" && wildZones(r, 1, 36, 44, &name).empty() && name.empty(), "nobody, and no such map");
+	// a bent route's rectangle holds squares that aren't its
+	r.zones[Z_R205].spot.w = r.zones[Z_R205].spot.h = 24;
+	CHECK(wildZones(r, 0, 44, 44).empty() && wildZones(r, 0, 36, 60).empty(), "a town and an empty square in a route's bend");
+	// a map in two layers, the caves on the second: both told by either
+	r.regionMaps.push_back(m);
+	r.regionMaps[1].cells.assign(20 * 18, 0xffff);
+	for (uint16_t z : { (uint16_t)Z_ETERNA_FOREST, (uint16_t)900, (uint16_t)901 }) r.zones[z].spot.map = 1;
+	CHECK(wildZones(r, 0, 36, 44, &name) == there && name == "Route 205" && wildZones(r, 1, 36, 44) == there, "two layers");
+	r.regionMaps[1].name = "Kanto";
+	CHECK(wildZones(r, 0, 36, 44).size() == 1 && wildZones(r, 1, 36, 44).size() == 2, "two maps");
+	r.regionMaps.pop_back();
+	for (uint16_t z : { (uint16_t)Z_ETERNA_FOREST, (uint16_t)900, (uint16_t)901 }) r.zones[z].spot.map = 0;
 	// (the picture is drawn at twice its size on the small panel, from 160, 93)
 	const float k = width == 640 ? 2 : std::floor(346 * a.s / 144) / a.s, ox = 12 + (616 - 160 * k) / 2, oy = 60 + (354 - 144 * k) / 2;
 	auto tapMap = [&](float x, float y) { return a.tap(ox + x * k, oy + y * k); };
@@ -825,6 +838,16 @@ static void testMapPlaces(int width)
 	tapMap(36, 44);
 	pg.render();
 	CHECK(a.tap(Panel::tabX(Page::HERE), Panel::TAB_Y) == Action::REDRAW && pg.placeShown() < 0 && a.picture() == own, "the Here tab: where the player is");
+	// one long enough to scroll leaves the player's own page at its top
+	for (int i = 0; i < 12; i++) r.zones[Z_R205].encounters.push_back(enc((uint16_t)(1 + i), 5, 5, 1));
+	pg.show(Page::MAP);
+	pg.render();
+	tapMap(36, 44);
+	pg.render();
+	a.drag(300, 380, 100);
+	CHECK(pg.scrollOf(Page::HERE) > 100, "scrolled (%.0f)", pg.scrollOf(Page::HERE));
+	pg.show(Page::HERE);
+	CHECK(pg.scrollOf(Page::HERE) == 0 && a.picture() == own, "the player's own from its top");
 	// where the player is themself: that part first
 	PageData d = with(pt, [](Live& l) { l.zone = 900; });
 	a.show(d, Page::MAP);

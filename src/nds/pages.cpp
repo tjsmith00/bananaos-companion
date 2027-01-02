@@ -2522,16 +2522,7 @@ namespace banana::nds
 		// a tap: the wild Pokémon of the place under it; one without any is named for 3 s
 		hit(ax, ay, aw, ah, [this, ox, oy, k, mi]
 		{
-			const RegionMap& mm = dt.rom->regionMaps[mi];
-			const int cx = (int)std::floor((X(pressUpX) - ox) / k - mm.cellX) / std::max(1, mm.cell);
-			const int cy = (int)std::floor((X(pressUpY) - oy) / k - mm.cellY) / std::max(1, mm.cell);
-			mapTapped.clear();
-			if (cx >= 0 && cy >= 0 && cx < mm.gridW && cy < mm.gridH)
-			{
-				const uint16_t id = mm.cells[(size_t)cy * mm.gridW + cx];
-				if (id != 0xFFFF && id < dt.rom->locationNames.size()) mapTapped = dt.rom->locationNames[id];
-			}
-			const std::vector<uint16_t> zs = wildZones(*dt.rom, mapTapped, mi, (X(pressUpX) - ox) / k, (X(pressUpY) - oy) / k);
+			const std::vector<uint16_t> zs = wildZones(*dt.rom, mi, (X(pressUpX) - ox) / k, (X(pressUpY) - oy) / k, &mapTapped);
 			if (!zs.empty()) { mapTapped.clear(); openPlace(zs); return; }
 			if (!mapTapped.empty()) mapTapped += ": " + tr("No wild Pokémon here");
 			mapTappedUntil = now + 3000;
@@ -3358,7 +3349,8 @@ namespace banana::nds
 		if (pg != cur) { d->stopFling(); d->onDetail = false; }
 		if (pg == Page::BATTLE && pg != cur) { matchFoe = -1; allBalls = false; mover = 0; switchFor = 0; }	// (a battle's page opens on the moves, not the last one's matchups)
 		cur = pg;
-		d->places.clear();
+		// (from a place of the Map's to the player's own: from its top, where its new notices are)
+		if (!d->places.empty()) { d->stopFling(); d->scrolls[d->scrollId(Page::HERE, 0)].y = 0; d->places.clear(); }
 		d->markSeen(pg);
 	}
 	void Pages::showSpecies(uint16_t sp)
