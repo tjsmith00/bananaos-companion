@@ -385,6 +385,7 @@ static void checkFights(const std::vector<uint8_t>& b, const gba::ExpansionLayou
 			m.species = (uint16_t)(e[0] | e[1] << 8); m.hp = 1;
 			s.foeParty.push_back(m);
 		}
+		s.foes.push_back(s.foeParty[0]);	// (none out yet: no battle)
 		fights++;
 		told += gba::toLive(s, &t, &r, gba::expansionItemMap(&r))->battle.trainerId == tr.first;
 	}

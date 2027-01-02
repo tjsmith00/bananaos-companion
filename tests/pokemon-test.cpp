@@ -634,8 +634,9 @@ static void testRounds()
 	r = c.requests(520);
 	CHECK(asks(r, "2022fec 4") && asks(r, "2024084 352") &&
 		asks(r, "2024744 600") && asks(r, "2038bca 2") && asks(r, "3005d23 1"));
-	const std::vector<uint8_t> mons = slots({ battler(283, "MUDKIP", 12, 30, 35, WATER, WATER, { 33, 45, 55 }),
+	std::vector<uint8_t> mons = slots({ battler(283, "MUDKIP", 12, 30, 35, WATER, WATER, { 33, 45, 55 }),
 		battler(286, "POOCHYENA", 6, 18, 20, DARK, DARK, { 33 }) }, 4 * 0x58);
+	put32(&mons[0x58 + 0x48], 0x99999999);	// (the same one as in its party)
 	const std::vector<uint8_t> foes = party({ partySlot(Plain{ 0x99999999, 0x1234, "POOCHYENA", 286, 0, { 33, 44, 0, 0 }, { 35, 25, 0, 0 }, 0, 0, 13, 17, 36, false }) });
 	out = answerLine(0x30026f9, { 0x02 }) + answerLine(0x20244e9, { 2 }) + answerLine(0x20244ec, ours) + answerLine(0x2022fec, { 0x04, 0, 0, 0 }) + answerLine(0x2024084, mons) +
 		answerLine(0x2024744, foes) + answerLine(0x2038bca, { 0x09, 0x01 }) + answerLine(0x3005d23, { 0 });
@@ -720,6 +721,52 @@ static void testDoubles()
 	turns = 3;
 	round();
 	CHECK(c.takeChanged() && c.snapshot().turn == 3);
+}
+
+// a battle's start: the last one's Pokémon are still in place, and its foe isn't this one's. Once the new one has shown,
+// it stays to the end, whatever its party says; and one that never matches shows after a while
+static void testOldFoe()
+{
+	const std::vector<uint8_t> h = header("BPEE");
+	Companion c;
+	c.openWith(detectGame(h.data(), h.size()));
+	c.setTables(someTables());
+	const std::vector<uint8_t> ours = party({ partySlot(Plain{ 0x11111111, 0x22222222, "MUDKIP", 283, 0, { 33, 0, 0, 0 }, { 35, 0, 0, 0 }, 0, 0, 12, 30, 35, false }) });
+	const std::vector<uint8_t> met = party({ partySlot(Plain{ 0x99999999, 0x1234, "POOCHYENA", 286, 0, { 33, 0, 0, 0 }, { 35, 0, 0, 0 }, 0, 0, 6, 20, 20, false }) });
+	std::vector<uint8_t> mons = slots({ battler(283, "MUDKIP", 12, 30, 35, WATER, WATER, { 33 }), battler(288, "ZIGZAG", 7, 0, 22, NORMAL, NORMAL, { 33 }) }, 4 * 0x58);
+	auto pid = [&](uint32_t v) { put32(&mons[0x58 + 0x48], v); };
+	bool in = true;
+	double now = 0;
+	auto round = [&]
+	{
+		feed(c, answerReads(c.requests(now += 300), [&](uint32_t a, size_t n)
+		{
+			std::vector<uint8_t> v(n, 0);
+			if (a == c.game()->mainFlags) v[0] = in ? 2 : 0;
+			else if (a == c.game()->partyCount) v[0] = 1;
+			else if (a == c.game()->party) v = ours;
+			else if (a == c.game()->battleFlags) v[0] = 4;
+			else if (a == c.game()->battleMons) v = mons;
+			else if (a == c.game()->enemyParty) v = met;
+			return v;
+		}));
+	};
+	const Snapshot& s = c.snapshot();
+	pid(0x77777777);
+	round(); round(); round();
+	CHECK(s.inBattle && s.foes.empty());
+	const std::vector<uint8_t> shown = battler(286, "POOCHYENA", 6, 20, 20, DARK, DARK, { 33 });
+	std::copy(shown.begin(), shown.end(), mons.begin() + 0x58);
+	pid(0x99999999);
+	round();
+	CHECK(s.foes.size() == 1 && s.foes[0].species == 286);
+	pid(0x55555555); round();
+	CHECK(s.foes.size() == 1);
+	// the next battle starts as the first did, and a foe that is never in its party isn't waited for for good
+	in = false; round(); CHECK(!s.inBattle && s.foes.empty());
+	in = true; round(); round(); CHECK(s.inBattle && s.foes.empty());
+	for (int i = 0; i < 12; i++) round();
+	CHECK(s.foes.size() == 1);
 }
 
 // a Safari Zone battle: nobody of ours in it, the balls and the steps, and the wild one's factors in the battle's struct,
@@ -1139,6 +1186,7 @@ int main(int argc, char** argv)
 	testReplies();
 	testRounds();
 	testDoubles();
+	testOldFoe();
 	testSafari();
 	testBoxed();
 	testHere();

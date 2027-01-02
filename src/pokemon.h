@@ -339,6 +339,7 @@ namespace banana::pkmn
 		bool heard = false;			// (feed's, which has no clock: an answer since the last requests)
 		int waiting = 0;			// replies still to come for the set sent
 		bool wantBattle = false;	// the battle read in this set
+		int oldFoes = 0;			// sets in a row a new battle still had the last one's foe
 		std::string part;
 		Snapshot snap, next;
 		std::vector<uint8_t> count, party, flags, mainB, battle, enemy, foeIdB, turnB, hourB;

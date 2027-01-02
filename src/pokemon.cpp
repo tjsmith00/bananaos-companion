@@ -1272,6 +1272,7 @@ namespace banana::pkmn
 		if (s.seen)
 		{
 			s.inBattle = mainB[0] & 2;
+			if (!s.inBattle) oldFoes = 0;
 			const MonLayout L = monLayout();
 			const size_t PARTY = L.size, BATTLER = L.battler.size;
 			int c = count.empty() ? 6 : std::min<int>(count[0], 6);
@@ -1301,8 +1302,15 @@ namespace banana::pkmn
 					Mon m;
 					if (decodeParty(enemy.data() + i * PARTY, m, L)) s.foeParty.push_back(m);
 				}
-				// (the game leaves the last battle's foe in place till the new one slides in: the wild one is in its party)
-				if (s.safari.on && !s.foes.empty() && !s.foeParty.empty() && s.foes[0].pid != s.foeParty[0].pid) s.foes.clear();
+				// The game leaves the last battle's Pokémon in place till the new ones slide in: the battle counts once a foe
+				// is one of the other side's party, and from then on to its end. (Not waited for longer than some 3 s: a
+				// hack may keep the two apart in a way not known)
+				const bool begun = snap.inBattle && !snap.foes.empty();
+				const bool theirs = s.foeParty.empty() || std::any_of(s.foes.begin(), s.foes.end(), [&](const Mon& f)
+				{
+					return std::any_of(s.foeParty.begin(), s.foeParty.end(), [&](const Mon& m) { return m.pid == f.pid; });
+				});
+				if (!begun && !theirs && ++oldFoes < 12) s.foes.clear();
 			}
 			else if (s.inBattle)	// (read in the next set)
 			{

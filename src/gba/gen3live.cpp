@@ -112,8 +112,9 @@ namespace banana::gba
 		l->trainerKnown = s.tid >= 0;
 		if (s.sid >= 0) l->sid = (uint16_t)s.sid;
 		for (const auto& m : s.party) l->party.push_back(toMon(m, t, rom, item, true, species));
-		const bool safari = s.inBattle && s.safari.on && !s.foes.empty();	// (nobody of ours in that one)
-		if (safari || (s.inBattle && s.lead.species))
+		// (no foe yet: still the last battle's Pokémon there. In the Safari Zone nobody of ours is)
+		const bool safari = s.safari.on;
+		if (s.inBattle && !s.foes.empty() && (safari || s.lead.species))
 		{
 			nds::Battle& b = l->battle;
 			b.kind = s.trainerBattle ? (s.doubles ? nds::BattleKind::DOUBLE_TRAINER : nds::BattleKind::TRAINER)

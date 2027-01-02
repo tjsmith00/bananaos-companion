@@ -130,6 +130,8 @@ static void testLive()
 	CHECK(l->battle.foes[0].present && l->battle.foes[0].types[0] == nds::ELECTRIC && l->battle.foes[0].mon.ability == 9);
 	CHECK(!l->battle.foes[1].present);
 	CHECK(l->battle.turn == 0);		// (not read: the page says no turn then)
+	// no foe read yet (the last battle's is still there): no battle
+	{ pkmn::Snapshot s0 = s; s0.foes.clear(); CHECK(gba::toLive(s0, &t, &rom, item)->battle.kind == nds::BattleKind::NONE); }
 	// the turns done, and the foe's own ability (Skill Swap, or its species' second) instead of its species' first
 	s.turn = 0; s.foes[0].ability = 31;
 	l = gba::toLive(s, &t, &rom, item);
