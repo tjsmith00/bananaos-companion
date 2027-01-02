@@ -8,6 +8,7 @@
 #   GBA_HACKS       the ROM hacks of them, each in it or one folder down: gba-rom, gba-exp
 #   NDS_ROMS        the DS Pokémon games: nds-rom, nds-townmap
 #   NDS_RAM_DUMPS   a DS's RAM as recorded while playing: nds-ram, nds-rom
+# PAD=1 makes up a gamepad for a few seconds (needs the right to write /dev/uinput), and app presses its buttons.
 cd "$(dirname "$0")/.." || exit 1
 OUT=$PWD/tests/out; T=build/tests; ONLY=$*; KNOWN=
 [ -n "$ONLY" ] || rm -rf "$OUT"
@@ -69,6 +70,7 @@ if [ -z "$ONLY" ]; then
     [ -n "$GBA_HACKS" ] || echo "SKIP the ROM hacks in gba-rom and gba-exp: no GBA_HACKS"
     [ -n "$NDS_ROMS" ] || echo "SKIP the real games in nds-rom and nds-townmap: no NDS_ROMS"
     [ -n "$NDS_RAM_DUMPS" ] || echo "SKIP the recorded RAM in nds-ram and nds-rom: no NDS_RAM_DUMPS"
+    [ -n "$PAD" ] || echo "SKIP the button that opens the pages, pressed on a made-up gamepad, in app: no PAD=1"
 fi
 for f in "$OUT"/*.failed; do [ -e "$f" ] && bad=1; done
 exit $bad

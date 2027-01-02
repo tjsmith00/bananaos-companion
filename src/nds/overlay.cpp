@@ -179,9 +179,10 @@ namespace banana::nds
 	void Overlay::setIcon(int badge)
 	{
 		if (!shm) return;
-		badge = std::max(0, badge);
-		if (badge == iconBadge && iconW) return;
+		badge = iconOn ? std::max(0, badge) : 0;	// (hidden: no picture made for each new count)
+		if (badge == iconBadge && iconOn == iconWas && iconW) return;
 		iconBadge = badge;
+		iconWas = iconOn;
 		const float k = scale();
 		const Bitmap pic = iconPicture(k, badge);
 		// premultiplied 0xAARRGGBB for the file
@@ -195,7 +196,7 @@ namespace banana::nds
 		iconW = pic.w;
 		iconH = pic.h;
 		// in its corner, 2 px in; taps reach iconSlop() around the picture (BananaDS: while closed)
-		bovl_set_icon(shm, px.data(), (uint32_t)pic.w, (uint32_t)pic.h, 1, (uint32_t)badge, ICON_CORNER,
+		bovl_set_icon(shm, px.data(), (uint32_t)pic.w, (uint32_t)pic.h, iconOn, (uint32_t)badge, ICON_CORNER,
 			(uint32_t)std::lround(2 * k), (uint32_t)iconSlop());
 	}
 

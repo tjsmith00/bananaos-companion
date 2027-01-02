@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <linux/input.h>
+#include <poll.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -60,13 +61,48 @@ namespace banana
 	{
 		pw = panelW; ph = panelH;
 		stickOnly = false;
+		only.clear();
 		openDevices(bottomTouch);
 	}
 
 	void Input::openStick()
 	{
 		stickOnly = true;
+		only.clear();
 		openDevices("");
+	}
+
+	void Input::openButtons(const std::vector<int>& codes)
+	{
+		stickOnly = false;
+		only = codes;
+		openDevices("");
+	}
+
+	void PadButton::open()
+	{
+		held = false;
+		if (code) input.openButtons({ code, BTN_MODE });
+	}
+
+	bool PadButton::take(const InputEvent& e)
+	{
+		const bool down = e.type == InputEvent::PRESS;
+		if (e.code == BTN_MODE) held = down;
+		return code && e.code == code && down && !held;
+	}
+
+	int PadButton::presses()
+	{
+		if (!code) return 0;
+		if (input.rescanDue()) open();
+		int fd[16], r = 0;
+		pollfd p[16];
+		const int n = input.fds(fd, 16);
+		for (int i = 0; i < n; i++) p[i] = { fd[i], POLLIN, 0 };
+		if (poll(p, (nfds_t)n, 0) > 0) for (int i = 0; i < n; i++)
+			if (p[i].revents) input.read(fd[i], [&](const InputEvent& e) { r += take(e); });
+		return r;
 	}
 
 	void Input::openDevices(const std::string& bottomTouch)
@@ -85,13 +121,14 @@ namespace banana
 			unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1] = {}, abs[ABS_MAX / (8 * sizeof(long)) + 1] = {};
 			ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
 			ioctl(fd, EVIOCGBIT(EV_ABS, sizeof abs), abs);
+			if (!only.empty() && !std::all_of(only.begin(), only.end(), [&](int c) { return testBit(keys, c); })) { ::close(fd); continue; }
 			Dev dv;
 			dv.fd = fd;
 			// a touchscreen (multitouch, or single-touch with BTN_TOUCH), or an absolute pointer (QEMU's tablet, a
 			// graphics tablet: BTN_LEFT on ABS_X/Y, and not a pad's stick)
 			bool mt = testBit(abs, ABS_MT_POSITION_X) && testBit(abs, ABS_MT_POSITION_Y);
 			bool st = !mt && testBit(abs, ABS_X) && testBit(abs, ABS_Y) && (testBit(keys, BTN_TOUCH) || (testBit(keys, BTN_LEFT) && !testBit(keys, BTN_SOUTH)));
-			if (stickOnly && (mt || st)) { ::close(fd); continue; }
+			if ((stickOnly || !only.empty()) && (mt || st)) { ::close(fd); continue; }
 			if (mt || st)
 			{
 				dv.touch = true;
@@ -129,13 +166,20 @@ namespace banana
 				// only what read() looks at reaches us: the buttons, the d-pad hat and the left stick. The RG DS Plus's
 				// right stick (ABS_RX/RY) jitters at rest, ~110 events a second, each a wake of the idle menu for
 				// nothing; the kernel drops a report left empty, so no wake (no EVIOCSMASK, an old kernel: all, as before)
-				unsigned long types = (1ul << EV_SYN) | (stickOnly ? 0 : 1ul << EV_KEY) | (1ul << EV_ABS);
+				unsigned long types = (1ul << EV_SYN) | (stickOnly ? 0 : 1ul << EV_KEY) | (only.empty() ? 1ul << EV_ABS : 0);
 				input_mask tm = { 0, sizeof types, (uint64_t)(uintptr_t)&types };
 				ioctl(fd, EVIOCSMASK, &tm);
 				unsigned long want[ABS_MAX / (8 * sizeof(long)) + 1] = {};
 				auto set = [&](int c) { want[c / (8 * sizeof(long))] |= 1ul << (c % (8 * sizeof(long))); };
 				if (!stickOnly) { set(ABS_HAT0X); set(ABS_HAT0Y); }
 				if (dv.stick) { set(ABS_X); set(ABS_Y); }
+				if (!only.empty())
+				{
+					unsigned long codes[KEY_MAX / (8 * sizeof(long)) + 1] = {};
+					for (int c : only) codes[c / (8 * sizeof(long))] |= 1ul << (c % (8 * sizeof(long)));
+					input_mask km = { EV_KEY, sizeof codes, (uint64_t)(uintptr_t)codes };
+					ioctl(fd, EVIOCSMASK, &km);
+				}
 				input_mask am = { EV_ABS, sizeof want, (uint64_t)(uintptr_t)want };
 				ioctl(fd, EVIOCSMASK, &am);
 			}
@@ -213,6 +257,7 @@ namespace banana
 					continue;
 				}
 				if (stickOnly && (e.type != EV_ABS || (e.code != ABS_X && e.code != ABS_Y))) continue;	// (an old kernel sends all)
+				if (!only.empty() && (e.type != EV_KEY || std::find(only.begin(), only.end(), (int)e.code) == only.end())) continue;
 				if (e.type == EV_KEY && e.value != 2)
 				{
 					Key k = mapKey(e.code);

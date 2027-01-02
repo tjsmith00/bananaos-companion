@@ -62,6 +62,8 @@ namespace banana::nds
 		// the icon over the game: drawn here in BananaOS's look (the accent plate with a cream lip, a page glyph, the red
 		// badge with the count when badge > 0), half see-through, in ICON_CORNER
 		void setIcon(int badge);
+		// whether it is drawn at all (the player's setting); hidden, Close is still where it would be
+		void showIcon(bool on) { iconOn = on; }
 		// how far around the icon's picture a tap still counts (panel px; BananaDS takes it while closed)
 		int iconSlop() const;
 		// where the icon is, in picture pixels (BananaDS placed it): Close goes there. Before BananaDS placed it,
@@ -90,6 +92,7 @@ namespace banana::nds
 		bool dirtyPending = false, seqPending = false;
 		uint32_t sentSeq = 0, touchTail = 0;
 		int iconW = 0, iconH = 0, iconBadge = -1;
+		bool iconOn = true, iconWas = true;	// (as asked, as the file has it)
 	};
 
 	// what the companion shows (pages_page.h: the companion's pages)

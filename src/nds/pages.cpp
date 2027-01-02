@@ -3501,9 +3501,9 @@ namespace banana::nds
 		if (top)
 		{
 			i.box("hero", 20, 18, 600, 118);
-			i.text("BananaOS Companion", true, 26, 44, 38, i.p.ink, true);
+			i.text(h.title.empty() ? "BananaOS Companion" : h.title, true, 26, 44, 38, i.p.ink, h.title.empty());
 			i.textR(h.version, false, 14, 596, 48, i.p.muted, true);
-			i.wrap("Start a game as always. If the companion knows it, its pages open by themselves: party, battle, map, items and more.",
+			i.wrap(!h.intro.empty() ? h.intro : "Start a game as always. If the companion knows it, its pages open by themselves: party, battle, map, items and more.",
 				15, 44, 78, 552, 2, i.p.muted);
 			float y = 154;
 			for (auto& c : h.checks)
