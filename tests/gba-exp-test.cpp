@@ -30,20 +30,25 @@ struct Expect
 	bool pikachuEvolves;
 	uint32_t opponent;							// (0: not looked up by hand)
 	uint32_t turn, clock, dayCare, roamer, roamerAt; int night;		// (the same; the roaming Pokémon: 0 none of the engine's own)
+	uint32_t safariBalls, battleStruct; int safariFlee;				// (the same, 2027-01-02)
+	const char* also;							// another name its file goes by
 };
 static const Expect HACKS[] = {
 	{ "heart&soul (v2.0.6)", "heart&soul (v2.0.6).gba", "heart-and-soul", 1, 15, "Clefairy", 35,
 	  0x02034764, 0x020342a4, 0x020000ac, 0x02000420, 0x03005bd8, 0x030041d8, 0x030041d4, 100, 0x88, "Falkner", 402, true, 0x02000852,
-	  0x03002f95, 0x03006090, 0x3750, 0, 0, 19 },
+	  0x03002f95, 0x03006090, 0x3750, 0, 0, 19, 0x02038160, 0x020000b4, 0x105, "Pokémon Heart and Soul (v2.0.6).gba" },
 	{ "lazarus-v2", "lazarus-v2.gba", "lazarus", 1, 9, "", 0,
 	  0x0201b960, 0x0201b95d, 0x020002c0, 0x02000360, 0x030014b8, 0x03003664, 0x03003668, 100, 0x60, "Polymnia", 8, true, 0x020008d6,
-	  0x0300229d, 0x030039a8, 0x30ac, 0x3258, 0x0201cf88, 20 },
+	  0x0300229d, 0x030039a8, 0x30ac, 0x3258, 0x0201cf88, 20, 0x0201cfac, 0x0200082c, 0x5c, "" },
 	{ "seaglass v3.0", "seaglass v3.0.gba", "seaglass", 1, 9, "", 0,
 	  0x02019c20, 0x02019c1d, 0x020002c0, 0x02000360, 0x030014b4, 0x030051b8, 0x030051bc, 100, 0x60, "Roxanne", 265, true, 0x020008ce,
-	  0x03002299, 0x030054b4, 0x2700, 0x28ac, 0x0201b218, 20 },
+	  0x03002299, 0x030054b4, 0x2700, 0x28ac, 0x0201b218, 20, 0x0201b23c, 0x02000824, 0x5c, "" },
 	{ "Soulgold (v1.1.4)", "Soulgold (v1.1.4).gba", "soulgold", 1, 15, "Clefairy", 35,
 	  0x0203901c, 0x02038dd5, 0x02001ab4, 0x02001ecc, 0x030055c0, 0x030040c4, 0x030040c0, 96, 0x98, "Falkner", 19, true, 0,
-	  0, 0, 0, 0, 0, 20 },
+	  0, 0, 0, 0, 0, 20, 0, 0, 0, "" },
+	{ "Soulgold (v1.2.1)", "Soulgold (v1.2.1).gba", "soulgold", 1, 15, "Clefairy", 35,
+	  0x02038e68, 0x02038c1d, 0x02001ab4, 0x02001ecc, 0x030055c0, 0x030040c4, 0x030040c0, 96, 0x98, "Falkner", 19, true, 0,
+	  0, 0, 0, 0, 0, 20, 0x02039348, 0x02001abc, 0x135, "" },
 };
 
 // every layout field (DUMP=1)
@@ -380,6 +385,7 @@ static void checkFights(const std::vector<uint8_t>& b, const gba::ExpansionLayou
 			m.species = (uint16_t)(e[0] | e[1] << 8); m.hp = 1;
 			s.foeParty.push_back(m);
 		}
+		s.foes.push_back(s.foeParty[0]);	// (none out yet: no battle)
 		fights++;
 		told += gba::toLive(s, &t, &r, gba::expansionItemMap(&r))->battle.trainerId == tr.first;
 	}
@@ -389,7 +395,13 @@ static void checkFights(const std::vector<uint8_t>& b, const gba::ExpansionLayou
 
 static void testHack(const std::string& dir, const Expect& x, const std::string& pngDir)
 {
-	const std::string path = dir + "/" + x.dir + "/" + x.file;
+	// (in the folder or one down, by either name)
+	std::string path = dir + "/" + x.dir + "/" + x.file;
+	for (auto& f : gamesIn(dir, ".gba", 1))
+	{
+		const std::string name = f.substr(f.rfind('/') + 1);
+		if (name == x.file || name == x.also) { path = f; break; }
+	}
 	const std::vector<uint8_t> b = readFile(path);
 	if (b.empty()) { fprintf(stderr, "skip %s (not found)\n", path.c_str()); return; }
 	fprintf(stderr, "== %s\n", x.key);
@@ -411,6 +423,8 @@ static void testHack(const std::string& dir, const Expect& x, const std::string&
 	if (x.turn) { EQ(L.turn, x.turn); EQ(L.clock, x.clock); EQ(L.dayCare, x.dayCare); }
 	else CHECK(L.turn && L.clock && L.dayCare);
 	EQ(L.roamer, x.roamer); EQ(L.roamerAt, x.roamerAt);
+	if (x.safariBalls) { EQ(L.safariBalls, x.safariBalls); EQ(L.battleStruct, x.battleStruct); EQ(L.safariFlee, x.safariFlee); }
+	else CHECK(L.safariBalls && L.battleStruct && L.safariFlee);
 	EQ(L.morningFrom, 6); EQ(L.dayFrom, 10); EQ(L.nightFrom, x.night);
 
 	// the companion's side

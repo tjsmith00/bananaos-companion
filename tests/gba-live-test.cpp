@@ -130,6 +130,8 @@ static void testLive()
 	CHECK(l->battle.foes[0].present && l->battle.foes[0].types[0] == nds::ELECTRIC && l->battle.foes[0].mon.ability == 9);
 	CHECK(!l->battle.foes[1].present);
 	CHECK(l->battle.turn == 0);		// (not read: the page says no turn then)
+	// no foe read yet (the last battle's is still there): no battle
+	{ pkmn::Snapshot s0 = s; s0.foes.clear(); CHECK(gba::toLive(s0, &t, &rom, item)->battle.kind == nds::BattleKind::NONE); }
 	// the turns done, and the foe's own ability (Skill Swap, or its species' second) instead of its species' first
 	s.turn = 0; s.foes[0].ability = 31;
 	l = gba::toLive(s, &t, &rom, item);
@@ -174,6 +176,16 @@ static void testLive()
 	CHECK(gba::toLive(s, &t, &rom, item)->battle.trainerId == 9);
 	s.trainerBattle = false;
 	CHECK(gba::toLive(s, &t, &rom, item)->battle.trainerId == 0);
+	// the Safari Zone: a battle with nobody of ours, and the wild one's item
+	s.lead = pkmn::Mon(); s.opponent = 0; s.foeParty = { f };
+	CHECK(gba::toLive(s, &t, &rom, item)->battle.kind == nds::BattleKind::NONE);
+	s.safari = { true, 28, 500, 7, 12, 2, 0 };
+	s.foes[0].item = 13;
+	l = gba::toLive(s, &t, &rom, item);
+	const nds::Battle::Safari& z = l->battle.safari;
+	CHECK(l->battle.kind == nds::BattleKind::WILD && !l->battle.ours[0].present && l->battle.foes[0].present);
+	CHECK(l->battle.foes[0].mon.item == 17);
+	CHECK(z.on && z.balls == 28 && z.steps == 500 && z.flee == 7 && z.caught == 12 && z.angry == 2 && z.eating == 0);
 }
 
 int main()

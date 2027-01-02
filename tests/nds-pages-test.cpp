@@ -152,6 +152,34 @@ static void renderAll(int width, const std::string& look, bool light, bool all, 
 		a.tap(300, 300);
 		CHECK(shot("b2-battle-wild-back") == panel, "a tap on the balls didn't bring the panel back");
 	}
+	{	// what it holds; and the Safari Zone: nobody of ours, no moves, and a tap opens nothing
+		const Picture bare = shot("b2-battle-wild-bare");
+		const uint16_t item = pt.live->party[0].item;
+		pg.setData(with(b2, [&](Live& l) { l.battle.foes[0].mon.item = item; }));
+		CHECK(shot("b2-battle-wild-holds") != bare, "the wild one's item isn't shown");
+		auto inSafari = [&](int angry, int eating, int caught)
+		{
+			PageData d = with(pt, [&](Live& l)
+			{
+				Battle& b = l.battle;
+				b.kind = BattleKind::WILD; b.trainerId = 0; b.foeParty.clear(); b.ours[0] = Battler();
+				b.safari = { true, 27, 438, caught, 7, angry, eating };
+				Mon& m = b.foes[0].mon;
+				m.hp = m.maxHp; m.item = angry ? item : 0;
+				for (int i = 0; i < 6; i++) m.ivs[i] = (uint8_t)(31 - 6 * i);
+			});
+			auto a2 = std::make_shared<Advice>(*d.advice);
+			a2->safariCatch = caught < 0 ? -1 : 32.4f; a2->safariFlee = caught < 0 ? -1 : angry ? 70 : eating ? 5 : 35;
+			d.advice = a2;
+			return d;
+		};
+		pg.setData(inSafari(3, 0, 14)); const Picture angry = shot("pt-battle-safari");
+		a.tap(470, 110); a.tap(180, 360); a.tap(160, 110);
+		CHECK(shot("pt-battle-safari-tapped") == angry, "a tap in the Safari Zone changed the page");
+		pg.setData(inSafari(0, 2, 3)); CHECK(shot("pt-battle-safari-eating") != angry, "the same when it eats");
+		pg.setData(inSafari(0, 0, -1)); shot("pt-battle-safari-unread");
+		pg.setData(b2.data());
+	}
 	page(Page::HERE, "b2-here");
 	end("b2-here-end", 320);
 	page(Page::LOG, "b2-log");

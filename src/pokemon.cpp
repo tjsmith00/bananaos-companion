@@ -38,20 +38,23 @@ namespace banana::pkmn
 		// and gMain's byte with inBattle in bit 1: 0x439 in Emerald and FireRed, 0x43D in Ruby; then the save: Ruby's
 		// gSaveBlock1/2 themselves, the others' gSaveBlock1Ptr/2Ptr; last gTrainerBattleOpponent_A, gBattleResults' turn
 		// counter, sRoamerLocation and gLocalTime's hours)
+		// (a Safari Zone battle's: the same in the Spanish ones, whose EWRAM is the English one's)
+		const SafariAt SAFARI_RS = { 0x02038808, 0x02000000, true, 0x16088 }, SAFARI_E = { 0x0203a04c, 0x0202449c, false, 0x7b },
+			SAFARI_FR = { 0x02039994, 0x02023fe8, false, 0x7b, true };
 		const GameProfile GAMES[] = {
-			{ "AXVE", "Pokémon Ruby", 0, RUBY_SAPPHIRE, 0x03004350, 0x03004360, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045c0, true, 0x02025734, 0x02024ea4, SAVE_RS, {}, 0x0202ff5e, 0x030042e0 + 0x13, 0x02039302, 0x03004038 + 2 },
-			{ "AXPE", "Pokémon Sapphire", 0, RUBY_SAPPHIRE, 0x03004350, 0x03004360, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045c0, true, 0x02025734, 0x02024ea4, SAVE_RS, {}, 0x0202ff5e, 0x030042e0 + 0x13, 0x02039302, 0x03004038 + 2 },
-			{ "BPEE", "Pokémon Emerald", 0, EMERALD, 0x020244e9, 0x020244ec, 0x02024084, 0x02022fec, 0x030022c0 + 0x439, 0x02024744, false, 0x03005d8c, 0x03005d90, SAVE_E, {}, 0x02038bca, 0x03005d10 + 0x13, 0x0203bc86, 0x03005cf8 + 2 },
-			{ "BPRE", "Pokémon FireRed", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x030030f0 + 0x439, 0x0202402c, false, 0x03005008, 0x0300500c, SAVE_FR, {}, 0x020386ae, 0x03004f90 + 0x13, 0x0203f3ae, 0 },
-			{ "BPGE", "Pokémon LeafGreen", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x030030f0 + 0x439, 0x0202402c, false, 0x03005008, 0x0300500c, SAVE_FR, {}, 0x020386ae, 0x03004f90 + 0x13, 0x0203f3ae, 0 },
+			{ "AXVE", "Pokémon Ruby", 0, RUBY_SAPPHIRE, 0x03004350, 0x03004360, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045c0, true, 0x02025734, 0x02024ea4, SAVE_RS, {}, 0x0202ff5e, 0x030042e0 + 0x13, 0x02039302, 0x03004038 + 2, SAFARI_RS },
+			{ "AXPE", "Pokémon Sapphire", 0, RUBY_SAPPHIRE, 0x03004350, 0x03004360, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045c0, true, 0x02025734, 0x02024ea4, SAVE_RS, {}, 0x0202ff5e, 0x030042e0 + 0x13, 0x02039302, 0x03004038 + 2, SAFARI_RS },
+			{ "BPEE", "Pokémon Emerald", 0, EMERALD, 0x020244e9, 0x020244ec, 0x02024084, 0x02022fec, 0x030022c0 + 0x439, 0x02024744, false, 0x03005d8c, 0x03005d90, SAVE_E, {}, 0x02038bca, 0x03005d10 + 0x13, 0x0203bc86, 0x03005cf8 + 2, SAFARI_E },
+			{ "BPRE", "Pokémon FireRed", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x030030f0 + 0x439, 0x0202402c, false, 0x03005008, 0x0300500c, SAVE_FR, {}, 0x020386ae, 0x03004f90 + 0x13, 0x0203f3ae, 0, SAFARI_FR },
+			{ "BPGE", "Pokémon LeafGreen", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x030030f0 + 0x439, 0x0202402c, false, 0x03005008, 0x0300500c, SAVE_FR, {}, 0x020386ae, 0x03004f90 + 0x13, 0x0203f3ae, 0, SAFARI_FR },
 			// the Spanish releases: the same code with the English one's literal pools matched against it (Emerald: the same
 			// addresses; Ruby and Sapphire: the party 0x10 on; FireRed and LeafGreen: gMain and the save pointers 0xb0 back,
 			// so what is between them too; Ruby and Sapphire's turn counter and clock: not known on which side of the 0x10)
-			{ "AXVS", "Pokémon Rubí", 0, RUBY_SAPPHIRE, 0x03004360, 0x03004370, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045d0, true, 0x02025734, 0x02024ea4, SAVE_RS, {}, 0x0202ff5e, 0, 0x02039302, 0 },
-			{ "AXPS", "Pokémon Zafiro", 0, RUBY_SAPPHIRE, 0x03004360, 0x03004370, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045d0, true, 0x02025734, 0x02024ea4, SAVE_RS, {}, 0x0202ff5e, 0, 0x02039302, 0 },
-			{ "BPES", "Pokémon Esmeralda", 0, EMERALD, 0x020244e9, 0x020244ec, 0x02024084, 0x02022fec, 0x030022c0 + 0x439, 0x02024744, false, 0x03005d8c, 0x03005d90, SAVE_E, {}, 0x02038bca, 0x03005d10 + 0x13, 0x0203bc86, 0x03005cf8 + 2 },
-			{ "BPRS", "Pokémon Rojo Fuego", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x03003040 + 0x439, 0x0202402c, false, 0x03004f58, 0x03004f5c, SAVE_FR, {}, 0x020386ae, 0x03004ee0 + 0x13, 0x0203f3ae, 0 },
-			{ "BPGS", "Pokémon Verde Hoja", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x03003040 + 0x439, 0x0202402c, false, 0x03004f58, 0x03004f5c, SAVE_FR, {}, 0x020386ae, 0x03004ee0 + 0x13, 0x0203f3ae, 0 },
+			{ "AXVS", "Pokémon Rubí", 0, RUBY_SAPPHIRE, 0x03004360, 0x03004370, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045d0, true, 0x02025734, 0x02024ea4, SAVE_RS, {}, 0x0202ff5e, 0, 0x02039302, 0, SAFARI_RS },
+			{ "AXPS", "Pokémon Zafiro", 0, RUBY_SAPPHIRE, 0x03004360, 0x03004370, 0x02024a80, 0x020239f8, 0x03001770 + 0x43d, 0x030045d0, true, 0x02025734, 0x02024ea4, SAVE_RS, {}, 0x0202ff5e, 0, 0x02039302, 0, SAFARI_RS },
+			{ "BPES", "Pokémon Esmeralda", 0, EMERALD, 0x020244e9, 0x020244ec, 0x02024084, 0x02022fec, 0x030022c0 + 0x439, 0x02024744, false, 0x03005d8c, 0x03005d90, SAVE_E, {}, 0x02038bca, 0x03005d10 + 0x13, 0x0203bc86, 0x03005cf8 + 2, SAFARI_E },
+			{ "BPRS", "Pokémon Rojo Fuego", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x03003040 + 0x439, 0x0202402c, false, 0x03004f58, 0x03004f5c, SAVE_FR, {}, 0x020386ae, 0x03004ee0 + 0x13, 0x0203f3ae, 0, SAFARI_FR },
+			{ "BPGS", "Pokémon Verde Hoja", 0, FIRERED, 0x02024029, 0x02024284, 0x02023be4, 0x02022b4c, 0x03003040 + 0x439, 0x0202402c, false, 0x03004f58, 0x03004f5c, SAVE_FR, {}, 0x020386ae, 0x03004ee0 + 0x13, 0x0203f3ae, 0, SAFARI_FR },
 		};
 		const uint32_t DEX_LEN = 0x68;	// SaveBlock2's Pokédex: owned[52], then seen[52]
 
@@ -976,6 +979,7 @@ namespace banana::pkmn
 		if (heard) { heard = false; heardAt = now; }
 		if (now < nextAt || (waiting > 0 && now - heardAt < 1500)) return "";
 		count.clear(); party.clear(); flags.clear(); mainB.clear(); battle.clear(); enemy.clear(); foeIdB.clear(); turnB.clear(); hourB.clear();
+		safariB.clear(); structB.clear(); factorB.clear();
 		bagPtrB.clear(); for (auto& b : pocketB) b.clear();
 		sbp.clear(); sb1h.clear(); bagB.clear(); moneyB.clear(); keyB.clear(); dexB.clear(); flagB.clear(); nameB.clear();
 		repelB.clear(); careB.clear(); care5B.clear(); roamB.clear(); roamAtB.clear();
@@ -992,6 +996,15 @@ namespace banana::pkmn
 			wants.push_back({ info->enemyParty, 6 * info->mon.size, &enemy, false });
 			if (info->opponent) wants.push_back({ info->opponent, 2, &foeIdB, false });
 			if (info->turn) wants.push_back({ info->turn, 1, &turnB, false });
+			// (a Safari Zone one, as the last set had it. Its struct is on the heap: the factors count when it hasn't moved)
+			const SafariAt& sf = info->safari;
+			structUsed = sf.fixed ? sf.battle : structSeen;
+			if (snap.safari.on && sf.balls) wants.push_back({ sf.balls, 4, &safariB, false });
+			if (snap.safari.on && sf.battle)
+			{
+				if (!sf.fixed) wants.push_back({ sf.battle, 4, &structB, false });
+				if (structUsed >> 24 == 2) wants.push_back({ structUsed + sf.flee - 2, 4, &factorB, false });
+			}
 		}
 		// the save's data for the other pages: Ruby and Sapphire keep it in one place; the others move it on every
 		// map change, behind two pointers read in the same set (the data read at last set's addresses counts only
@@ -1226,6 +1239,22 @@ namespace banana::pkmn
 		else s.time = snap.time;
 	}
 
+	// a Safari Zone battle's numbers, as the set read them (the last set's where it didn't)
+	void Companion::safariData(Snapshot& s)
+	{
+		s.safari = snap.safari;
+		s.safari.on = true;
+		if (safariB.size() >= 4) { s.safari.balls = safariB[0]; s.safari.steps = le16(safariB.data() + 2); }
+		const SafariAt& sf = info->safari;
+		if (!sf.fixed && structB.size() >= 4) structSeen = le32(structB.data());
+		if (factorB.size() < 4 || (!sf.fixed && (structB.size() < 4 || structSeen != structUsed))) return;
+		const int flee = factorB[2], caught = factorB[3];
+		if (flee > 20 || caught > 20 || (!flee && !caught)) return;	// (the game keeps both to 20: not set for this battle yet)
+		s.safari.flee = flee; s.safari.caught = caught;
+		s.safari.angry = sf.moods ? factorB[0] : 0;
+		s.safari.eating = sf.moods ? factorB[1] : 0;
+	}
+
 	void Companion::finish()
 	{
 		Snapshot s = next;
@@ -1243,6 +1272,7 @@ namespace banana::pkmn
 		if (s.seen)
 		{
 			s.inBattle = mainB[0] & 2;
+			if (!s.inBattle) oldFoes = 0;
 			const MonLayout L = monLayout();
 			const size_t PARTY = L.size, BATTLER = L.battler.size;
 			int c = count.empty() ? 6 : std::min<int>(count[0], 6);
@@ -1255,7 +1285,9 @@ namespace banana::pkmn
 			{
 				s.doubles = flags[0] & 1;
 				s.trainerBattle = flags[0] & 8;
-				decodeBattler(battle.data(), s.lead, maxSpecies, L.battler);
+				s.safari.on = (flags[0] & 0x80) && !s.trainerBattle;
+				if (s.safari.on) safariData(s);
+				else decodeBattler(battle.data(), s.lead, maxSpecies, L.battler);	// (nobody there in the Safari Zone)
 				if (s.doubles) decodeBattler(battle.data() + 2 * BATTLER, s.mate, maxSpecies, L.battler);
 				if (s.trainerBattle && foeIdB.size() >= 2) s.opponent = le16(foeIdB.data());
 				if (!turnB.empty()) s.turn = turnB[0];
@@ -1270,12 +1302,21 @@ namespace banana::pkmn
 					Mon m;
 					if (decodeParty(enemy.data() + i * PARTY, m, L)) s.foeParty.push_back(m);
 				}
+				// The game leaves the last battle's Pokémon in place till the new ones slide in: the battle counts once a foe
+				// is one of the other side's party, and from then on to its end. (Not waited for longer than some 3 s: a
+				// hack may keep the two apart in a way not known)
+				const bool begun = snap.inBattle && !snap.foes.empty();
+				const bool theirs = s.foeParty.empty() || std::any_of(s.foes.begin(), s.foes.end(), [&](const Mon& f)
+				{
+					return std::any_of(s.foeParty.begin(), s.foeParty.end(), [&](const Mon& m) { return m.pid == f.pid; });
+				});
+				if (!begun && !theirs && ++oldFoes < 12) s.foes.clear();
 			}
 			else if (s.inBattle)	// (read in the next set)
 			{
 				s.lead = snap.lead; s.mate = snap.mate; s.foes = snap.foes; s.foeParty = snap.foeParty;
 				s.doubles = snap.doubles; s.trainerBattle = snap.trainerBattle; s.opponent = snap.opponent;
-				s.turn = snap.turn;
+				s.turn = snap.turn; s.safari = snap.safari;
 			}
 			saveData(s);
 			s.error.clear();
@@ -1309,6 +1350,9 @@ namespace banana::pkmn
 			k += "/";
 			for (auto& m : x.route5) one(m);
 			for (int v : { x.repel, x.eggSteps, (int)x.roamer.species, (int)x.roamer.hp, x.roamer.group << 8 | x.roamer.num, (int)x.time }) k += "," + std::to_string(v);
+			const Snapshot::Safari& z = x.safari;
+			k += "/";
+			for (int v : { (int)z.on, z.balls, z.steps, z.flee, z.caught, z.angry, z.eating }) k += std::to_string(v) + ",";
 			k += "/";
 			for (auto& m : x.foeParty) k += std::to_string(m.species) + "," + std::to_string(m.hp) + ";";
 			k += "/" + std::to_string(x.ext) + x.player + "," + std::to_string(x.group) + "," + std::to_string(x.num) + "," + std::to_string(x.x) + "," +
