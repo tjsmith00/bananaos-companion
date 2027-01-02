@@ -1349,6 +1349,9 @@
     "class": "Team Plasma",
     "ace_level": 52
    },
+   "trainer_ids": [
+    587
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "N rides Zekrom at 52 and brings Carracosta, Vanilluxe, Archeops, Zoroark and Klinklang at 50. Fighting moves hit all but his dragon and Archeops; Fire hits Vanilluxe and Klinklang; Electric hits Carracosta and Archeops.",

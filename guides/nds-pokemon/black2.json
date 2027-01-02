@@ -1460,6 +1460,9 @@
     "name": "Benga",
     "ace_level": 80
    },
+   "trainer_ids": [
+    202
+   ],
    "done_when": "none",
    "opens": [],
    "tips": "Ten areas of random trainers whose levels rise to a peak at Area 10, then Benga with Level 80 Latios, Garchomp and Volcarona. Each cleared area pays out items (stat boosters, Rare Candy). Clear Area 5 early; that earns the key for the other game's area.",

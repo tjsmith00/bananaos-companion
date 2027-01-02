@@ -6,6 +6,7 @@
 #include "nds/rom.h"
 #include "nds-romgen.h"
 #include "test.h"
+#include "nds-starters.h"
 #include <cstring>
 #include <map>
 #include <set>
@@ -882,6 +883,8 @@ static void checkGame(const RomData& r)
 	checkItems(r);
 	checkPlaces(r);
 	checkTrainers(r);
+	const bool b2w2 = isB2w2(r.game.id), hgss = isHgss(r.game);
+	checkRivals(r, isBw(r.game) || b2w2 ? 495 : hgss ? 152 : 387, isBw(r.game) ? 12 : b2w2 ? 8 : hgss || r.game.id == GameId::PLATINUM ? 7 : 6);
 	checkForms(r);
 	checkSprites(r);
 }

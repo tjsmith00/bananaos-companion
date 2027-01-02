@@ -1427,11 +1427,18 @@
    "kind": "rival",
    "place": "goldenrod-tunnel",
    "level_cap": 34,
-   "foe": {
-    "name": "Silver",
-    "class": "Rival",
-    "ace_level": 34
-   },
+   "foe": [
+    {
+     "name": "Silver",
+     "class": "Rival",
+     "ace_level": 34
+    },
+    {
+     "name": "Silver",
+     "class": "Rival",
+     "ace_level": 32
+    }
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Silver has a level 34 final-evolution starter plus Golbat, Magnemite, Haunter and Sneasel. Fighting, Ground and Psychic coverage works well. If you picked Cyndaquil, his whole team is two levels lower.",

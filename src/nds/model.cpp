@@ -71,7 +71,7 @@ namespace banana::nds
 	{
 		auto t = [](const Live& l)
 		{
-			return std::tie(l.valid, l.trainerName, l.tid, l.sid, l.trainerKnown, l.zone, l.money, l.badges, l.dexSeen, l.dexCaught, l.timeOfDay,
+			return std::tie(l.valid, l.trainerName, l.gender, l.tid, l.sid, l.trainerKnown, l.zone, l.money, l.badges, l.dexSeen, l.dexCaught, l.timeOfDay,
 				l.season, l.weekday, l.flags, l.trainersBeaten, l.champion);
 		};
 		auto item = [](const BagItem& x, const BagItem& y) { return x.item == y.item && x.count == y.count; };

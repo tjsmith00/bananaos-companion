@@ -1392,6 +1392,9 @@
     "name": "N",
     "ace_level": 70
    },
+   "trainer_ids": [
+    6
+   ],
    "done_when": "none",
    "opens": [
     "ns-castle"

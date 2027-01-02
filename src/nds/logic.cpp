@@ -689,21 +689,114 @@ namespace banana::nds
 		return species && (size_t)(b >> 3) < v.size() && (v[b >> 3] >> (b & 7)) & 1;
 	}
 
-	// the next big fight's team, from the ROM (the first of its trainer ids the ROM has)
-	static const Trainer* foeTrainer(const RomData& rom, const Milestone* m)
+	// a starter or what it grows into: its region (0 Kanto to 4 Unova) and its kind (0 Grass, 1 Fire, 2 Water), as
+	// region * 3 + kind; -1: none
+	static int starterOf(uint16_t species)
 	{
-		if (!m) return nullptr;
-		for (auto id : m->trainerIds)
+		static const uint16_t FIRST[] = { 1, 152, 252, 387, 495 };
+		for (int r = 0; r < 5; r++) if (species >= FIRST[r] && species < FIRST[r] + 9) return r * 3 + (species - FIRST[r]) / 3;
+		return -1;
+	}
+	// a fight with a team for each of a region's three starters: those teams (by the starter in them), and the region.
+	// May and Brendan have three each: hers are first in the guides, and a boy's rival is May
+	struct StarterTeams { int region = -1; const Trainer* of[3] = {}; };
+	static StarterTeams starterTeams(const RomData& rom, const Milestone& m, int gender = -1)
+	{
+		StarterTeams s;
+		std::vector<std::string> met;	// (whose teams were looked at: a fight against several has each one's own)
+		for (auto id : m.trainerIds)
+		{
+			auto of = rom.trainers.find(id);
+			if (of == rom.trainers.end()) continue;
+			const std::string who = of->second.cls + "\n" + of->second.name;
+			if (std::find(met.begin(), met.end(), who) != met.end()) continue;
+			met.push_back(who);
+			StarterTeams t;
+			for (auto id2 : m.trainerIds)
+			{
+				auto it = rom.trainers.find(id2);
+				if (it == rom.trainers.end() || it->second.cls != of->second.cls || it->second.name != of->second.name) continue;
+				for (auto& x : it->second.team)
+				{
+					const int k = starterOf(x.species);
+					if (k < 0 || (t.region >= 0 && k / 3 != t.region)) continue;
+					t.region = k / 3;
+					if (!t.of[k % 3]) t.of[k % 3] = &it->second;
+					break;
+				}
+			}
+			if (!t.of[0] || !t.of[1] || !t.of[2]) continue;
+			if (s.region >= 0) return t;	// (the second's, for a girl)
+			s = t;
+			if (gender != 1) break;
+		}
+		return s;
+	}
+	// how far on in Grass, Fire, Water this foe's starter is from the player's: a rival has the one that beats it, but
+	// Black and White's Bianca the one it beats
+	static int starterStep(const Milestone& m) { return m.foeName == "Bianca" ? 2 : 1; }
+
+	// the kind of the region's starter the player was given (-1: not known): the only one caught, by the Pokédex. Several (a
+	// trade): as a rival beaten before tells (a flag for each of his teams), or the only one of the player's own with them
+	static int ourStarter(const RomData& rom, const GuideData& g, const Live& l, int region)
+	{
+		if (rom.game.hack == "soulgold") return -1;	// (nine starters, of six regions, and his are Johto's)
+		auto only = [](int mask) { return mask == 1 ? 0 : mask == 2 ? 1 : mask == 4 ? 2 : -1; };
+		int mask = 0;
+		for (size_t s = 1; s <= l.dexCaught.size() * 8; s++)
+			if (const int k = (l.dexCaught[(s - 1) >> 3] >> ((s - 1) & 7)) & 1 ? starterOf((uint16_t)s) : -1; k >= 0 && k / 3 == region) mask |= 1 << k % 3;
+		if (only(mask) >= 0) return only(mask);
+		if (!l.trainersBeaten.empty())
+			for (auto& m : g.milestones)
+			{
+				if (starterTeams(rom, m).region != region) continue;
+				for (auto id : m.trainerIds)	// (May's and Brendan's: whichever the player met)
+				{
+					auto it = rom.trainers.find(id);
+					if (it == rom.trainers.end() || (size_t)(id >> 3) >= l.trainersBeaten.size() || !((l.trainersBeaten[id >> 3] >> (id & 7)) & 1)) continue;
+					for (auto& x : it->second.team)
+						if (const int k = starterOf(x.species); k >= 0 && k / 3 == region) return (k % 3 + 3 - starterStep(m)) % 3;
+				}
+			}
+		mask = 0;
+		for (auto* v : { &l.party, &l.daycare, &l.otherDaycare })
+			for (auto& m : *v)
+			{
+				const int k = starterOf(m.species);
+				if (k < 0 || k / 3 != region || m.egg || (l.trainerKnown && (m.otId != l.tid || m.otSecret != l.sid))) continue;
+				// (hatched, met at level 0 or 1: the player's own too, but not the one given. The GBA reader has no met level:
+				// there the flags above told, from the first fight on)
+				if (rom.game.gen != Gen::III && m.metLevel <= 1) continue;
+				mask |= 1 << k % 3;
+			}
+		return only(mask);
+	}
+
+	Foe foeOf(const RomData& rom, const GuideData& g, const Live& live, const Milestone& m)
+	{
+		Foe f;
+		if (const StarterTeams t = starterTeams(rom, m, live.gender); t.region >= 0)
+		{
+			f.byStarter = true;
+			if (const int ours = ourStarter(rom, g, live, t.region); ours >= 0) { f.full = t.of[(ours + starterStep(m)) % 3]; return f; }
+			Trainer s = *t.of[0];
+			auto has = [](const Trainer& o, const TrainerMon& x) { return std::any_of(o.team.begin(), o.team.end(), [&](const TrainerMon& y) { return y.species == x.species; }); };
+			s.team.erase(std::remove_if(s.team.begin(), s.team.end(), [&](const TrainerMon& x) { return !has(*t.of[1], x) || !has(*t.of[2], x); }), s.team.end());
+			if (!s.team.empty()) f.shared = s;
+			return f;
+		}
+		for (auto id : m.trainerIds)
 		{
 			auto it = rom.trainers.find(id);
-			if (it != rom.trainers.end() && !it->second.team.empty()) return &it->second;
+			if (it != rom.trainers.end() && !it->second.team.empty()) { f.full = &it->second; break; }
 		}
-		return nullptr;
+		return f;
 	}
-	static int foeAce(const Milestone* m, const Trainer* t)
+	// (the guide's numbers are for the whole fight, and a rival's strongest team: his own is known better)
+	static int foeAce(const Milestone* m, const Foe& f)
 	{
-		int ace = m ? std::max(m->levelCap, m->foeAceLevel) : 0;
-		if (t) for (auto& x : t->team) ace = std::max<int>(ace, x.level);
+		int ace = m && !(f.byStarter && f.full) ? std::max(m->levelCap, m->foeAceLevel) : 0;
+		if (f.team()) for (auto& x : f.team()->team) ace = std::max<int>(ace, x.level);
 		return ace;
 	}
 	// the attacking types our party's damaging moves have
@@ -715,8 +808,9 @@ namespace banana::nds
 		return t;
 	}
 
-	static void teamScore(const RomData& rom, const Live& l, const Milestone* next, const Trainer* foe, Advice& a)
+	static void teamScore(const RomData& rom, const Live& l, const Milestone* next, const Foe& whole, Advice& a)
 	{
+		const Trainer* foe = whole.team();
 		std::vector<const Mon*> team;
 		for (auto& m : l.party) if (!m.egg && m.species) team.push_back(&m);
 		const std::set<Type> mt = ourMoveTypes(rom, l);
@@ -778,7 +872,7 @@ namespace banana::nds
 		std::sort(levels.rbegin(), levels.rend());
 		int sum = 0, n = std::min<int>(3, (int)levels.size());
 		for (int i = 0; i < n; i++) sum += levels[i];
-		const int ours = n ? sum / n : 0, ace = foeAce(next, foe);
+		const int ours = n ? sum / n : 0, ace = foeAce(next, whole);
 		if (ace) { lv.score = std::max(0, std::min(25, 25 - 3 * (ace - ours))); lv.why.push_back("your best three average Lv " +
 			std::to_string(ours) + ", the ace is Lv " + std::to_string(ace)); }
 		else { lv.score = levels.empty() ? 0 : 25; lv.why.push_back("no big fight known yet"); }
@@ -807,8 +901,9 @@ namespace banana::nds
 		a.teamScore = cov.score + def.score + lv.score + mv.score;
 	}
 
-	static void problems(const RomData& rom, const Live& l, const Milestone* next, const Trainer* foe, Advice& a)
+	static void problems(const RomData& rom, const Live& l, const Milestone* next, const Foe& whole, Advice& a)
 	{
+		const Trainer* foe = whole.team();
 		if (!next) return;
 		// who it is, for the sentences: the leader, the foe's name, or just "the next foe"
 		const std::string who = !next->leader.empty() ? next->leader : !next->foeName.empty() && next->foeName != "Cedric" &&
@@ -822,7 +917,7 @@ namespace banana::nds
 			std::string list;
 			int nu = 0;
 			for (auto& u : useless) { list += (nu++ ? " and " : "") + named(u.first); }
-			if (nu) a.nextProblems.push_back(list + " moves can't touch " + (useless.size() == 1 && useless.begin()->second ==
+			if (nu) a.nextProblems.push_back(list + " moves can't touch " + (whole.full && useless.size() == 1 && useless.begin()->second ==
 				(int)foe->team.size() ? who + "'s whole team" : "part of " + who + "'s team"));
 			// their attacking types that hit most of us hard
 			std::set<Type> theirs;
@@ -844,7 +939,7 @@ namespace banana::nds
 		}
 		int best = 0;
 		for (auto& m : l.party) if (!m.egg) best = std::max<int>(best, m.level);
-		const int ace = foeAce(next, foe);
+		const int ace = foeAce(next, whole);
 		if (ace && best && best < ace)
 			a.nextProblems.push_back("your strongest is Lv " + std::to_string(best) + ", " + who + "'s ace is Lv " + std::to_string(ace));
 	}
@@ -1264,12 +1359,12 @@ namespace banana::nds
 		a.next = next;
 		if (guide)
 			for (size_t i = 0; i < guide->milestones.size(); i++) a.done.push_back(milestoneDone(guide->milestones[i], live, *guide, i));
-		const Trainer* foe = foeTrainer(rom, next);
+		const Foe foe = next ? foeOf(rom, *guide, live, *next) : Foe();
 		battleAdvice(g, rom, live, a);
 		teamScore(rom, live, next, foe, a);
 		problems(rom, live, next, foe, a);
-		catchNow(rom, live, guide, foe, a);
-		tmPlan(g, rom, live, foe, a);
+		catchNow(rom, live, guide, foe.team(), a);
+		tmPlan(g, rom, live, foe.team(), a);
 		notices(rom, live, guide, next, a, st, a.notices);
 		return a;
 	}

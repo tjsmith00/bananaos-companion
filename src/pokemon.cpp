@@ -1093,7 +1093,7 @@ namespace banana::pkmn
 	{
 		auto keepFlags = [&] { s.badges = snap.badges; s.trainersBeaten = snap.trainersBeaten; s.flags = snap.flags; s.champion = snap.champion; };
 		// (kept from the last set when this one didn't read them, or read them where the save no longer is)
-		auto keep = [&] { s.ext = snap.ext; s.player = snap.player; s.tid = snap.tid; s.sid = snap.sid; s.playSeconds = snap.playSeconds; s.group = snap.group; s.num = snap.num; s.x = snap.x; s.y = snap.y;
+		auto keep = [&] { s.ext = snap.ext; s.player = snap.player; s.gender = snap.gender; s.tid = snap.tid; s.sid = snap.sid; s.playSeconds = snap.playSeconds; s.group = snap.group; s.num = snap.num; s.x = snap.x; s.y = snap.y;
 			s.money = snap.money; for (int i = 0; i < 5; i++) s.pockets[i] = snap.pockets[i];
 			s.bag = snap.bag; s.dexOwned = snap.dexOwned; s.dexSeen = snap.dexSeen; keepFlags();
 			s.repel = snap.repel; s.dayCare = snap.dayCare; s.route5 = snap.route5; s.eggSteps = snap.eggSteps; s.roamer = snap.roamer; s.time = snap.time; };
@@ -1112,6 +1112,7 @@ namespace banana::pkmn
 		if (nameB.size() >= 8) s.player = decodeText(nameB.data(), 8);
 		if (nameB.size() >= 0x12)
 		{
+			s.gender = nameB[0x08] <= 1 ? nameB[0x08] : -1;
 			s.tid = le16(nameB.data() + 0x0A);
 			s.sid = le16(nameB.data() + 0x0C);
 			s.playSeconds = (long)le16(nameB.data() + 0x0E) * 3600 + nameB[0x10] * 60 + nameB[0x11];

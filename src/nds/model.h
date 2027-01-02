@@ -204,6 +204,7 @@ namespace banana::nds
 	{
 		bool valid = false;						// the game recognised and the reads checked (checksums)
 		std::string trainerName; uint16_t tid = 0, sid = 0;
+		int gender = -1;			// the player's: 0 a boy, 1 a girl (-1: not known; only the GBA reader tells)
 		bool trainerKnown = true;	// false: tid/sid not read yet (the GBA reader has the party before the save)
 		std::vector<Mon> party;
 		Battle battle;
