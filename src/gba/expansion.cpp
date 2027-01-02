@@ -2092,6 +2092,11 @@ namespace banana::gba
 
 		// moves: the category is each move's own (bits 5-6: physical, special, status)
 		out->moves.resize((size_t)L.numMoves);
+		// (whom it hits: six bits over the accuracy; the numbers differ by version, so as Earthquake (89), Rock Slide (157)
+		// and Tackle (33) have them)
+		auto target = [&](int m) { const size_t a = r.mv(m); return a + 0x14 > n ? 0 : le16(rom + a + 0xc) >> 7 & 0x3f; };
+		const int toAll = target(89), toFoes = target(157), toOne = target(33);
+		const bool reach = toAll != toFoes && toAll != toOne && toFoes != toOne;
 		for (int m = 1; m < L.numMoves; m++)
 		{
 			const size_t a = r.mv(m);
@@ -2108,6 +2113,7 @@ namespace banana::gba
 			d.power = (uint8_t)std::min(255, bits >> 7);
 			d.accuracy = rom[a + 0xc] & 0x7f;
 			d.pp = rom[a + 0xe];
+			if (reach) d.reach = target(m) == toAll ? Reach::ALL : target(m) == toFoes ? Reach::FOES : Reach::ONE;
 			const int pr = L.mvPriority ? (int)(int8_t)(rom[a + L.mvPriority] << 4) >> 4 : 0;	// (s32 priority:4)
 			d.priority = (uint8_t)(int8_t)pr;
 		}

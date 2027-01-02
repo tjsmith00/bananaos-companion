@@ -158,6 +158,8 @@ namespace banana::nds
 		int partyIdx = 0;
 		int pickedSeason = -1;
 		bool allBalls = false;		// the Battle page: every ball's chance shows in place of the catch panel and the moves
+		int mover = 0;				// the Battle page: whose moves show, of our two in a double battle
+		uint32_t switchFor = 0;		// the Battle page: the party shows as whom to switch to, in place of this one (its pid)
 		int matchFoe = -1;			// the Battle page: the foe whose type matchups show in place of the moves (-1 the moves)
 		friend struct Impl;
 	};

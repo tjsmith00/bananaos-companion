@@ -53,8 +53,11 @@ namespace banana::nds
 	const char* typeName(Type t);	// (English, drawn through the menu's translations; "" for NO_TYPE)
 	int effectiveness(Type atk, Type def1, Type def2);	// in quarters: 0, 1, 2, 4, 8, 16
 	enum class MoveCategory : uint8_t { PHYSICAL, SPECIAL, STATUS };
+	// whom a move hits: one (or itself), both foes, everyone else on the field
+	enum class Reach : uint8_t { ONE, FOES, ALL };
 	struct MoveData { std::string name; Type type = NORMAL; MoveCategory cat = MoveCategory::STATUS; uint8_t power = 0,
-		accuracy = 0, pp = 0, priority = 0; uint16_t effect = 0; uint8_t effectChance = 0; std::string description; };
+		accuracy = 0, pp = 0, priority = 0; uint16_t effect = 0; uint8_t effectChance = 0; std::string description;
+		Reach reach = Reach::ONE; };
 
 	// ---- species (the ROM's personal data, names, learnsets, evolutions, Pokédex) -----------------------------
 	struct Evolution { uint16_t method = 0, param = 0, into = 0; std::string how; };	// how: our words, from method+param
@@ -256,8 +259,16 @@ namespace banana::nds
 	bool sameArea(const RomData* rom, uint16_t a, uint16_t b);
 
 	// ---- advice (the logic's product, for the pages and the badge) --------------------------------------------
-	struct MoveVerdict { uint16_t move = 0; int quarters = 4; float dmgLo = 0, dmgHi = 0; bool best = false;
+	// type: what it hits as (Hidden Power's own); damages: false for one that only does something else
+	struct MoveVerdict { uint16_t move = 0; Type type = NO_TYPE; bool damages = false; int quarters = 4; float dmgLo = 0, dmgHi = 0; bool best = false;
 		bool movesFirst = false; std::string note; };
+	// a party member as the one to switch to: its best move against a foe, and the most a foe's known move does to it
+	// (both in % of the whole HP)
+	struct SwitchVerdict { int party = 0, foe = 0; uint16_t move = 0; Type type = NO_TYPE; int quarters = 4;
+		float dmgLo = 0, dmgHi = 0; uint16_t theirMove = 0; float takesLo = 0, takesHi = 0;
+		bool mayFall = false, faster = false, best = false;
+		// it, or the foe, has a move whose damage isn't known (with no other: nothing can be said)
+		bool unsure = false, theirsUnsure = false; };
 	struct CatchChance { uint16_t ball = 0; float percent = 0; std::string tip; };
 	struct ScorePart { std::string name; int score = 0, max = 25; std::vector<std::string> why; };
 	struct CatchSuggestion { uint16_t species = 0; uint16_t zone = 0; TimeOfDay time = TimeOfDay::ANY;
@@ -265,7 +276,8 @@ namespace banana::nds
 	struct Notice { std::string id, page, title, text; };	// a badge item; id stays the same for the same thing
 	struct Advice
 	{
-		std::vector<MoveVerdict> moves;			// the active battler's moves against the first foe
+		std::vector<MoveVerdict> moves[2][2];	// ours on the field (Battle::ours), its moves against each foe
+		std::vector<SwitchVerdict> switches;	// the party's others who can fight, in its order
 		std::vector<CatchChance> catching;		// wild battles: every ball in the bag, the best first
 		int catchFoe = 0;						// whose chances they are (Battle::foes)
 		std::string catchHint;					// what would raise them, or keeps a ball from being thrown

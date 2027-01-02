@@ -499,6 +499,7 @@ namespace banana::nds
 						m.effect = p.u16(0); m.cat = (MoveCategory)std::min<uint8_t>(p.u8(2), 2); m.power = p.u8(3);
 						m.type = typeFromGame(gen(), p.u8(4)); m.accuracy = p.u8(5); m.pp = p.u8(6); m.effectChance = p.u8(7);
 						m.priority = p.u8(10);
+						m.reach = p.u16(8) == 4 ? Reach::FOES : p.u16(8) == 8 ? Reach::ALL : Reach::ONE;
 					}
 					else
 					{
@@ -511,6 +512,7 @@ namespace banana::nds
 						m.type = ty(p.u8(0)); m.cat = CLS[std::min<uint8_t>(p.u8(2), 2)]; m.power = p.u8(3);
 						m.accuracy = p.u8(4) > 100 ? 0 : p.u8(4); m.pp = p.u8(5); m.priority = p.u8(6);
 						m.effectChance = p.u8(10); m.effect = p.u16(16);
+						if (!out.hgEngine && p.n > 20) m.reach = p.u8(20) == 5 ? Reach::FOES : p.u8(20) == 4 ? Reach::ALL : Reach::ONE;
 					}
 				}
 				return true;
@@ -1356,7 +1358,7 @@ namespace banana::nds
 			{
 				w.str(m.name); w.str(m.description);
 				w.u8(m.type); w.u8((uint8_t)m.cat); w.u8(m.power); w.u8(m.accuracy); w.u8(m.pp); w.u8(m.priority);
-				w.u16(m.effect); w.u8(m.effectChance);
+				w.u16(m.effect); w.u8(m.effectChance); w.u8((uint8_t)m.reach);
 			}
 			w.strs(r.abilities); w.strs(r.natures); w.strs(r.abilityText);
 			w.u32((uint32_t)r.items.size());
@@ -1417,6 +1419,7 @@ namespace banana::nds
 				m.name = in.str(); m.description = in.str();
 				m.type = (Type)in.u8(); m.cat = (MoveCategory)in.u8(); m.power = in.u8(); m.accuracy = in.u8(); m.pp = in.u8();
 				m.priority = in.u8(); m.effect = in.u16(); m.effectChance = in.u8();
+				m.reach = (Reach)std::min<uint8_t>(in.u8(), 2);
 			}
 			r.abilities = in.strs(); r.natures = in.strs(); r.abilityText = in.strs();
 			r.items.resize(in.count(11));

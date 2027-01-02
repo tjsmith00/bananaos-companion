@@ -131,6 +131,73 @@ static void testCatch()
 
 // the catch chances in a battle: where the wild Pokémon was met and the turn, as far as the place's encounters and the PP
 // it used tell (players' report, 2027-01-02: dark grass wasn't counted)
+// the moves whose power, type or damage the game works out (moveUse)
+static void testMovePowers()
+{
+	struct At { Mon m; Fighter a, d; FakeRom r; };
+	auto use = [](Gen g, uint16_t id, const char* name, int stored, auto change, const char* hack = "")
+	{
+		At x{ Mon(), Fighter(), Fighter(), rom(g) };
+		x.r.game.hack = hack; x.r.game.modern = *hack != 0;
+		if (x.r.moves.size() <= id) x.r.moves.resize(id + 1u);
+		MoveData& mv = x.r.moves[id];
+		mv.name = name; mv.type = NORMAL; mv.cat = MoveCategory::PHYSICAL; mv.power = (uint8_t)stored;
+		x.m.moves[0] = id; x.m.pp[0] = 5; x.m.species = 387; x.m.level = 50;
+		for (Fighter* f : { &x.a, &x.d }) { f->level = 50; f->hp = f->maxHp = 100; for (auto& s : f->stats) s = 100; }
+		x.a.species = 387; x.d.species = 129;
+		x.r.species[387].weight = 1000; x.r.species[129].weight = 250;
+		change(x);
+		const MoveUse u = moveUse(x.r, x.m, 0, 200, x.a, x.d);
+		return std::make_pair(u, damage(g, u, x.a, x.d));
+	};
+	auto same = [](At&) {};
+	auto power = [&](Gen g, uint16_t id, auto change) { return (int)use(g, id, "Move", 1, change).first.move.power; };
+	// by the foe's weight: 25.0 kg is over the step in Gen V and the GBA games, not in Gen IV
+	EQ(power(Gen::V, 447, same), 60); EQ(power(Gen::IV, 447, same), 40); EQ(power(Gen::III, 67, same), 60);
+	EQ(power(Gen::IV, 447, [](At& x) { x.r.species[129].weight = 2100; }), 120);
+	EQ(power(Gen::IV, 447, [](At& x) { x.r.species[129].weight = 0; }), 1);		// (not known: as before)
+	EQ(power(Gen::V, 484, same), 100); EQ(power(Gen::V, 535, [](At& x) { x.r.species[129].weight = 200; }), 120);
+	// by Speed, with its stages
+	EQ(power(Gen::IV, 360, [](At& x) { x.a.stats[2] = 50; }), 51);
+	EQ(power(Gen::IV, 360, [](At& x) { x.a.stats[2] = 5; }), 150);
+	EQ(power(Gen::IV, 360, [](At& x) { x.d.stages[3] = 2; }), 51);
+	EQ(power(Gen::V, 486, [](At& x) { x.d.stats[2] = 30; }), 120);
+	// by HP: ours (the bar's 64 steps in Gen IV, 48 in the others), the foe's
+	EQ(power(Gen::IV, 175, [](At& x) { x.a.hp = 20; }), 100); EQ(power(Gen::V, 179, [](At& x) { x.a.hp = 20; }), 100);
+	EQ(power(Gen::IV, 175, [](At& x) { x.a.hp = 9; }), 150); EQ(power(Gen::V, 175, same), 20);
+	EQ(power(Gen::IV, 378, [](At& x) { x.d.hp = 50; }), 61); EQ(power(Gen::V, 462, [](At& x) { x.d.hp = 50; }), 60);
+	EQ(use(Gen::IV, 284, "Eruption", 150, [](At& x) { x.a.hp = 50; }).first.move.power, 75);
+	// by friendship, stages, the last PP
+	EQ(power(Gen::IV, 216, same), 80); EQ(power(Gen::IV, 218, same), 22);
+	EQ(power(Gen::IV, 386, [](At& x) { x.d.stages[1] = 2; x.d.stages[2] = -1; }), 100);
+	EQ(power(Gen::IV, 376, [](At& x) { x.m.pp[0] = 1; }), 200); EQ(power(Gen::IV, 376, same), 40);
+	// Hidden Power: the IVs' type and power, and in the GBA games the type's own category
+	for (Gen g : { Gen::III, Gen::V })
+	{
+		auto hp = use(g, 237, "Hidden Power", 1, [](At& x) { for (auto& v : x.m.ivs) v = 30; x.r.moves[237].cat = MoveCategory::SPECIAL; });
+		EQ(hp.first.move.type, FIGHTING); EQ(hp.first.move.power, 70);
+		CHECK(hp.first.move.cat == (g == Gen::III ? MoveCategory::PHYSICAL : MoveCategory::SPECIAL));
+	}
+	// damage no stat changes; not on a type it can't touch
+	auto hurts = [&](Gen g, uint16_t id, auto change) { const DamageRange r = use(g, id, "Move", 1, change).second; return std::make_pair(r.lo, r.hi); };
+	CHECK(hurts(Gen::IV, 69, same) == std::make_pair(50, 50) && hurts(Gen::IV, 49, same) == std::make_pair(20, 20));
+	CHECK(hurts(Gen::IV, 162, [](At& x) { x.d.hp = 31; }) == std::make_pair(15, 15) && hurts(Gen::IV, 149, same) == std::make_pair(25, 75));
+	CHECK(hurts(Gen::V, 283, [](At& x) { x.a.hp = 30; }) == std::make_pair(70, 70) && hurts(Gen::V, 283, same).second == 0);
+	CHECK(hurts(Gen::IV, 162, [](At& x) { x.d.types[0] = GHOST; }).second == 0);
+	const DamageRange mag = use(Gen::IV, 222, "Magnitude", 1, same).second;
+	CHECK(mag.lo > 0 && mag.hi > 5 * mag.lo);
+	// one-hit KOs: the chance, or why not
+	CHECK(use(Gen::IV, 12, "Guillotine", 1, [](At& x) { x.d.level = 40; }).second.note == "KO, 40% to hit");
+	CHECK(use(Gen::IV, 12, "Guillotine", 1, [](At& x) { x.d.level = 51; }).second.note == "fails: its level is higher");
+	// Explosion: half the Defence up to Gen IV, and in Glazed; not in Gen V or the newer hacks
+	auto boom = [&](Gen g, const char* hack) { return use(g, 153, "Explosion", 250, same, hack).second.hi; };
+	CHECK(boom(Gen::IV, "") > 3 * boom(Gen::V, "") / 2 && boom(Gen::III, "glazed-unofficial") > 3 * boom(Gen::III, "gaia") / 2);
+	// a hack has its own numbers: the name tells (Unbound's 378 is Gunk Shot, its Gyro Ball 510)
+	EQ(use(Gen::III, 378, "Gunk Shot", 120, same, "unbound").first.move.power, 120);
+	EQ(use(Gen::III, 510, "Gyro Ball", 1, same, "unbound").first.move.power, 26);
+	CHECK(use(Gen::III, 49, "SonicBoom", 65, same, "glazed").first.fixedLo < 0);	// (an ordinary move there)
+}
+
 // each game's balls, as its own code has them (the multipliers)
 static void testBallRules()
 {
@@ -408,16 +475,80 @@ static void testAdvice()
 	l.battle.foes[0].present = true; l.battle.foes[0].mon = geo; l.battle.foes[0].types[0] = ROCK; l.battle.foes[0].types[1] = GROUND;
 	AdviceState st;
 	Advice a = computeAdvice(r, l, &g, st);
-	CHECK(a.moves.size() == 2);
-	CHECK(a.moves[0].quarters == 0 && a.moves[0].dmgHi == 0);		// Thunderbolt on Rock/Ground
-	CHECK(a.moves[1].quarters == 2 && a.moves[1].best && a.moves[1].movesFirst);	// Tackle, resisted, but the only one
+	CHECK(a.moves[0][0].size() == 2);
+	CHECK(a.moves[0][0][0].quarters == 0 && a.moves[0][0][0].dmgHi == 0);		// Thunderbolt on Rock/Ground
+	CHECK(a.moves[0][0][1].quarters == 2 && a.moves[0][0][1].best && a.moves[0][0][1].movesFirst);	// Tackle, resisted, but the only one
 	CHECK(a.catching.size() == 2 && a.catching[0].ball == 13);	// Dusk Ball at night first
+	{	// a double battle: each of ours against each foe, and a move that hits both is weaker while both stand
+		Live q = l;
+		q.battle.kind = BattleKind::DOUBLE_TRAINER;
+		q.battle.foes[1] = q.battle.foes[0];
+		q.battle.foes[1].types[0] = q.battle.foes[1].types[1] = NORMAL;
+		r.moves[33].reach = Reach::FOES;
+		Advice b = computeAdvice(r, q, &g, st);
+		CHECK(b.moves[0][0].size() == 2 && b.moves[0][1].size() == 2 && b.moves[1][0].empty());
+		CHECK(b.moves[0][0][0].quarters == 0 && b.moves[0][1][0].quarters == 4);
+		const float two = b.moves[0][1][1].dmgHi;
+		q.battle.foes[0].mon.hp = 0;
+		b = computeAdvice(r, q, &g, st);
+		CHECK(b.moves[0][1][1].dmgHi > two, "%g with both there, %g with one", two, b.moves[0][1][1].dmgHi);
+		// half in the GBA games' own engine, three quarters after; for one that hits its ally too, all of it there
+		auto share = [&](const char* hack, bool modern, Reach reach)
+		{
+			FakeRom gba = rom(Gen::III);
+			gba.game.hack = hack; gba.game.modern = modern; gba.moves[33].reach = reach; gba.moves[33].power = 200;
+			Live w = q;
+			for (auto& f : w.battle.foes) f.mon.hp = f.mon.maxHp;
+			w.battle.ours[1] = w.battle.ours[0];
+			w.battle.ours[0].mon.stats[0] = 300;
+			const float shared = computeAdvice(gba, w, &g, st).moves[0][1][1].dmgHi;
+			gba.moves[33].reach = Reach::ONE;
+			return shared / computeAdvice(gba, w, &g, st).moves[0][1][1].dmgHi;
+		};
+		auto about = [](float a, float b) { return std::fabs(a - b) < 0.05f; };
+		CHECK(about(share("", false, Reach::FOES), 0.5f) && about(share("", false, Reach::ALL), 1));
+		CHECK(about(share("glazed-unofficial", true, Reach::FOES), 0.5f) && about(share("gaia", true, Reach::FOES), 0.75f));
+		CHECK(about(share("gaia", true, Reach::ALL), 1) && about(share("unbound", true, Reach::ALL), 0.75f));
+		// the GBA games say so themselves: the fallen one isn't there
+		q.battle.foes[0].present = false;
+		CHECK(computeAdvice(r, q, &g, st).moves[0][1].size() == 2);
+		r.moves[33].reach = Reach::ONE;
+	}
+	{	// whom to switch to: not the one fighting, not a fainted one
+		CHECK(a.switches.size() == 1 && a.switches[0].party == 1 && a.switches[0].best);
+		Live q = l;
+		for (auto& s : q.party[1].stats) s = 30;
+		for (auto& s : q.battle.foes[0].mon.stats) s = 20;
+		const Advice b = computeAdvice(r, q, &g, st);
+		const SwitchVerdict& v = b.switches[0];
+		CHECK(v.move == 33 && v.quarters == 2 && v.dmgHi > 0 && v.theirMove == 33 && v.takesHi > 0 && !v.mayFall && v.faster);
+		{	// a Ditto that transformed is still the one fighting; a foe's move that can't be counted isn't "no damage"
+			Live t = q;
+			t.battle.ours[0].mon.species = 74;
+			CHECK(computeAdvice(r, t, &g, st).switches.size() == 1);
+			t.battle.foes[0].mon.moves[0] = 68;
+			r.moves[68] = mv("Counter", FIGHTING, MoveCategory::PHYSICAL, 1);
+			const SwitchVerdict c = computeAdvice(r, t, &g, st).switches[0];
+			CHECK(c.theirsUnsure && !c.theirMove);
+		}
+		{	// Explosion is never the best, however hard it hits
+			Live t = q;
+			r.moves[153] = mv("Explosion", NORMAL, MoveCategory::PHYSICAL, 250);
+			t.battle.ours[0].mon.moves[2] = 153; t.battle.ours[0].mon.pp[2] = 5;
+			const auto m = computeAdvice(r, t, &g, st).moves[0][0];
+			CHECK(m.size() == 3 && m[1].best && !m[2].best && m[2].dmgHi > m[1].dmgHi);
+		}
+		q.party[1].hp = 1;
+		CHECK(computeAdvice(r, q, &g, st).switches[0].mayFall);
+		q.party[1].hp = 0;
+		CHECK(computeAdvice(r, q, &g, st).switches.empty());
+	}
 	{	// a foe whose first attack has priority (Quick Attack) doesn't make the much faster lead "slower": speed is
 		// weighed against its first ordinary attack (Black 2: Krookodile, Speed 117, "slower" than a Tranquill)
 		Live q = l;
 		q.battle.foes[0].mon.moves[0] = 98; q.battle.foes[0].mon.moves[1] = 33;
 		Advice b = computeAdvice(r, q, &g, st);
-		CHECK(b.moves.size() == 2 && b.moves[1].movesFirst);
+		CHECK(b.moves[0][0].size() == 2 && b.moves[0][0][1].movesFirst);
 	}
 	CHECK(a.next == &g.milestones[0]);
 	CHECK(a.scoreParts.size() == 4 && a.teamScore == a.scoreParts[0].score + a.scoreParts[1].score + a.scoreParts[2].score + a.scoreParts[3].score);
@@ -494,7 +625,7 @@ static void testAdvice()
 	// no battle: no move verdicts, no catching
 	l.battle = Battle{};
 	a = computeAdvice(r, l, &g, AdviceState{});
-	CHECK(a.moves.empty() && a.catching.empty());
+	CHECK(a.moves[0][0].empty() && a.catching.empty());
 }
 
 // how a species new in the Pokédex came: caught in a wild battle (on, or just over), from an evolution or a hatch in
@@ -1042,6 +1173,7 @@ int main()
 	testCatch();
 	testCatchContext();
 	testBallRules();
+	testMovePowers();
 	testGuide();
 	testGoals();
 	testTmNumbers();

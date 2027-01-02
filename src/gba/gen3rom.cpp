@@ -812,6 +812,7 @@ namespace banana::gba
 			d.name = t.moves[m];
 			d.effect = e[0]; d.power = e[1]; d.type = typeOf(e[2], src.fairy); d.accuracy = e[3]; d.pp = e[4]; d.effectChance = e[5];
 			d.priority = e[7];
+			d.reach = e[6] & 8 ? Reach::FOES : e[6] & 0x20 ? Reach::ALL : Reach::ONE;
 			// (Gen III: the category by the type - Normal to Steel physical, Fire to Dark special; no damage: status)
 			if (split) d.cat = e[10] == 0 ? MoveCategory::PHYSICAL : e[10] == 1 ? MoveCategory::SPECIAL : MoveCategory::STATUS;
 			else d.cat = d.power == 0 ? MoveCategory::STATUS : e[2] < 9 ? MoveCategory::PHYSICAL : MoveCategory::SPECIAL;
