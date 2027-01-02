@@ -475,6 +475,84 @@ static void testGoals()
 	}
 }
 
+// a rival's team is the one for the player's starter
+static void testRivalTeams()
+{
+	FakeRom r = rom(Gen::IV);
+	auto add = [&](uint16_t id, const char* cls, const char* name, std::vector<uint16_t> team)
+	{
+		Trainer t; t.id = id; t.cls = cls; t.name = name;
+		for (uint16_t s : team) { TrainerMon m; m.species = s; m.level = 9; t.team.push_back(m); }
+		r.trainers[id] = t;
+	};
+	// (FireRed's: Squirtle's team first, for Charmander)
+	add(20, "Rival", "Terry", { 16, 7 }); add(21, "Rival", "Terry", { 16, 1 }); add(22, "Rival", "Terry", { 16, 4 });
+	add(23, "Rival", "Terry", { 18, 9 }); add(24, "Rival", "Terry", { 18, 3 }); add(25, "Rival", "Terry", { 18, 6 });
+	add(30, "Trainer", "Bianca", { 506, 501 }); add(31, "Trainer", "Bianca", { 506, 495 }); add(32, "Trainer", "Bianca", { 506, 498 });
+	add(40, "Leader", "A", { 3 }); add(41, "Leader", "B", { 6 }); add(42, "Leader", "C", { 9 });
+	GuideData g;
+	auto fight = [&](const char* id, const char* foe, std::vector<uint16_t> ids) { Milestone m; m.id = id; m.foeName = foe; m.doneWhen = "later"; m.trainerIds = ids; g.milestones.push_back(m); };
+	fight("rival-1", "Terry", { 20, 21, 22 });
+	fight("rival-2", "Terry", { 23, 24, 25 });
+	fight("bianca", "Bianca", { 30, 31, 32 });
+	fight("leaders", "A", { 40, 41, 42 });
+	fight("two", "Terry", { 20, 21 });
+	add(50, "Rival", "Gary", { 7 }); add(51, "Rival", "Gary", { 1 }); add(52, "Rival", "Gary", { 4 });
+	g.milestones[0].trainerIds = { 20, 21, 22, 50, 51, 52 };	// (either of two rivals, as May and Brendan)
+	Live l; l.valid = true;
+	auto id = [&](size_t i) { const Trainer* t = foeOf(r, g, l, g.milestones[i]).full; return t ? (int)t->id : 0; };
+	auto caught = [&](std::vector<int> species) { l.dexCaught.assign(82, 0); for (int s : species) setBit(l.dexCaught, (size_t)(s - 1)); };
+	CHECK(id(0) == 0 && id(1) == 0, "no starter yet: not known");
+	const Foe some = foeOf(r, g, l, g.milestones[0]);
+	CHECK(some.byStarter && some.team() && some.team()->team.size() == 1 && some.team()->team[0].species == 16, "but what he has in any case");
+	caught({ 7 });
+	CHECK(id(0) == 21 && id(1) == 24, "Squirtle: he has Bulbasaur (%d, %d)", id(0), id(1));
+	caught({ 4, 5, 16 });
+	CHECK(id(0) == 20 && id(1) == 23, "Charmander: Squirtle (%d, %d)", id(0), id(1));
+	caught({ 1, 152, 255 });
+	CHECK(id(0) == 22, "Bulbasaur: Charmander; another region's says nothing (%d)", id(0));
+	caught({ 495 });
+	CHECK(id(2) == 30, "Bianca has the one ours beats: Oshawott for Snivy (%d)", id(2));
+	CHECK(id(3) == 40 && id(4) == 20, "several trainers, or not a team for each starter: the first");
+	// another one traded in: the rival beaten before tells, else the player's own in the party
+	caught({ 7, 6 });
+	CHECK(id(0) == 0, "two of them: not known");
+	l.tid = 5; l.sid = 6;
+	Mon own; own.species = 8; own.otId = 5; own.otSecret = 6; own.metLevel = 5;
+	Mon traded; traded.species = 6; traded.otId = 9;
+	l.party = { traded, own };
+	CHECK(id(0) == 21, "the one that is the player's own (%d)", id(0));
+	l.party[1].metLevel = 0;
+	CHECK(id(0) == 0, "not one that hatched (%d)", id(0));
+	l.party = { traded };
+	l.daycare = { own };
+	CHECK(id(0) == 21, "or in the Day Care (%d)", id(0));
+	l.daycare.clear();
+	l.party.clear();
+	setBit(l.trainersBeaten, 21);
+	CHECK(id(1) == 24, "his first team beaten (%d)", id(1));
+	l.trainersBeaten.clear();
+	setBit(l.trainersBeaten, 51);
+	CHECK(id(1) == 24, "or the other rival's (%d)", id(1));
+	CHECK(id(0) == 21, "the first rival, for a boy or when it isn't known (%d)", id(0));
+	l.gender = 1;
+	CHECK(id(0) == 51 && id(1) == 24, "the second for a girl, and the one rival there is (%d, %d)", id(0), id(1));
+	r.game.hack = "soulgold";
+	CHECK(id(0) == 0, "nine starters: not told");
+	// the level is his team's, not the guide's for the strongest of the three
+	r.game.hack = "";
+	l.valid = true;
+	l.gender = -1;
+	l.trainersBeaten.clear();
+	caught({ 7 });
+	g.milestones.resize(1);
+	g.milestones[0].levelCap = 11;
+	Mon weak; weak.species = 7; weak.level = 8;
+	l.party = { weak };
+	auto said = [&] { std::string s; for (auto& x : computeAdvice(r, l, &g, AdviceState()).nextProblems) s += x + "|"; return s; };
+	CHECK(said().find("ace is Lv 9") != std::string::npos, "%s", said().c_str());
+}
+
 static void testTmNumbers()
 {
 	CHECK(tmNumber(Gen::IV, 328) == 1 && tmNumber(Gen::IV, 420) == 93 && tmNumber(Gen::V, 618) == 93 && tmNumber(Gen::V, 420) == 96);
@@ -1210,6 +1288,7 @@ int main()
 	testMovePowers();
 	testGuide();
 	testGoals();
+	testRivalTeams();
 	testTmNumbers();
 	testAdvice();
 	testSession();

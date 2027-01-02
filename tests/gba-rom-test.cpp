@@ -11,6 +11,7 @@
 #include "pictures.h"
 #include "pokemon.h"
 #include "test.h"
+#include "nds-starters.h"
 #include <cstring>
 #include <thread>
 
@@ -314,6 +315,7 @@ static void testRom(const std::string& path, const std::string& pngDir)
 	checkMoves(*r);
 	checkItems(*r);
 	checkTrainers(*r, frlg);
+	checkRivals(*r, frlg ? 1 : 252, frlg ? 9 : emerald ? 5 : 4);
 	checkPlaces(*r, frlg);
 	checkSprites(*r, emerald, pngDir);
 	fprintf(stderr, "%s rev %d: detect %.1f ms, pkmn tables %.0f ms, RomData %.0f ms; %zu trainers, %zu zones, %zu items\n", g.title.c_str(),

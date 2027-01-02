@@ -97,7 +97,7 @@ static void testLive()
 	m.species = 277; m.level = 12; m.pid = 0x12345678; m.otId = 0xBEEF0102; m.item = 13; m.ppBonuses = 0b11100100;
 	m.moves[0] = 1; m.pp[0] = 35; m.ivs[3] = 31; m.stats[2] = 20;
 	s.party.push_back(m);
-	s.player = "MAY"; s.tid = 258; s.sid = 48879; s.playSeconds = 3725;
+	s.player = "MAY"; s.gender = 1; s.tid = 258; s.sid = 48879; s.playSeconds = 3725;
 	s.group = 0; s.num = 16; s.x = 5; s.y = 9; s.money = 3000; s.badges = 0b101;
 	s.trainersBeaten = { 0x20 }; s.flags = { 0, 0, 0, 0, 0x04 }; s.champion = true;
 	s.dexOwned = { 0x01 }; s.dexSeen = { 0x02 };
@@ -106,7 +106,7 @@ static void testLive()
 	s.pockets[0].push_back({ 13, 2 });		// Potion (Gen III 13)
 	auto item = [](uint16_t i) -> uint16_t { return i == 13 ? 17 : i; };	// (Gen IV's Potion is 17)
 	auto l = gba::toLive(s, &t, &rom, item);
-	CHECK(l->valid && l->trainerName == "MAY" && l->tid == 258 && l->sid == 48879 && l->playSeconds == 3725);
+	CHECK(l->valid && l->trainerName == "MAY" && l->gender == 1 && l->tid == 258 && l->sid == 48879 && l->playSeconds == 3725);
 	CHECK(l->party.size() == 1);
 	const nds::Mon& p = l->party[0];
 	CHECK(p.species == 252 && p.level == 12 && p.item == 17 && p.ability == 65 && p.nature == 0x12345678 % 25);

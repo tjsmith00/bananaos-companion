@@ -108,6 +108,7 @@ namespace banana::gba
 		l->valid = s.seen && !s.unknownRelease && !s.party.empty();
 		if (!l->valid) return l;
 		l->trainerName = s.player;
+		l->gender = s.gender;
 		if (s.tid >= 0) l->tid = (uint16_t)s.tid;
 		l->trainerKnown = s.tid >= 0;
 		if (s.sid >= 0) l->sid = (uint16_t)s.sid;

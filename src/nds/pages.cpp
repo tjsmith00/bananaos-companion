@@ -2350,14 +2350,14 @@ namespace banana::nds
 			text(goalWithPlace(ms), true, 15, tx + w1 + 6, ny + 9, p.ink, true, 590 - (tx + w1 + 6));	// (short of the unchecked marker at 602)
 			float cy = ny + 32, cx = tx;
 			if (ms.theme < NUM_TYPES) cx += typeChip(ms.theme, cx, cy) + 8;
-			// the ace: the strongest of the first trainer's team
-			if (dt.rom && !ms.trainerIds.empty())
+			// the ace: the strongest of the foe's team
+			if (dt.rom && dt.guide)
 			{
-				auto t = dt.rom->trainers.find(ms.trainerIds[0]);
-				if (t != dt.rom->trainers.end() && !t->second.team.empty())
+				const Trainer* t = foeOf(*dt.rom, *dt.guide, *dt.live, ms).full;
+				if (t && !t->team.empty())
 				{
-					const TrainerMon* ace = &t->second.team[0];
-					for (auto& tm : t->second.team) if (tm.level >= ace->level) ace = &tm;
+					const TrainerMon* ace = &t->team[0];
+					for (auto& tm : t->team) if (tm.level >= ace->level) ace = &tm;
 					std::string as = tr("ace") + " " + speciesName(ace->species) + ", " + tr("Lv") + " " + std::to_string(ace->level);
 					text(as, false, 12, cx, cy + 2, p.muted, true);
 				}
@@ -2796,8 +2796,8 @@ namespace banana::nds
 		if (nextIdx >= 0)
 		{
 			const Milestone& ms = g->milestones[nextIdx];
-			const Trainer* t = nullptr;
-			if (!ms.trainerIds.empty()) { auto it = dt.rom->trainers.find(ms.trainerIds[0]); if (it != dt.rom->trainers.end()) t = &it->second; }
+			const Foe foe = foeOf(*dt.rom, *g, *dt.live, ms);
+			const Trainer* t = foe.team();
 			float h = 92 + (t ? 64 : 0) + (a ? 18.0f * std::min<size_t>(4, a->nextProblems.size()) : 0);
 			box("hero", 12, y, 616, h);
 			text(tr("Next"), false, 12, 28, y + 12, p.accent);
@@ -2810,7 +2810,7 @@ namespace banana::nds
 			if (t)
 			{
 				size_t nt = std::min<size_t>(6, t->team.size());
-				float cwid = std::min(190.0f, 584.0f / std::max<size_t>(1, nt));
+				float cwid = std::min(190.0f, 584.0f / std::max<size_t>(1, nt + !foe.full));
 				for (size_t i = 0; i < nt; i++)
 				{
 					const TrainerMon& tm = t->team[i];
@@ -2819,6 +2819,7 @@ namespace banana::nds
 					text(seen(tm.species) ? speciesName(tm.species) : "???", true, 13, sx + 52, ty + 7, p.ink, true, cwid - 58);
 					text(tr("Lv") + " " + std::to_string(tm.level), false, 12, sx + 52, ty + 25, p.muted, true);
 				}
+				if (!foe.full) wrap(tr("The rest depends on your starter"), 12, 28 + nt * cwid, ty + 2, cwid - 4, 3, p.muted, true);	// (not known)
 				ty += 58;
 			}
 			if (a)

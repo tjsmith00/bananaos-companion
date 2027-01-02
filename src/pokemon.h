@@ -273,6 +273,7 @@ namespace banana::pkmn
 		// the save's own data (read while wantExt is on: the pages want it from the start)
 		bool ext = false;
 		std::string player;
+		int gender = -1;				// 0 a boy, 1 a girl (SaveBlock2 0x08; -1 not read)
 		int tid = -1, sid = -1;			// the player's trainer id and secret id (SaveBlock2 0x0A; -1 not read)
 		long playSeconds = -1;			// play time (SaveBlock2 0x0E: hours u16, minutes, seconds)
 		int group = -1, num = -1, x = 0, y = 0;	// where the player is

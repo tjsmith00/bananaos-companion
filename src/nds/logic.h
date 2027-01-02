@@ -12,6 +12,7 @@
 // note says so.
 #include "nds/model.h"
 #include "nds/ram.h"
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -79,6 +80,16 @@ namespace banana::nds
 	// the goal: the first milestone not done, past those the save can't show done that nothing after them would pass by
 	// (nullptr: all done or no guide)
 	const Milestone* nextMilestone(const GuideData& g, const Live& live);
+	// a milestone's foe, from the ROM. A rival has a team for each starter the player can have: the one for theirs or, while
+	// that isn't known, what all of them have. Other fights with several teams: the first
+	struct Foe
+	{
+		const Trainer* full = nullptr;
+		std::optional<Trainer> shared;	// (full not known: the Pokémon it has in any case)
+		bool byStarter = false;
+		const Trainer* team() const { return full ? full : shared ? &*shared : nullptr; }
+	};
+	Foe foeOf(const RomData& rom, const GuideData& g, const Live& live, const Milestone& m);
 	// the zones reachable now: everything the milestones up to and including the next one open
 	std::set<uint16_t> reachableZones(const GuideData& g, const Live& live);
 
